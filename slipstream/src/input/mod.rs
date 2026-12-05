@@ -99,11 +99,11 @@ impl Slipstream {
             return;
         };
         let name = screen.output.name();
-        let Some(bar) = self
+        let Some((bar, air)) = self
             .drawn
             .chromes
             .get(&name)
-            .map(|chrome| chrome.bar.area())
+            .map(|chrome| (chrome.bar.area(), chrome.bar.air_clock()))
         else {
             return;
         };
@@ -115,9 +115,13 @@ impl Slipstream {
             return;
         };
         let still = self.clock.reduced_motion;
-        let wall = self.wall();
         self.rave = Some(crate::effects::rave::Rave::begin(
-            name, size, bar, wall, still,
+            name,
+            size,
+            bar,
+            air,
+            self.wall(),
+            still,
         ));
     }
 

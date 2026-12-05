@@ -290,11 +290,19 @@ uniform float tint;
 // the height of the texture holding the picture with the old picture and the map under it.
 uniform vec4 frame;
 // The air's clock in seconds, how strongly it shows, how long ago the picture changed, seconds,
-// and whether the air moves at all.
+// and which kind of tube it is: 0 with air, 1 with static and glitches.
 uniform vec4 air;
+// On the glitching tube: how hard a glitch is troubling the picture now, 0 for none, which glitch
+// it is, and which step of the static.
+uniform vec3 glitch;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
+
+// A number from 0 to 1 that looks random, for `p`.
+float noise(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
 
 float luma(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -377,12 +385,25 @@ void main() {
     float wide = frame.x / f;
     float t = air.x;
     vec2 uv = v_coords;
+    bool glitching = air.w > 0.5;
+    // In a glitch, bands three screen rows tall tear sideways by up to `TEAR` units, some more
+    // than others, and the colours split apart.
+    float hit = glitching ? glitch.x : 0.0;
+    if (hit > 0.0) {
+        float band = noise(vec2(floor(px.y / 3.0), glitch.y));
+        uv.x -= hit * smoothstep(0.55, 1.0, band) * TEAR * f / frame.x;
+    }
 
     // The picture, and the old one fading behind it, the phosphor's green last.
     vec4 now = texture2D(tex, uv);
 #if defined(NO_ALPHA)
     now = vec4(now.rgb, 1.0);
 #endif
+    if (hit > 0.0) {
+        float split = hit * SPLIT * f / frame.x;
+        now.r = texture2D(tex, uv - vec2(split, 0.0)).r;
+        now.b = texture2D(tex, uv + vec2(split, 0.0)).b;
+    }
     vec3 phosphor = now.rgb;
     // Only in the moment after the picture changes is there an old one to read.
     if (air.z < AFTERGLOW_LONG) {
@@ -418,7 +439,7 @@ void main() {
     vec3 light = vec3(0.0);
     // Over text and icons none of it shows, so none of it is worked out.
     float clear = (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
-    if (air.y > 0.0 && clear > 0.0) {
+    if (!glitching && air.y > 0.0 && clear > 0.0) {
         // Worked out once for the pixel: the same along the bar for it and its reflection. In the
         // distance the threads close up, thin and faint; near, they are wide apart and bright.
         float swayed = sway(p.x, t);
@@ -440,6 +461,13 @@ void main() {
         light *= air.y * (0.15 + 0.85 * smoothstep(0.0, 1.0, coming)) * (0.6 + 0.4 * ends);
     }
 
+    // The static: fine snow over the dark glass, stronger in a glitch, which also dims the picture
+    // for a moment, as a tube losing its signal does.
+    if (glitching) {
+        float snow = noise(floor(px) + glitch.z * vec2(37.0, 17.0)) - 0.5;
+        light += vec3(snow * (STATIC + 3.0 * STATIC * hit) * air.y * (1.0 - l));
+        phosphor *= 1.0 - 0.2 * hit * noise(vec2(glitch.y, 3.0));
+    }
     vec3 tint_glass = ring * 0.055 * (1.0 - l);
     vec3 face_light = (phosphor + (tint_glass + light) * now.a) * grille * gap * face * vignette;
     vec3 shown = face_light + map.rgb * now.a + sheen * now.a;
@@ -476,6 +504,9 @@ fn source() -> String {
             ("AFTERGLOW_G", &AFTERGLOW[1]),
             ("AFTERGLOW_B", &AFTERGLOW[2]),
             ("AFTERGLOW_LONG", &(AFTERGLOW_LONG as f32)),
+            ("TEAR", &TEAR),
+            ("SPLIT", &SPLIT),
+            ("STATIC", &STATIC),
             ("MAP_X", &MAP_X),
             ("MAP_Y", &MAP_Y),
             ("STREAM_REACH", &STREAM_REACH),
@@ -501,6 +532,7 @@ fn flow_source() -> String {
 struct Uniforms {
     frame: [f32; 4],
     air: [f32; 4],
+    glitch: [f32; 3],
     ring: [f32; 3],
 }
 
@@ -509,6 +541,7 @@ impl shader::Uniforms for Uniforms {
         Values::default()
             .with("frame", self.frame)
             .with("air", self.air)
+            .with("glitch", self.glitch)
             .with("ring", self.ring)
     }
 }
@@ -650,6 +683,48 @@ pub struct Tube {
     kept: shader::Kept,
 }
 
+/// Which tube: one with air coming towards you through it, or one with static and glitches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Air,
+    Glitch,
+}
+
+/// The glitching tube's static: how strongly its snow shows over the dark glass.
+const STATIC: f32 = 0.12;
+/// In a glitch, how far the torn bands move sideways at most, and how far the colours split, in
+/// the bar's units.
+const TEAR: f32 = 6.0;
+const SPLIT: f32 = 1.5;
+/// Glitches: at most one in each `GLITCH_CYCLE` seconds, at a moment of it worked out from its
+/// number, and only in `GLITCH_SHARE` of them, so they come every six to twelve seconds or so,
+/// never on a beat; each lasts between `GLITCH_SHORTEST` and `GLITCH_LONGEST`.
+const GLITCH_CYCLE: f64 = 6.0;
+const GLITCH_SHARE: f32 = 0.65;
+const GLITCH_SHORTEST: f64 = 0.12;
+const GLITCH_LONGEST: f64 = 0.3;
+
+/// The glitching tube at the air's time `t`: how hard a glitch is troubling it, 0 for none, which
+/// glitch it is, and which step of the static.
+fn glitch(t: f64) -> [f32; 3] {
+    use crate::effects::fx::tube_hash;
+    let n = (t / GLITCH_CYCLE).floor();
+    let cycle = n as u64;
+    let step = ((t * STEPS).floor() as u64 % 997) as f32;
+    if tube_hash(cycle, 11) > GLITCH_SHARE {
+        return [0.0, n as f32, step];
+    }
+    let long = GLITCH_SHORTEST + (GLITCH_LONGEST - GLITCH_SHORTEST) * tube_hash(cycle, 12) as f64;
+    let start = n * GLITCH_CYCLE + (GLITCH_CYCLE - long) * tube_hash(cycle, 13) as f64;
+    let since = (t - start) / long;
+    let hit = if (0.0..1.0).contains(&since) {
+        (std::f64::consts::PI * since).sin().sqrt() as f32
+    } else {
+        0.0
+    };
+    [hit, n as f32, step]
+}
+
 /// What the tube is drawn with, besides its picture.
 #[derive(Debug)]
 pub struct Look {
@@ -657,6 +732,7 @@ pub struct Look {
     pub area: Rectangle<i32, Logical>,
     /// Screen pixels to one of the bar's units.
     pub f: f32,
+    pub kind: Kind,
     /// What the air flows round.
     pub bodies: Bodies,
     /// How strongly the air shows: less on a screen without the keyboard.
@@ -790,8 +866,12 @@ impl Tube {
                 at as f32,
                 look.strength,
                 age,
-                f32::from(u8::from(look.moves)),
+                f32::from(u8::from(look.kind == Kind::Glitch)),
             ],
+            glitch: match look.kind {
+                Kind::Glitch => glitch(at),
+                Kind::Air => [0.0; 3],
+            },
             ring: rgb(look.ring),
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
@@ -937,6 +1017,45 @@ mod tests {
         let mut air = Air::starting_at(WRAP - 0.5);
         let seen = moved(&mut air, 0.0, 1.0, 60.0, true);
         assert!(seen.last().unwrap() < &1.0);
+    }
+
+    #[test]
+    fn glitches_are_short_and_come_every_several_seconds_never_on_a_beat() {
+        let (mut started, mut longest, mut last_start) = (Vec::new(), 0.0_f64, None::<f64>);
+        let mut was = 0.0;
+        let mut run = 0.0;
+        let step = 0.01;
+        let mut t = 0.0;
+        while t < WRAP {
+            let [hit, _, _] = glitch(t);
+            assert!((0.0..=1.0).contains(&hit));
+            if hit > 0.0 {
+                run += step;
+                if was == 0.0 {
+                    started.push(t);
+                    last_start = Some(t);
+                }
+            } else if was > 0.0 {
+                longest = longest.max(run);
+                run = 0.0;
+            }
+            was = hit;
+            t += step;
+        }
+        assert!(last_start.is_some());
+        let gaps: Vec<f64> = started.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
+        assert!(
+            (6.0..=12.0).contains(&mean),
+            "a glitch every {mean} s on average"
+        );
+        assert!(
+            gaps.iter().any(|gap| (gap - gaps[0]).abs() > 0.5),
+            "not on a beat"
+        );
+        assert!(longest <= GLITCH_LONGEST + 0.02, "{longest}");
+        // The air's clock wraps on a whole number of cycles, so no glitch is cut short there.
+        assert_eq!(WRAP % GLITCH_CYCLE, 0.0);
     }
 
     #[test]

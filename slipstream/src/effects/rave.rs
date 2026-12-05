@@ -331,8 +331,8 @@ pub struct Rave {
     pub screen: String,
     /// Where the bar was when it started, in the screen's own logical pixels.
     bar: Rectangle<f64, Logical>,
-    /// Where the clock the bar's fan and smoke move by starts, seconds: a different place each
-    /// time.
+    /// The bar's air clock when it started, seconds, which the bar's lasers and smoke in the club
+    /// carry on from: on the wind tunnel, the very ones it was showing.
     air: f64,
     /// How far the bar has to be magnified, all told, about its middle to fill the screen.
     fill: f64,
@@ -369,11 +369,13 @@ impl Drop for Rave {
 }
 
 impl Rave {
-    /// The rave starting at `now` on `screen`, `size` logical pixels, whose bar is at `bar`.
+    /// The rave starting at `now` on `screen`, `size` logical pixels, whose bar is at `bar` with
+    /// its air clock at `air`.
     pub fn begin(
         screen: String,
         size: Size<f64, Logical>,
         bar: Rectangle<f64, Logical>,
+        air: f64,
         now: f64,
         still: bool,
     ) -> Self {
@@ -381,7 +383,7 @@ impl Rave {
             screen,
             fill: fill(size, bar),
             bar,
-            air: now % AIR_WRAP,
+            air,
             began: now,
             last_knock: now,
             ending: None,
@@ -1304,21 +1306,14 @@ impl shader::Uniforms for Uniforms {
 /// Marks the club's program in a renderer's keeping.
 struct Program;
 
-/// The bar's fan of lasers as the dive comes through it: how far its pairs open and close either
-/// way, radians, and how long they take to open and close again, seconds.
-const SCISSOR: f32 = 0.014;
-const SCISSOR_PERIOD: f32 = 31.0;
-/// The clock the bar's fan and smoke move by starts somewhere in its first this many seconds, so
-/// the shader's numbers stay exact.
-const AIR_WRAP: f64 = 3600.0;
-
-/// The club's shader, with the bar's fan's numbers.
+/// The club's shader, with the wind tunnel's lasers' numbers, which it carries on from.
 fn club_source() -> String {
+    use crate::shell::bar::glass;
     shader::with_constants(
         CLUB,
         &[
-            ("SCISSOR", &SCISSOR),
-            ("SCISSOR_PERIOD", &SCISSOR_PERIOD),
+            ("SCISSOR", &glass::SCISSOR),
+            ("SCISSOR_PERIOD", &glass::SCISSOR_PERIOD),
             ("VIEW", &VIEW),
             ("EYE_HEIGHT", &EYE_HEIGHT),
             ("LOOK_UP", &LOOK_UP),

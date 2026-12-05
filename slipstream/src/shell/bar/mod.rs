@@ -7,9 +7,11 @@
 //! stays sharp at fractional scales, and repainted only when what it shows changes. What moves
 //! on it is drawn over that picture rather than into it: the workspace marker (`marker`) and the
 //! focus bar's breath while you type (`breath`). The tube's bar is that picture drawn on the face
-//! of a picture tube with air flowing through it (`tube`).
+//! of a picture tube, with air flowing through it or troubled by static (`tube`); the wind
+//! tunnel's is that picture drawn through glass with air moving in it (`glass`).
 
 pub mod breath;
+pub mod glass;
 mod marker;
 pub mod place;
 pub mod tube;
@@ -41,8 +43,9 @@ use crate::{
     text::{self, Face, Style},
 };
 
-/// Height in logical pixels: 40 design pixels. Windows tile below it.
-pub const HEIGHT: i32 = 32;
+/// Height in logical pixels, which its 40 design pixels fill, so everything on it grows with it.
+/// Windows tile below it.
+pub const HEIGHT: i32 = 34;
 /// A knock's shake: how far it moves the bar at its gentlest and its hardest, logical pixels, and
 /// how long it rattles, seconds.
 const SHAKE_LEAST: f64 = 1.0;
@@ -234,9 +237,9 @@ pub struct BarDraw {
     /// Something is being typed, so the focus bar holds its breath.
     pub typing: bool,
     /// The desktop is fully shown rather than fading to the wallpaper: only then does the
-    /// tube's air move.
+    /// tube's or the wind tunnel's air move.
     pub shown: bool,
-    /// The power mode is set to save power, so the tube's air holds still.
+    /// The power mode is set to save power, so the air holds still.
     pub power_saver: bool,
 }
 
@@ -249,11 +252,31 @@ pub enum Over {
     Shaded(Shaded),
 }
 
-/// The bar's picture as drawn: as painted, or on the tube's face.
+/// The bar's picture as drawn: as painted, or through one of the shaders that draw it, the
+/// tube's or the wind tunnel's glass.
 #[allow(clippy::large_enum_variant)]
 pub enum Picture {
     Painted(MemoryRenderBufferRenderElement<GlesRenderer>),
-    Tube(Shaded),
+    Shaded(Shaded),
+}
+
+/// What the bar's picture is drawn through, for a style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    Painted,
+    Tube(tube::Kind),
+    Glass,
+}
+
+impl Drawn {
+    fn of(style: BarStyle) -> Self {
+        match style {
+            BarStyle::Tube => Drawn::Tube(tube::Kind::Air),
+            BarStyle::GlitchTube => Drawn::Tube(tube::Kind::Glitch),
+            BarStyle::WindTunnel => Drawn::Glass,
+            BarStyle::Plain | BarStyle::FloatingStrip | BarStyle::Islands => Drawn::Painted,
+        }
+    }
 }
 
 /// What the bar's picture was painted for.
@@ -279,9 +302,13 @@ pub struct Bar {
     attention: Vec<(f64, f64)>,
     /// What the tube's air flows round, found in the picture as it was last painted.
     bodies: tube::Bodies,
+    /// The clock's block, its ends in the bar's units, which the wind tunnel's lasers stay clear of.
+    clock: (f32, f32),
     breath: breath::Breath,
     /// The tube on this screen, with its own air.
     tube: tube::Tube,
+    /// The wind tunnel's glass on this screen, with its own air.
+    glass: glass::Glass,
     /// A knock's shake: when it started, by the wall clock, and how hard, 0 to 1.
     shake: Option<(f64, f64)>,
 }
@@ -292,7 +319,7 @@ impl Bar {
         self.shown = None;
     }
 
-    /// The bar showing `content` as `draw` says, with the tube's air moving when it moves:
+    /// The bar showing `content` as `draw` says, with its air moving when it moves:
     /// its picture, after handing `over` what goes over it, front to back. A new current
     /// workspace sends the marker sliding over to it from where it's drawn, unless motion is
     /// reduced; the slide moves the marker alone, never the picture.
@@ -304,7 +331,8 @@ impl Bar {
         mut over: impl FnMut(Over),
     ) -> Option<Picture> {
         let rect = Place::of(draw.style).rect(draw.width);
-        let tube = draw.style == BarStyle::Tube;
+        let drawn = Drawn::of(draw.style);
+        let tube = matches!(drawn, Drawn::Tube(_));
         if let Some(painted) = self.lay_out(content, draw) {
             let size = Size::from((
                 painted.pixmap.width() as i32,
@@ -317,6 +345,11 @@ impl Bar {
                     .repainted(renderer, &painted.pixmap, draw.now, afterglow);
             } else {
                 self.tube.forget(renderer);
+            }
+            if drawn == Drawn::Glass {
+                self.glass.repainted(renderer, &painted.pixmap);
+            } else {
+                self.glass.forget(renderer);
             }
             self.buffer = Some((paint::buffer(&painted.pixmap), size));
             self.pill.repainted(
@@ -346,12 +379,18 @@ impl Bar {
         {
             over(Over::Shaded(pill));
         }
-        // On the tube, or as painted if the tube can't be drawn.
-        if tube
-            && let Some(look) = self.look(draw)
-            && let Some(face) = self.tube.element(renderer, &look)
-        {
-            return Some(Picture::Tube(face));
+        // On the tube or through the glass, or as painted if neither can be drawn.
+        let shaded = match drawn {
+            Drawn::Tube(kind) => self
+                .look(draw, kind)
+                .and_then(|look| self.tube.element(renderer, &look)),
+            Drawn::Glass => self
+                .glass_look(draw)
+                .and_then(|look| self.glass.element(renderer, &look)),
+            Drawn::Painted => None,
+        };
+        if let Some(shaded) = shaded {
+            return Some(Picture::Shaded(shaded));
         }
         let (buffer, size) = self.buffer.as_ref()?;
         // One buffer pixel per screen pixel, however fractional the scale.
@@ -409,6 +448,7 @@ impl Bar {
         self.targets = placed(painted.targets.clone(), rect, draw.width);
         let (x, unit) = (rect.x as f64, painted.unit);
         self.bodies = painted.bodies;
+        self.clock = painted.clock;
         self.attention = painted
             .attention
             .iter()
@@ -418,8 +458,8 @@ impl Bar {
         Some(painted)
     }
 
-    /// What the tube is drawn with as `draw` says.
-    fn look(&self, draw: &BarDraw) -> Option<tube::Look> {
+    /// What the tube is drawn with as `draw` says, its kind `kind`.
+    fn look(&self, draw: &BarDraw, kind: tube::Kind) -> Option<tube::Look> {
         let content = &self.shown.as_ref()?.content;
         let f = ((HEIGHT as f64 * draw.scale).round() / TALL as f64) as f32;
         let shaken = self.shaken(draw.wall, draw.reduced_motion);
@@ -433,6 +473,7 @@ impl Bar {
                 (self.at.size.w as i32, HEIGHT).into(),
             ),
             f,
+            kind,
             bodies: self.bodies,
             strength: if content.keyboard_here { 1.0 } else { 0.6 },
             ring: content.ring,
@@ -442,19 +483,72 @@ impl Bar {
         })
     }
 
-    /// Whether the tube's air moves as `draw` says: on the screen with the keyboard while the
-    /// desktop is fully shown, and never with reduced motion or while the power mode is set to
-    /// save power. Otherwise it stands still, and costs nothing.
+    /// Whether the tube moves as `draw` says, its air or its static: on the screen with the
+    /// keyboard while the desktop is fully shown, and never with reduced motion or while the power
+    /// mode is set to save power. Otherwise it stands still, and costs nothing.
     fn moves(&self, draw: &BarDraw) -> bool {
         let keyboard_here = self
             .shown
             .as_ref()
             .is_some_and(|shown| shown.content.keyboard_here);
-        draw.style == BarStyle::Tube
+        matches!(Drawn::of(draw.style), Drawn::Tube(_))
             && keyboard_here
             && draw.shown
             && !draw.reduced_motion
             && !draw.power_saver
+    }
+
+    /// What the wind tunnel's glass is drawn with as `draw` says.
+    fn glass_look(&self, draw: &BarDraw) -> Option<glass::Look> {
+        let content = &self.shown.as_ref()?.content;
+        let f = ((HEIGHT as f64 * draw.scale).round() / TALL as f64) as f32;
+        // Logical pixels across the bar to its units.
+        let units = |logical: i32| logical as f32 * draw.scale as f32 / f;
+        let shaken = self.shaken(draw.wall, draw.reduced_motion);
+        Some(glass::Look {
+            area: Rectangle::new(
+                (
+                    self.at.loc.x as i32 + shaken.x,
+                    self.at.loc.y as i32 + shaken.y,
+                )
+                    .into(),
+                (self.at.size.w as i32, HEIGHT).into(),
+            ),
+            f,
+            marker: self.marker.map(|marker| {
+                let (left, right) = marker.edges(draw.wall);
+                (left + right) / 2.0
+            }),
+            strength: if content.keyboard_here { 1.0 } else { 0.5 },
+            ring: content.ring,
+            gap: content
+                .dock
+                .map(|(left, right)| (units(left), units(right))),
+            clock: self.clock,
+            alpha: draw.alpha,
+            moves: self.glass_moves(draw),
+            shown: draw.shown,
+            animated: draw.style == BarStyle::WindTunnel
+                && !draw.reduced_motion
+                && !draw.power_saver,
+            lasers: !draw.power_saver,
+            now: draw.now,
+        })
+    }
+
+    /// Whether the wind tunnel's air moves as `draw` says: while the desktop is fully shown, and
+    /// never with reduced motion or while the power mode is set to save power. Otherwise it
+    /// stands still.
+    fn glass_moves(&self, draw: &BarDraw) -> bool {
+        draw.style == BarStyle::WindTunnel
+            && draw.shown
+            && !draw.reduced_motion
+            && !draw.power_saver
+    }
+
+    /// Sends the wind tunnel's air rushing, as a change of workspace does.
+    pub fn rush_now(&mut self) {
+        self.glass.air.rush_now();
     }
 
     /// Shakes the bar a little from `wall`, `share` of the way from barely to a little more, as a
@@ -510,6 +604,8 @@ impl Bar {
                     .right
                     .retarget([right], wall, right_takes, Easing::Glide);
                 marker.to = content.active;
+                // The wind tunnel's air rushes as the view changes.
+                self.glass.air.rush_now();
             }
             _ => self.marker = Some(Marker::at(content.active, (x, x + w))),
         }
@@ -518,6 +614,12 @@ impl Bar {
     /// Where the bar was last drawn, in logical pixels from the screen's corner.
     pub fn area(&self) -> Rectangle<f64, Logical> {
         self.at
+    }
+
+    /// The clock the wind tunnel's air was last drawn at, seconds, which its lasers and smoke move
+    /// by, and the rave's club carries on from.
+    pub fn air_clock(&self) -> f64 {
+        self.glass.air.drawn_at()
     }
 
     /// How far below the screen's top the bar was last drawn.
@@ -570,6 +672,8 @@ struct Painted {
     unit: f64,
     /// What the tube's air flows round.
     bodies: tube::Bodies,
+    /// The clock, the date and the chip after them: their left and right ends in the bar's units.
+    clock: (f32, f32),
 }
 
 /// Whether a power mode, power-profiles-daemon's profile, is set to save power. An unknown mode,
@@ -640,18 +744,23 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
         )
     });
     let place = Place::of(style);
-    if place.floating {
-        // The strip's visible edges, in the picture's rows as they land on the screen.
-        let picture = (place.rect(width).y as f64 * scale).round();
-        let row = |logical: i32| ((logical as f64 * scale).round() - picture) as f32 / f;
-        paint_strip(&mut bar, place, span, (row(place.top()), row(place.foot())));
-    } else {
-        paint_band(&mut bar, place, span);
+    // The strip's or the islands' visible edges, in the picture's rows as they land on the screen.
+    let picture = (place.rect(width).y as f64 * scale).round();
+    let row = |logical: i32| ((logical as f64 * scale).round() - picture) as f32 / f;
+    let rows = (row(place.top()), row(place.foot()));
+    match style {
+        // The islands are painted under what's on them once it's painted, round where it is.
+        BarStyle::Islands => {}
+        _ if place.floating => paint_strip(&mut bar, place, span, rows),
+        _ => paint_band(&mut bar, place, span, style != BarStyle::WindTunnel),
+    }
+    if style == BarStyle::WindTunnel {
+        paint_top_light(&mut bar);
     }
     let (x, at_rest, workspaces) = paint_left(&mut bar, &mut lit, content);
     let right = paint_right(&mut bar, content);
     let (centre_x, block_w) = paint_centre(&mut bar, content);
-    paint_title(&mut bar, content, x, centre_x);
+    let left_end = paint_title(&mut bar, content, x, centre_x);
 
     // Leftmost of them all: room for the docked window's slot, in the same place whatever size
     // its pane is. The slot is alive, so it is drawn over the bar every frame (`slot.rs`), not
@@ -661,6 +770,14 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
         if x >= centre_x + block_w + 8.0 {
             bar.target(Target::Dock, x, DOCK_SLOT);
         }
+    }
+    if style == BarStyle::Islands {
+        let islands = [
+            (0.0, left_end),
+            (centre_x, centre_x + block_w),
+            (right, bar.wide - 8.0),
+        ];
+        paint_islands(&mut bar, place, &islands, rows)?;
     }
     let bodies = tube::bodies(&bar.p.pixmap, f);
     Some(Painted {
@@ -677,14 +794,18 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
         attention: bar.attention,
         unit: bar.unit,
         bodies,
+        clock: (centre_x, centre_x + block_w),
     })
 }
 
-/// The bar along the screen's top edge: its fill, and the line along its foot, broken over
-/// `span` where a docked pane's frame carries it on downwards.
-fn paint_band(bar: &mut Strip, place: Place, span: Option<(f32, f32)>) {
+/// The bar along the screen's top edge: its fill, and with `foot` the line along its foot, broken
+/// over `span` where a docked pane's frame carries it on downwards.
+fn paint_band(bar: &mut Strip, place: Place, span: Option<(f32, f32)>, foot: bool) {
     let (wide, place::Material { fill, edge }) = (bar.wide, place.material());
     bar.p.fill(0.0, 0.0, wide, TALL, 0.0, fill);
+    if !foot {
+        return;
+    }
     match span {
         Some((left, right)) => {
             bar.p.fill(0.0, TALL - 1.0, left.max(0.0), 1.0, 0.0, edge);
@@ -723,6 +844,57 @@ fn paint_strip(bar: &mut Strip, place: Place, span: Option<(f32, f32)>, (top, fo
         }
     }
 }
+
+/// Islands of the panels' glass, each round one group of what's painted on the bar, its ends at
+/// `islands` in the bar's units, between `top` and `foot`: painted under what's already there, so
+/// they can be fitted round it once it is painted.
+fn paint_islands(
+    bar: &mut Strip,
+    place: Place,
+    islands: &[(f32, f32)],
+    (top, foot): (f32, f32),
+) -> Option<()> {
+    let place::Material { fill, edge } = place.material();
+    let radius = (place::STRIP_RADIUS as f64 / bar.unit) as f32;
+    let (w, h) = (bar.p.pixmap.width(), bar.p.pixmap.height());
+    let mut under = Painter::new(w, h, bar.p.f)?;
+    for &(left, right) in islands {
+        let (left, right) = (
+            (left - ISLAND_PAD).max(0.0),
+            (right + ISLAND_PAD).min(bar.wide),
+        );
+        if right - left > 2.0 * radius {
+            under.fill(left, top, right - left, foot - top, radius, fill);
+            under.border(left, top, right - left, foot - top, radius, 1.0, edge);
+        }
+    }
+    under.pixmap.draw_pixmap(
+        0,
+        0,
+        bar.p.pixmap.as_ref(),
+        &resvg::tiny_skia::PixmapPaint::default(),
+        resvg::tiny_skia::Transform::identity(),
+        None,
+    );
+    bar.p.pixmap = under.pixmap;
+    Some(())
+}
+
+/// How far an island reaches past what's on it, either side, in the bar's units.
+const ISLAND_PAD: f32 = 8.0;
+
+/// The wind tunnel's picture: a faint light along the bar's top. The line along its foot is the
+/// glass's own polished edge (`glass.rs`), drawn with the picture each frame, so the picture
+/// leaves it out.
+fn paint_top_light(bar: &mut Strip) {
+    let wide = bar.wide;
+    bar.p.fill(0.0, 0.0, wide, 1.0, 0.0, TOP_LIGHT);
+    bar.p
+        .fill(0.0, 1.0, wide, 1.0, 0.0, (TOP_LIGHT & 0xffffff00) | 0x06);
+}
+
+/// The wind tunnel's light along the bar's top: the brightest ink, faintly.
+const TOP_LIGHT: u32 = (panel::BRIGHT & 0xffffff00) | 0x0c;
 
 /// The bar as it is painted, in design pixels `wide`, where its buttons are, and what on it
 /// wants attention.
@@ -1007,22 +1179,26 @@ fn paint_chip(bar: &mut Strip, chip: &crate::plugins::Chip, content: &Content, x
 
 /// The title of this screen's window fills what's left of the left column, from `x` to the
 /// clock, dimmed where the keyboard isn't.
-fn paint_title(bar: &mut Strip, content: &Content, x: f32, centre_x: f32) {
+/// The focused window's title's size on every bar, in design pixels: a step above the bar's
+/// other small text, so it reads easily through the tube's scanlines too.
+const TITLE_SIZE: f32 = 15.0;
+
+/// The focused window's title from `x`, kept clear of the clock's block at `centre_x`. Returns where
+/// it ends, or `x` without one.
+fn paint_title(bar: &mut Strip, content: &Content, x: f32, centre_x: f32) -> f32 {
     let title_ink = if content.keyboard_here {
         panel::TERTIARY
     } else {
         0x626b7cff
     };
-    let title = Style::new(Face::Body, 14.0, title_ink);
+    let title = Style::new(Face::Body, TITLE_SIZE, title_ink);
     let room = centre_x - 16.0 - x;
-    if room > 24.0 {
-        bar.p.text(
-            &text::ellipsize(&content.title, &title, room),
-            x,
-            20.0,
-            &title,
-        );
+    if room <= 24.0 || content.title.is_empty() {
+        return x;
     }
+    let shown = text::ellipsize(&content.title, &title, room);
+    bar.p.text(&shown, x, 20.0, &title);
+    x + text::width(&shown, &title)
 }
 
 /// Right, from the edge inwards: the bell, the tray, the keyboard layout, and the pills that say a
@@ -1351,7 +1527,10 @@ mod tests {
             &lit,
         );
         assert!(here.moves(&lit) && !elsewhere.moves(&lit));
-        let (here, elsewhere) = (here.look(&lit).unwrap(), elsewhere.look(&lit).unwrap());
+        let (here, elsewhere) = (
+            here.look(&lit, tube::Kind::Air).unwrap(),
+            elsewhere.look(&lit, tube::Kind::Air).unwrap(),
+        );
         assert!(here.moves && !elsewhere.moves);
         assert!(here.strength > elsewhere.strength);
         // Fading to the wallpaper, it stands still too.
@@ -1437,7 +1616,7 @@ mod tests {
         let tube = draw(1536, BarStyle::Tube);
         let mut bar = Bar::default();
         bar.lay_out(content(), &tube);
-        let look = bar.look(&tube).unwrap();
+        let look = bar.look(&tube, tube::Kind::Air).unwrap();
         let found: Vec<(f32, f32)> = look
             .bodies
             .iter()
@@ -1448,7 +1627,7 @@ mod tests {
         // The apps button and the workspaces are one, at the left; the icons are at the right.
         let marker = bar.marker.unwrap().edges(tube.wall);
         assert!(found[0].0 < 20.0 && found[0].1 > marker.1, "{found:?}");
-        assert!(found.last().unwrap().1 > design_width(1536, 1.0) - 40.0);
+        assert!(found.last().unwrap().1 > design_width(1536, tube.scale) - 40.0);
         assert!(found.windows(2).all(|pair| pair[0].1 < pair[1].0));
     }
 
@@ -1561,6 +1740,82 @@ mod tests {
     }
 
     #[test]
+    fn islands_sit_round_whats_on_the_bar_with_clear_gaps_between() {
+        let rect = Place::of(BarStyle::Islands).rect(1536);
+        let islands = paint(&content(), rect.w, 1.0, BarStyle::Islands).unwrap();
+        let strip = paint(&content(), rect.w, 1.0, BarStyle::FloatingStrip).unwrap();
+        // Positions in the bar's units, read off the picture's screen pixels.
+        let f = islands.pixmap.height() as f32 / TALL;
+        let alpha = |pixmap: &Pixmap, x: f32| pixmap.pixel((x * f) as u32, 16).unwrap().alpha();
+        // Under the workspaces, the clock and the bell there is glass, as on the strip.
+        let middle = (islands.clock.0 + islands.clock.1) / 2.0;
+        let wide = islands.pixmap.width() as f32 / f;
+        for x in [60.0, middle, wide - 30.0] {
+            assert!(alpha(&islands.pixmap, x) > 0xf0, "glass at {x}");
+        }
+        // Between them, where the strip has glass, the islands leave the screen clear.
+        let gap = islands.clock.0 / 2.0 + 200.0;
+        assert!(alpha(&strip.pixmap, gap) > 0xf0);
+        assert_eq!(alpha(&islands.pixmap, gap), 0, "clear at {gap}");
+        // It sits where the strip does, so windows tile below it the same way.
+        assert_eq!(rect, Place::of(BarStyle::FloatingStrip).rect(1536));
+    }
+
+    #[test]
+    fn a_change_of_workspace_sends_the_wind_tunnels_air_rushing_unless_motion_is_reduced() {
+        for reduced_motion in [false, true] {
+            let tunnel = BarDraw {
+                reduced_motion,
+                ..draw(1536, BarStyle::WindTunnel)
+            };
+            let mut bar = Bar::default();
+            bar.lay_out(content(), &tunnel);
+            assert!(!bar.glass.air.asked_to_rush(), "not on first showing");
+            bar.lay_out(
+                Content {
+                    active: 3,
+                    ..content()
+                },
+                &tunnel,
+            );
+            assert_eq!(bar.glass.air.asked_to_rush(), !reduced_motion);
+            assert_eq!(bar.glass_moves(&tunnel), !reduced_motion);
+        }
+    }
+
+    #[test]
+    fn the_glitch_tube_holds_still_wherever_the_tube_does() {
+        for style in [BarStyle::Tube, BarStyle::GlitchTube] {
+            let mut bar = Bar::default();
+            let here = draw(1536, style);
+            bar.lay_out(content(), &here);
+            assert!(bar.moves(&here), "{style:?}");
+            for still in [
+                BarDraw {
+                    reduced_motion: true,
+                    ..here
+                },
+                BarDraw {
+                    power_saver: true,
+                    ..here
+                },
+                BarDraw {
+                    shown: false,
+                    ..here
+                },
+            ] {
+                assert!(!bar.moves(&still), "{style:?}");
+            }
+        }
+        assert_eq!(
+            Drawn::of(BarStyle::GlitchTube),
+            Drawn::Tube(tube::Kind::Glitch)
+        );
+        assert_eq!(Drawn::of(BarStyle::WindTunnel), Drawn::Glass);
+        assert_eq!(Drawn::of(BarStyle::Islands), Drawn::Painted);
+    }
+
+    #[test]
     fn a_floating_strip_has_round_corners_and_clicks_reach_the_edges() {
         let rect = Place::of(BarStyle::FloatingStrip).rect(1536);
         let strip = paint(&content(), rect.w, 1.0, BarStyle::FloatingStrip).unwrap();
@@ -1639,8 +1894,9 @@ mod tests {
         let cyan = |[r, g, b]: [u8; 3]| b > 120 && g > 90 && r < 100;
         let amber = |[r, g, b]: [u8; 3]| r > 120 && g > 80 && b < 100;
         // Clicks take the bar's whole height, but the buttons are drawn 7 to 33 of its 40 units
-        // down: 5.6 to 26.4 logical pixels.
-        let (top, bottom) = (5.6, 26.4);
+        // down.
+        let unit = HEIGHT as f64 / TALL as f64;
+        let (top, bottom) = (7.0 * unit, 33.0 * unit);
         // The ring down the left edge of home's button, in bullet time's colour, and not of any
         // other.
         let edge = |pixmap: &Pixmap, index| {
@@ -1771,10 +2027,11 @@ mod tests {
 
     #[test]
     fn the_bar_is_painted_one_pixel_per_screen_pixel() {
+        let tall = |scale: f64| (HEIGHT as f64 * scale).round() as u32;
         let (pixmap, _) = paint_plain(&content(), 1536, 1.25).unwrap();
-        assert_eq!((pixmap.width(), pixmap.height()), (1920, 40));
+        assert_eq!((pixmap.width(), pixmap.height()), (1920, tall(1.25)));
         let (pixmap, _) = paint_plain(&content(), 1280, 2.0).unwrap();
-        assert_eq!((pixmap.width(), pixmap.height()), (2560, 64));
+        assert_eq!((pixmap.width(), pixmap.height()), (2560, tall(2.0)));
     }
 
     #[test]

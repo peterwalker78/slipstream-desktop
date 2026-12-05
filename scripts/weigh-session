@@ -101,10 +101,10 @@ inside() {
                     && printf '[wallpaper]\npicture = \"dark.png\"\n' \
                     >~/.config/slipstream/settings.toml"
             fi
-            # Slipstream with its bar in the tube style, whose air moves all the time.
+            # Slipstream with its bar in the wind tunnel style, whose air moves all the time.
             if [ "$desktop" = slipstream-wind-tunnel ]; then
                 su "$user" -c "mkdir -p ~/.config/slipstream \
-                    && printf '[appearance]\nbar-style = \"tube\"\n' \
+                    && printf '[appearance]\nbar-style = \"lit-edge\"\n' \
                     >~/.config/slipstream/settings.toml"
             fi
             session=$(find /usr/local/share/wayland-sessions /usr/share/wayland-sessions \

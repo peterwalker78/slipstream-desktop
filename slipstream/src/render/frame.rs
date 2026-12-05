@@ -868,7 +868,7 @@ fn bar_elements(
     }
     elements.extend(picture.map(|picture| match picture {
         crate::bar::Picture::Painted(painted) => OutputElement::Memory(painted),
-        crate::bar::Picture::Tube(face) => OutputElement::Bar(face),
+        crate::bar::Picture::Shaded(shaded) => OutputElement::Bar(shaded),
     }));
     elements
 }

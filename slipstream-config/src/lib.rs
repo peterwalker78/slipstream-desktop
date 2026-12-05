@@ -319,23 +319,41 @@ pub enum BarStyle {
     #[default]
     Plain,
     /// The tube: the band as the face of a picture tube, its phosphor glowing behind curved
-    /// glass, with faint streamlines of air flowing through it round what sits on the bar. It
-    /// replaced the wind tunnel, whose settings value `lit-edge` still reads as the tube.
-    #[serde(alias = "lit-edge")]
+    /// glass, with faint streamlines of air coming towards you through it round what sits on the
+    /// bar.
     Tube,
+    /// The tube without the air: its picture troubled now and then by static and glitches.
+    GlitchTube,
+    /// The wind tunnel: the band as frosted glass with slow smoke and laser light drifting
+    /// through it and a polished, lit edge along its foot. Its settings value is `lit-edge`, the
+    /// style's name before it was redesigned.
+    #[serde(rename = "lit-edge")]
+    WindTunnel,
     /// A strip floating clear of the screen's edges, lined up with the windows below.
     FloatingStrip,
+    /// Islands floating clear of the screen's edges, each round one group of what's on the bar.
+    Islands,
 }
 
 impl BarStyle {
-    pub const ALL: [BarStyle; 3] = [BarStyle::Plain, BarStyle::Tube, BarStyle::FloatingStrip];
+    pub const ALL: [BarStyle; 6] = [
+        BarStyle::Plain,
+        BarStyle::Tube,
+        BarStyle::GlitchTube,
+        BarStyle::WindTunnel,
+        BarStyle::FloatingStrip,
+        BarStyle::Islands,
+    ];
 
     /// What it's called in the Settings app.
     pub fn label(self) -> &'static str {
         match self {
             BarStyle::Plain => "Focus bar",
             BarStyle::Tube => "Tube",
+            BarStyle::GlitchTube => "Glitch tube",
+            BarStyle::WindTunnel => "Wind tunnel",
             BarStyle::FloatingStrip => "Floating strip",
+            BarStyle::Islands => "Islands",
         }
     }
 }
@@ -619,8 +637,9 @@ mod tests {
         for (text, style) in [
             ("plain", BarStyle::Plain),
             ("tube", BarStyle::Tube),
-            // The wind tunnel's value, from before the tube replaced it.
-            ("lit-edge", BarStyle::Tube),
+            ("glitch-tube", BarStyle::GlitchTube),
+            ("lit-edge", BarStyle::WindTunnel),
+            ("islands", BarStyle::Islands),
             ("floating-strip", BarStyle::FloatingStrip),
         ] {
             let file = format!("[appearance]\nbar-style = \"{text}\"\n");

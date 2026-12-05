@@ -91,6 +91,11 @@ impl Slipstream {
                         self.begin_rave(at);
                     }
                 }
+                debug::Step::Rush => {
+                    for chrome in self.drawn.chromes.values_mut() {
+                        chrome.bar.rush_now();
+                    }
+                }
                 debug::Step::NextScreen => self.focus_next_screen(),
                 debug::Step::MoveToNextScreen => self.move_focused_to_next_screen(),
                 debug::Step::SwapScreens => self.swap_with_next_screen(),

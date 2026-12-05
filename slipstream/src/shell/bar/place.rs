@@ -23,7 +23,7 @@ const STRIP_INSET: i32 = 1;
 /// How round a floating strip's corners are, in logical pixels.
 pub const STRIP_RADIUS: f32 = 8.0;
 
-/// The bar along the screen's top edge, or a strip floating clear of the edges.
+/// The bar along the screen's top edge, or a strip or islands floating clear of the edges.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Place {
     pub floating: bool,
@@ -32,7 +32,7 @@ pub struct Place {
 impl Place {
     pub fn of(style: BarStyle) -> Self {
         Self {
-            floating: style == BarStyle::FloatingStrip,
+            floating: matches!(style, BarStyle::FloatingStrip | BarStyle::Islands),
         }
     }
 
