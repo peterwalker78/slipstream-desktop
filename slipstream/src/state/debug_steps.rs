@@ -91,6 +91,13 @@ impl Slipstream {
                         self.begin_rave(at);
                     }
                 }
+                debug::Step::Knock(x, y) => {
+                    if let Some(rect) = self.screen_rect(0) {
+                        let at = (rect.x as f64 + x, rect.y as f64 + y).into();
+                        let knock = self.knock_on_bar(at);
+                        tracing::info!(x, y, ?knock, "debug knock");
+                    }
+                }
                 debug::Step::NextScreen => self.focus_next_screen(),
                 debug::Step::MoveToNextScreen => self.move_focused_to_next_screen(),
                 debug::Step::SwapScreens => self.swap_with_next_screen(),

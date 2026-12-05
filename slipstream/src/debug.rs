@@ -242,6 +242,9 @@ pub enum Step {
     Motion,
     /// Starts the rave on the first screen, as ten knocks on its bar would.
     Rave,
+    /// A left press at a point on the first screen, as a knock on its bar's glass if it lands
+    /// there; what it did goes into the log.
+    Knock(f64, f64),
     /// Super+P and Super+Shift+P.
     NextScreen,
     MoveToNextScreen,
@@ -521,6 +524,10 @@ impl Script {
                     ("windows", None) => Step::Windows,
                     ("motion", None) => Step::Motion,
                     ("rave", None) => Step::Rave,
+                    ("knock", Some(at)) => {
+                        let (x, y) = point(at)?;
+                        Step::Knock(x, y)
+                    }
                     ("nextscreen", None) => Step::NextScreen,
                     ("movescreen", None) => Step::MoveToNextScreen,
                     ("swapscreens", None) => Step::SwapScreens,

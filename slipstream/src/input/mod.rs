@@ -74,6 +74,25 @@ impl Slipstream {
             .is_some_and(|chrome| chrome.bar.on_glass(local))
     }
 
+    /// A press at `pos`, as a knock on the bar's empty glass if that's where it is: from the third
+    /// quick one it hints, and the tenth starts the rave. Says what the knock did, or `None` when
+    /// `pos` isn't on the glass.
+    pub(crate) fn knock_on_bar(
+        &mut self,
+        pos: Point<f64, Logical>,
+    ) -> Option<crate::effects::rave::Knock> {
+        if !self.bar_glass_at(pos) {
+            return None;
+        }
+        let knock = self.knocks.knock(self.wall());
+        match knock {
+            crate::effects::rave::Knock::Rave => self.begin_rave(pos),
+            crate::effects::rave::Knock::Hint(share) => self.hint_rave(pos, share),
+            crate::effects::rave::Knock::Nothing => {}
+        }
+        Some(knock)
+    }
+
     /// A hint at the rave on the screen with `pos`, `share` of the way from the first to the last:
     /// its bar shakes and the drop plays quietly, both more as `share` grows.
     pub(crate) fn hint_rave(&mut self, pos: Point<f64, Logical>, share: f64) {

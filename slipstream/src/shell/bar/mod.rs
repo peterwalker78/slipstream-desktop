@@ -400,11 +400,14 @@ impl Bar {
             return Some(Picture::Shaded(shaded));
         }
         let (buffer, size) = self.buffer.as_ref()?;
-        // One buffer pixel per screen pixel, however fractional the scale.
-        let corner = Point::<f64, Logical>::from((rect.x as f64, rect.y as f64))
-            .to_physical(draw.scale)
-            .to_i32_round::<i32>()
-            .to_f64();
+        // One buffer pixel per screen pixel, however fractional the scale, shaken by a knock as
+        // the shaded bars are.
+        let shaken = self.shaken(draw.wall, draw.reduced_motion);
+        let corner =
+            Point::<f64, Logical>::from(((rect.x + shaken.x) as f64, (rect.y + shaken.y) as f64))
+                .to_physical(draw.scale)
+                .to_i32_round::<i32>()
+                .to_f64();
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             corner,

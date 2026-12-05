@@ -132,15 +132,11 @@ impl Slipstream {
             }
             // Knocks on the bar's empty glass: from the third quick one they hint, and the tenth
             // starts the rave.
-            if pressed && button == BTN_LEFT && self.bar_glass_at(at) {
-                match self.knocks.knock(self.wall()) {
-                    crate::effects::rave::Knock::Rave => {
-                        self.begin_rave(at);
-                        return;
-                    }
-                    crate::effects::rave::Knock::Hint(share) => self.hint_rave(at, share),
-                    crate::effects::rave::Knock::Nothing => {}
-                }
+            if pressed
+                && button == BTN_LEFT
+                && self.knock_on_bar(at) == Some(crate::effects::rave::Knock::Rave)
+            {
+                return;
             }
         }
 
