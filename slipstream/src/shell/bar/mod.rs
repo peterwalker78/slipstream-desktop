@@ -434,6 +434,7 @@ impl Bar {
             ),
             f,
             bodies: self.bodies,
+            marker: self.marker.map(|marker| marker.edges(draw.wall)),
             strength: if content.keyboard_here { 1.0 } else { 0.6 },
             ring: content.ring,
             alpha: draw.alpha,
@@ -1442,6 +1443,21 @@ mod tests {
         assert!(found[0].0 < 20.0 && found[0].1 > marker.1, "{found:?}");
         assert!(found.last().unwrap().1 > design_width(1536, 1.0) - 40.0);
         assert!(found.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        // The wake streams from the marker where it is drawn, and follows it when it slides.
+        assert_eq!(look.marker, Some(marker));
+        bar.lay_out(
+            Content {
+                active: 3,
+                ..content()
+            },
+            &tube,
+        );
+        let sliding = BarDraw {
+            wall: tube.wall + 0.1,
+            ..tube
+        };
+        let moved = bar.look(&sliding).unwrap().marker.unwrap();
+        assert!(moved.1 > marker.1, "{moved:?} after {marker:?}");
     }
 
     #[test]

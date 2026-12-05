@@ -10,15 +10,17 @@
 //! (the clock ticks, a title changes), the old one fades out over a fraction of a second, its
 //! green last, as a tube's phosphor does.
 //!
-//! The air: streamlines of a steady flow from left to right, parting round each group of things
-//! on the bar (the apps button and the workspaces, a window's title, the clock block, the status
-//! icons) as air does round a body in a wind tunnel, worked out exactly for a flow past round
-//! bodies stretched to each one's width. The groups are found in the bar's picture as it is
-//! painted, so the air never runs through text. Puffs of light travel slowly downstream along them, so each line is a thin
+//! The air: a slipstream, the wake behind the workspace marker. Two threads of light stream off
+//! it, one along the glass above the workspaces' numbers and one below, and fade out downstream
+//! over about a fifth of the bar; the rest of the glass is still. They follow the streamlines of a
+//! steady flow from left to right, parting round each group of things on the bar (the apps button
+//! and the workspaces, a window's title, the clock block, the status icons) as air does round a
+//! body in a wind tunnel, worked out exactly for a flow past round bodies stretched to each one's
+//! width. The groups are found in the bar's picture as it is painted, so the air never runs
+//! through text. Puffs of light travel slowly downstream along them, so each is a thin
 //! laser-bright thread with a white-hot core where a puff is and only a faint trace between. The
-//! glass shows each line a second time, faintly, a little below it, as a pane's back face does,
-//! and carries the outermost lines' light out to its top and foot. The lines fade towards the
-//! bar's ends.
+//! glass shows each a second time, faintly, a little below it, as a pane's back face does, and
+//! carries their light out to its top and foot. When the marker moves, its wake goes with it.
 //!
 //! What can be worked out once is: a small map under the picture, worked out only when the
 //! picture is painted, holds the glow round lit things and how near each spot is to text. The air
@@ -65,6 +67,13 @@ const BODY_HALF: f32 = 13.0;
 const BODY_Y: f32 = 19.5;
 /// How far below a line the glass's back face shows it again, in the bar's units.
 const GHOST: f32 = 2.5;
+/// The wake: which streamline either side of the middle it follows, the second, which runs clear
+/// of the numbers, and how far downstream of the marker it fades to about a third, in the bar's
+/// units.
+const WAKE_LINE: f32 = 2.0;
+const WAKE_LONG: f32 = 380.0;
+/// Where the marker is said to end when there is none: off the bar, so there is no wake.
+const NO_MARKER: f32 = -1.0e4;
 
 /// How long the old picture's red, green and blue take to fade to about a third, seconds: green
 /// phosphor lingers longest. After `AFTERGLOW_LONG` none of it shows.
@@ -213,6 +222,8 @@ uniform vec4 bodies_a;
 uniform vec4 bodies_b;
 uniform vec4 bodies_c;
 uniform vec4 bodies_d;
+// Where the marker's right end is, in the bar's units, which the wake streams from.
+uniform float wake;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
@@ -281,13 +292,21 @@ vec2 nearest(vec2 p, float f, float t) {
     return vec2(n, abs(q - n) * SPACING / g);
 }
 
-// A streamline's light at `p`: a thin thread in the primary colour with a white-hot core where a
-// puff is, and a soft halo.
+// How much of the wake shows at `x`: from just inside the marker's end, fading downstream.
+float wake_at(float x) {
+    float d = x - wake;
+    return smoothstep(-10.0, 20.0, d) * exp(-max(d, 0.0) / WAKE_LONG);
+}
+
+// The wake's light at `p`: on the streamlines either side of the middle that run clear of the
+// numbers, a thin thread in the primary colour with a white-hot core where a puff is, and a soft
+// halo.
 vec3 streams(vec2 p, float f, float t) {
     vec2 line = nearest(p, f, t);
     float d = line.y;
-    if (d > 6.0) return vec3(0.0);
-    float lit = puffs(p.x, line.x, t);
+    if (d > 6.0 || abs(abs(line.x) - WAKE_LINE) > 0.5) return vec3(0.0);
+    // Leaving the marker it glows steadily; further on, only the puffs carry it.
+    float lit = max(puffs(p.x, line.x, t), 0.6 * exp(-max(p.x - wake, 0.0) / 90.0));
     float core = exp(-d * d / 0.2);
     float thread = exp(-d * d / 0.8);
     float halo = exp(-d * d / 9.0);
@@ -333,20 +352,19 @@ void main() {
     float sheen = px.y < 1.0 ? 0.1 : 0.085 * exp(-high * high);
     sheen *= (1.0 - 0.65 * p.x / wide) * (0.4 + 0.6 * ends);
 
-    // The air, kept off text and icons, and fainter towards the ends; seen again faintly off the
+    // The wake, kept off text and icons, and fainter towards the ends; seen again faintly off the
     // glass's back face, and carried out to its top and foot.
     vec3 light = vec3(0.0);
-    if (air.y > 0.0 && p.y > 1.5 && p.y < 38.5) {
+    float trail = wake_at(p.x);
+    if (air.y > 0.0 && trail > 0.004 && p.y > 1.5 && p.y < 38.5) {
         light = streams(p, f, t) + 0.18 * streams(p - vec2(0.0, GHOST), f, t);
         light *= (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
     }
-    if (air.y > 0.0 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
-        vec2 inner = vec2(p.x, px.y < 1.0 ? 3.25 : 36.75);
-        float inside = 0.0;
-        float n = floor((stream(inner, inside) + sway(p.x, t)) / SPACING + 0.5);
-        light += vivid(ring) * 0.3 * puffs(p.x, n, t) * (1.0 - inside);
+    if (air.y > 0.0 && trail > 0.004 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
+        float n = px.y < 1.0 ? -WAKE_LINE : WAKE_LINE;
+        light += vivid(ring) * 0.3 * puffs(p.x, n, t);
     }
-    light *= air.y * (0.3 + 0.7 * ends);
+    light *= air.y * trail * (0.3 + 0.7 * ends);
 
     vec3 tint_glass = ring * 0.055 * (1.0 - l);
     vec3 face_light = (phosphor + (tint_glass + light) * now.a) * grille * gap * face * vignette;
@@ -378,6 +396,8 @@ fn source() -> String {
             ("BODY_HALF", &BODY_HALF),
             ("BODY_Y", &BODY_Y),
             ("GHOST", &GHOST),
+            ("WAKE_LINE", &WAKE_LINE),
+            ("WAKE_LONG", &WAKE_LONG),
             ("AFTERGLOW_R", &AFTERGLOW[0]),
             ("AFTERGLOW_G", &AFTERGLOW[1]),
             ("AFTERGLOW_B", &AFTERGLOW[2]),
@@ -396,6 +416,7 @@ struct Uniforms {
     bodies_b: [f32; 4],
     bodies_c: [f32; 4],
     bodies_d: [f32; 4],
+    wake: [f32; 1],
     ring: [f32; 3],
 }
 
@@ -408,6 +429,7 @@ impl shader::Uniforms for Uniforms {
             .with("bodies_b", self.bodies_b)
             .with("bodies_c", self.bodies_c)
             .with("bodies_d", self.bodies_d)
+            .with("wake", self.wake)
             .with("ring", self.ring)
     }
 }
@@ -520,6 +542,9 @@ pub struct Look {
     pub f: f32,
     /// What the air flows round.
     pub bodies: Bodies,
+    /// The workspace marker's left and right ends in the bar's units, which the wake streams
+    /// from; no wake without one.
+    pub marker: Option<(f32, f32)>,
     /// How strongly the air shows: less on a screen without the keyboard.
     pub strength: f32,
     pub ring: u32,
@@ -626,9 +651,12 @@ impl Tube {
         } else {
             NO_AFTERGLOW
         };
+        // The wake streams from the marker, so what holds the marker doesn't turn its own wake
+        // aside: along the workspaces it runs straight, just clear of the marker's top and foot.
+        let bodies = flowed_round(&look.bodies, look.marker);
         // Two bodies to each of the shader's numbers, each its middle and half its width.
         let pair = |n: usize| {
-            let [(a, b), (c, d)] = [look.bodies[2 * n], look.bodies[2 * n + 1]];
+            let [(a, b), (c, d)] = [bodies[2 * n], bodies[2 * n + 1]];
             [(a + b) / 2.0, (b - a) / 2.0, (c + d) / 2.0, (d - c) / 2.0]
         };
         let uniforms = Uniforms {
@@ -648,6 +676,7 @@ impl Tube {
             bodies_b: pair(1),
             bodies_c: pair(2),
             bodies_d: pair(3),
+            wake: [look.marker.map_or(NO_MARKER, |(_, right)| right)],
             ring: rgb(look.ring),
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
@@ -658,6 +687,14 @@ impl Tube {
             &uniforms,
         ))
     }
+}
+
+/// `bodies` without the one holding the marker at `marker`, if any does.
+fn flowed_round(bodies: &Bodies, marker: Option<(f32, f32)>) -> Bodies {
+    let holds = |&(left, right): &(f32, f32)| {
+        marker.is_some_and(|(from, to)| left <= (from + to) / 2.0 && (from + to) / 2.0 <= right)
+    };
+    bodies.map(|body| if holds(&body) { NOWHERE } else { body })
 }
 
 /// Draws into `atlas` the picture, the old one if there is one, and the picture's map.
@@ -864,10 +901,31 @@ mod tests {
     }
 
     #[test]
+    fn the_wake_runs_straight_past_the_workspaces_it_streams_from() {
+        let mut bodies = [NOWHERE; BODIES];
+        bodies[0] = (14.0, 260.0);
+        bodies[1] = (880.0, 1050.0);
+        let flowed = flowed_round(&bodies, Some((50.0, 80.0)));
+        assert_eq!(
+            flowed[0], NOWHERE,
+            "the workspaces don't turn their own wake aside"
+        );
+        assert_eq!(flowed[1], bodies[1], "everything else still does");
+        assert_eq!(flowed_round(&bodies, None), bodies);
+    }
+
+    #[test]
     fn the_shared_numbers_are_declared_after_the_precision() {
         let source = source();
         let precision = source.find("precision highp float;").unwrap();
-        for name in ["DRIFT", "SPACING", "BODY_HALF", "AFTERGLOW_G", "MAP_X"] {
+        for name in [
+            "DRIFT",
+            "SPACING",
+            "BODY_HALF",
+            "AFTERGLOW_G",
+            "MAP_X",
+            "WAKE_LONG",
+        ] {
             let declared = source.find(&format!("const float {name} = "));
             assert!(declared.is_some_and(|at| at > precision), "{name}");
         }
