@@ -434,7 +434,7 @@ impl Sheet {
     pub fn open(&mut self, now: f64) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(now, crate::panel::Hang::Own);
+        self.drawer.open(now);
         self.tour = None;
         self.query.clear();
         self.shown = None;
@@ -444,7 +444,7 @@ impl Sheet {
     pub fn start_tour(&mut self, now: f64) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(now, crate::panel::Hang::Own);
+        self.drawer.open(now);
         self.tour = Some(Touring::at(0, now));
         self.query.clear();
         self.shown = None;

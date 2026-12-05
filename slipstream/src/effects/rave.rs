@@ -1,11 +1,11 @@
-//! The rave, an easter egg of the wind tunnel bar: knock on the bar's empty glass ten times
+//! The rave, the bar's easter egg: knock on the bar's empty glass ten times
 //! quickly and the camera dives into the bar. It rockets in on the bar's middle, the world
 //! streaking past in a zoom blur, its colours fringing and the screen sinking into the dark, while
 //! the bar's own glass, kept sharp, comes at you faster still. Half-way in, the desktop's CRT look
 //! flares up hard: deep scanlines, split colours, torn and bulging rows, static and a rolling band.
-//! The bar's lasers and smoke carry straight on into the club, and as the music drops the lasers
+//! Lasers and smoke stream out of the bar's middle into the club, and as the music drops the lasers
 //! swing round into the show: the loud section of "The Mundane Insane" by REKLAW and the breakdown
-//! after it, in the club inside the wind tunnel. Any key, or a click that isn't more of the
+//! after it, in the club inside the bar. Any key, or a click that isn't more of the
 //! knocking, ends it: the music stops at once and the camera pulls back out into the bar. The keys
 //! a machine has for itself, volume, brightness and media, go on doing their jobs while it plays.
 //!
@@ -331,8 +331,8 @@ pub struct Rave {
     pub screen: String,
     /// Where the bar was when it started, in the screen's own logical pixels.
     bar: Rectangle<f64, Logical>,
-    /// The bar's air clock when it started, seconds, which the bar's lasers and smoke in the club
-    /// carry on from.
+    /// Where the clock the bar's fan and smoke move by starts, seconds: a different place each
+    /// time.
     air: f64,
     /// How far the bar has to be magnified, all told, about its middle to fill the screen.
     fill: f64,
@@ -369,13 +369,11 @@ impl Drop for Rave {
 }
 
 impl Rave {
-    /// The rave starting at `now` on `screen`, `size` logical pixels, whose bar is at `bar` with
-    /// its air clock at `air`.
+    /// The rave starting at `now` on `screen`, `size` logical pixels, whose bar is at `bar`.
     pub fn begin(
         screen: String,
         size: Size<f64, Logical>,
         bar: Rectangle<f64, Logical>,
-        air: f64,
         now: f64,
         still: bool,
     ) -> Self {
@@ -383,7 +381,7 @@ impl Rave {
             screen,
             fill: fill(size, bar),
             bar,
-            air,
+            air: now % AIR_WRAP,
             began: now,
             last_knock: now,
             ending: None,
@@ -1306,14 +1304,21 @@ impl shader::Uniforms for Uniforms {
 /// Marks the club's program in a renderer's keeping.
 struct Program;
 
-/// The club's shader, with the bar's lasers' numbers, which it carries on from.
+/// The bar's fan of lasers as the dive comes through it: how far its pairs open and close either
+/// way, radians, and how long they take to open and close again, seconds.
+const SCISSOR: f32 = 0.014;
+const SCISSOR_PERIOD: f32 = 31.0;
+/// The clock the bar's fan and smoke move by starts somewhere in its first this many seconds, so
+/// the shader's numbers stay exact.
+const AIR_WRAP: f64 = 3600.0;
+
+/// The club's shader, with the bar's fan's numbers.
 fn club_source() -> String {
-    use crate::shell::bar::glass;
     shader::with_constants(
         CLUB,
         &[
-            ("SCISSOR", &glass::SCISSOR),
-            ("SCISSOR_PERIOD", &glass::SCISSOR_PERIOD),
+            ("SCISSOR", &SCISSOR),
+            ("SCISSOR_PERIOD", &SCISSOR_PERIOD),
             ("VIEW", &VIEW),
             ("EYE_HEIGHT", &EYE_HEIGHT),
             ("LOOK_UP", &LOOK_UP),
@@ -1361,13 +1366,11 @@ struct Warmed;
 /// good deal of memory in the graphics driver.
 ///
 /// Compiling them and drawing the club for the first time is slow enough to stall a frame for most
-/// of a second, so while the bar is the one the rave starts from (`reachable`), that's done once
-/// ahead of time, where a pause goes unseen, and let go: the driver keeps what it built in its
-/// shader cache on disk, and compiling again from the hints takes it from there. With any other
-/// bar it isn't done at all, since the driver frees a deleted program in pieces the heap can't hand
-/// back and a session that can't rave would keep paying for one compile.
-pub fn warm(renderer: &mut GlesRenderer, wanted: bool, reachable: bool) {
-    let ahead = reachable && renderer.egl_context().user_data().get::<Warmed>().is_none();
+/// of a second, so that's done once ahead of time, where a pause goes unseen, and let go: the
+/// driver keeps what it built in its shader cache on disk, and compiling again from the hints takes
+/// it from there.
+pub fn warm(renderer: &mut GlesRenderer, wanted: bool) {
+    let ahead = renderer.egl_context().user_data().get::<Warmed>().is_none();
     if ahead {
         renderer
             .egl_context()

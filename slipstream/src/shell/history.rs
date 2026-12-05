@@ -404,7 +404,7 @@ impl History {
     pub fn open(&mut self, now: f64) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(now, panel::Hang::Own);
+        self.drawer.open(now);
         self.selected = 0;
         self.scroll = 0;
         self.chosen_at = now;

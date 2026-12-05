@@ -130,8 +130,8 @@ impl Slipstream {
                 }
                 return;
             }
-            // Knocks on the wind tunnel bar's empty glass: from the third quick one they hint, and
-            // the tenth starts the rave.
+            // Knocks on the bar's empty glass: from the third quick one they hint, and the tenth
+            // starts the rave.
             if pressed && button == BTN_LEFT && self.bar_glass_at(at) {
                 match self.knocks.knock(self.wall()) {
                     crate::effects::rave::Knock::Rave => {

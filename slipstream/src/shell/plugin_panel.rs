@@ -191,12 +191,7 @@ impl PluginPanel {
     pub fn open(&mut self, now: f64, under: f64) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(
-            now,
-            panel::Hang::Bar {
-                button: Some(under),
-            },
-        );
+        self.drawer.open(now);
         self.under = under;
         self.selected = None;
         self.turn = None;

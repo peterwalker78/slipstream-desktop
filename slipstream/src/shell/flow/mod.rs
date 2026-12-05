@@ -1,30 +1,22 @@
-//! How every panel and card comes and goes: as a drawer out of a lit slot.
+//! How every panel and card comes and goes: in place, coming up on its glass like a picture on a
+//! tube.
 //!
-//! A panel that hangs from the bar comes out of the bar's own foot line: the line brightens in the
-//! focus ring's colour from the button that opened it out to the panel's width, and the bar draws
-//! that light itself, from the `BarSlot` the drawer's `Reveal` hands back. A card that stands on
-//! its own comes out of a slot of its own: a thin lit line along its top edge, spreading from its
-//! middle to its width. Either way the bare card slides down out of the line, clipped at it, with
-//! a lit edge riding its leading edge, and the line goes out as the card lands. Its pieces (a
-//! tile, a row, a group of buttons) grow into their places in reading order meanwhile, powering
-//! up like a picture on a tube, with a flicker and a red and blue split that settle as each lands.
-//!
-//! Closing is the opening run backwards: the drawer slides back up into its slot over about the
-//! time it took to come out, and its pieces shrink and power down the same way, last in first
-//! out, from the bottom right, each just before the drawer's leading edge rises past where it
-//! rests. The slot narrows behind the drawer and glints shut. Faint scanlines lie over the drawer
-//! while it moves either way.
+//! The bare card's glass appears where the card rests, and its pieces (a tile, a row, a group of
+//! buttons) grow into their places over it in reading order, powering up like a picture on a
+//! tube, with a flicker, a tear and a red and blue split that settle as each lands, under faint
+//! scanlines while any piece is still a tube. Closing is the opening run backwards: the pieces
+//! shrink and power down last in, first out, from the bottom right, and the glass goes after them.
 //!
 //! Everything is drawn from pictures the panel already has: the card is painted bare once for its
-//! size, each piece is a crop of the panel's picture, and the edge, the slot and the scanlines are
-//! lit lines drawn by one small shader. Nothing is repainted per frame, and once a panel has
-//! settled it is its own picture again.
+//! size, each piece is a crop of the panel's picture, and the scanlines are drawn by one small
+//! shader. Nothing is repainted per frame, and once a panel has settled it is its own picture
+//! again.
 //!
-//! With reduced motion there is no slot, drawer, piece or edge: a panel only fades, no longer
+//! With reduced motion there is no glass appearing and no pieces: a panel only fades, no longer
 //! than `REDUCED_FADE`, and that follows the setting even mid-way.
 //!
-//! `plan` works out each frame (the timing, where the drawer runs, the order its pieces go in and
-//! their crops) without drawing anything; this module draws it.
+//! `plan` works out each frame (the timing, the order its pieces go in and their crops) without
+//! drawing anything; this module draws it.
 
 mod plan;
 
@@ -41,13 +33,12 @@ use smithay::utils::{
     user_data::UserDataMap,
 };
 
-use self::plan::{Crop, Piece, Plan, pieces, slid};
-pub use self::plan::{Hang, MOST_PIECES, Reveal, card_in};
+use self::plan::{Crop, Piece, Plan, pieces};
+pub use self::plan::{MOST_PIECES, Reveal, card_in};
 use crate::{
-    bar::BarSlot,
     effects::{
         fx,
-        lit_line::{Line, LitLine, Scanlines},
+        scanlines::{ScanlineLayer, Scanlines},
         shader::Shared,
     },
     paint::{Painted, Split},
@@ -65,7 +56,7 @@ const PIECE_TEAR: f64 = 3.0;
 const SPLIT_PX: f64 = 2.5;
 /// How strong each split colour is at its widest.
 const SPLIT_ALPHA: f32 = 0.28;
-/// The scanlines over the moving drawer: as dark as the edge's.
+/// The scanlines over the card while its pieces power up or down: as dark as the tube's own.
 const SCAN_DARK: f32 = 1.0 - fx::SCANLINE;
 /// The card's corner radius in logical pixels: the scanlines keep this far from its top and foot,
 /// so they never show past its rounded corners.
@@ -81,22 +72,8 @@ fn clear_of_corners(card: Rectangle<f64, Logical>) -> Rectangle<f64, Logical> {
     )
 }
 
-/// The lit edge: a line `LINE` logical pixels thick, `INSET` in from the card's sides, with a
-/// glow reaching `GLOW` above and below it, its colour taken `CORE_LIGHT` of the way to white.
-const LINE: f64 = 2.0;
-const INSET: f64 = 6.0;
-const GLOW: f64 = 14.0;
-const CORE_LIGHT: f32 = 0.35;
-/// About one frame of the tube in this many tears the edge, by up to `TEAR_REACH` logical pixels.
-const TEAR_CHANCE: f32 = 0.06;
-const TEAR_REACH: f64 = 5.0;
-/// A card's own slot: one logical pixel, its colour taken `SLOT_LIGHT` towards white, at
-/// `SLOT_ALPHA` while the drawer moves, so its glint can brighten it further.
-const SLOT_LIGHT: f32 = 0.15;
-const SLOT_ALPHA: f32 = 0.75;
-
-/// One layer of what a panel last drew, kept to take back into the slot: its paint, its corner
-/// where the panel settles, and its share of the panel's opacity.
+/// One layer of what a panel last drew, kept to draw as it goes: its paint, its corner where the
+/// panel settles, and its share of the panel's opacity.
 pub struct Layer {
     pub painted: Painted,
     pub at: Point<f64, Logical>,
@@ -142,7 +119,7 @@ impl<'a> Shown<'a> {
 }
 
 smithay::backend::renderer::element::render_elements! {
-    /// What a panel draws: its pictures, crops of them coming and going, and its lit lines.
+    /// What a panel draws: its pictures, crops of them coming and going, and its scanlines.
     pub FlowElement<=GlesRenderer>;
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Crop=Cropped,
@@ -283,17 +260,9 @@ struct BareKey {
     glass: crate::paint::Glass,
 }
 
-/// The lit lines a drawer draws.
-#[derive(Default)]
-struct Lines {
-    edge: LitLine,
-    slot: LitLine,
-    scan: LitLine,
-}
-
-/// A panel's or card's way in and out, as a drawer. It opens from nothing, or from wherever a
-/// close it interrupts has got to, and closes by taking the picture it last drew back into its
-/// slot. Neither holds anything up: the panel stops taking keys and clicks the moment it closes,
+/// A panel's or card's way in and out. It opens from nothing, or from wherever a close it
+/// interrupts has got to, and closes by running its opening backwards over the picture it last
+/// drew. Neither holds anything up: the panel stops taking keys and clicks the moment it closes,
 /// and this only paints.
 #[derive(Default)]
 pub struct Drawer {
@@ -308,19 +277,18 @@ pub struct Drawer {
     split: Option<(u64, Split)>,
     /// The bare card, painted once for what it is kept for.
     bare: Option<(BareKey, Painted)>,
-    lines: Lines,
+    scan: ScanlineLayer,
 }
 
 impl Drawer {
-    /// Opens at `now`, out of `hang`: from where it is drawn if it was still going back in,
-    /// otherwise from nothing.
-    pub fn open(&mut self, now: f64, hang: Hang) {
-        self.plan.open(now, hang);
+    /// Opens at `now`: from where it is drawn if it was still going, otherwise from nothing.
+    pub fn open(&mut self, now: f64) {
+        self.plan.open(now);
         self.picture = Vec::new();
     }
 
-    /// Closes into its slot, keeping `picture`, what it last drew, front first, to take back in;
-    /// empty when nothing is drawn. Closing again while it goes changes nothing. Returns whether
+    /// Closes, keeping `picture`, what it last drew, front first, to draw as it goes; empty when
+    /// nothing is drawn. Closing again while it goes changes nothing. Returns whether
     /// it goes.
     pub fn close(&mut self, picture: Vec<Layer>) -> bool {
         if self.plan.closing() {
@@ -333,7 +301,7 @@ impl Drawer {
         goes
     }
 
-    /// Whether it is still going back in after closing.
+    /// Whether it is still going after closing.
     pub fn closing(&self) -> bool {
         self.plan.closing()
     }
@@ -345,7 +313,7 @@ impl Drawer {
     }
 
     /// Draws the panel into `out`, front first: `layers`, with its own picture last, over its
-    /// card at `card` on the screen, coming out of the bar in `frame` or out of its own top edge.
+    /// card at `card` on the screen.
     pub fn show(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -354,41 +322,27 @@ impl Drawer {
         layers: &[Shown<'_>],
         out: &mut impl Extend<FlowElement>,
     ) -> Reveal {
-        let mut reveal = self.reveal(frame, card, layers);
-        self.draw(renderer, frame, &mut reveal, layers, out);
+        let reveal = self.reveal(frame, card);
+        self.draw(renderer, frame, &reveal, layers, out);
         reveal
     }
 
-    /// Where the opening has got to at `frame`'s time, for a card at `card` showing `layers`,
-    /// without drawing it yet: for a panel that draws something in front of it only once it has
-    /// settled. `draw` then draws it.
-    pub fn reveal(
-        &mut self,
-        frame: Frame,
-        card: Rectangle<f64, Logical>,
-        layers: &[Shown<'_>],
-    ) -> Reveal {
-        let bottom = layers
-            .last()
-            .map_or(0.0, |main| main.at.y + main.painted.logical.h as f64);
-        self.plan.reveal(
-            frame.time,
-            frame.reduced_motion,
-            card,
-            frame.bar.foot() as f64,
-            bottom,
-        )
+    /// Where the opening has got to at `frame`'s time, for a card at `card`, without drawing it
+    /// yet: for a panel that draws something in front of it only once it has settled. `draw`
+    /// then draws it.
+    pub fn reveal(&mut self, frame: Frame, card: Rectangle<f64, Logical>) -> Reveal {
+        self.plan.reveal(frame.time, frame.reduced_motion, card)
     }
 
-    /// Its picture at `frame`'s time while it goes back in, front first. `None` once it has
-    /// gone, and the picture is let go.
+    /// Its picture at `frame`'s time while it goes, front first. `None` once it has gone, and the
+    /// picture is let go.
     pub fn draw_closing(
         &mut self,
         renderer: &mut GlesRenderer,
         frame: Frame,
         out: &mut impl Extend<FlowElement>,
     ) -> Option<Reveal> {
-        let Some(mut reveal) = self.plan.closing_reveal(frame.time, frame.reduced_motion) else {
+        let Some(reveal) = self.plan.closing_reveal(frame.time, frame.reduced_motion) else {
             if !self.picture.is_empty() {
                 // The panel has gone: a quiet moment to give its memory back.
                 self.picture = Vec::new();
@@ -399,19 +353,18 @@ impl Drawer {
         // Drawing changes the rest of the drawer, so the picture is held apart while it draws.
         let picture = std::mem::take(&mut self.picture);
         if let Some(layers) = Layers::of(&picture) {
-            self.draw(renderer, frame, &mut reveal, layers.as_slice(), out);
+            self.draw(renderer, frame, &reveal, layers.as_slice(), out);
         }
         self.picture = picture;
         Some(reveal)
     }
 
-    /// The panel as `reveal` says, its edge and slot in `frame`'s ring colour on the tube's clock
-    /// at `frame`'s time.
+    /// The panel as `reveal` says, on the tube's clock at `frame`'s time.
     pub fn draw(
         &mut self,
         renderer: &mut GlesRenderer,
         frame: Frame,
-        reveal: &mut Reveal,
+        reveal: &Reveal,
         layers: &[Shown<'_>],
         out: &mut impl Extend<FlowElement>,
     ) {
@@ -420,13 +373,13 @@ impl Drawer {
         };
         let look = reveal.look;
         let scale = main.painted.scale;
-        let run = self.plan.run();
-        let whole = [Rectangle::new(run.card.loc - main.at, run.card.size)];
+        let card = self.plan.card();
+        let whole = [Rectangle::new(card.loc - main.at, card.size)];
         let rects = pieces(&main.painted.pieces.rects, &whole);
         let serial = main.painted.pieces.serial;
         // Reduced motion, or settled: each picture whole.
         if reveal.whole() {
-            self.plan.grow(reveal, rects, main.at, serial);
+            self.plan.grow(reveal, rects, serial);
             for layer in layers {
                 out.extend(
                     layer
@@ -435,59 +388,27 @@ impl Drawer {
                         .map(FlowElement::from),
                 );
             }
-            reveal.bar_slot = self.slot(renderer, frame, reveal, scale, out);
             return;
         }
         self.made_for_picture(main.painted);
-        reveal.bar_slot = self.slot(renderer, frame, reveal, scale, out);
-        let ring = frame.ring & 0xffffff00;
-        let lift = run.lift(look.travel);
-        let lead = run.lead(look.travel);
-        let moving = look.travel < 1.0;
-        let (flicker, torn) = fx::tube(frame.time, TEAR_CHANCE);
-        // The lit edge on the drawer's leading edge, while it moves and is out of the slot.
-        if moving && lead > run.slot + 1.0 {
-            let tear = torn as f64 * TEAR_REACH;
-            let edge = Line {
-                left: run.card.loc.x + INSET + tear,
-                right: run.card.loc.x + run.card.size.w - INSET + tear,
-                y: lead,
-                thick: LINE,
-                glow: GLOW,
-                above: run.slot,
-                tapered: false,
-                fringed: true,
-                core: crate::panel::lighter(ring, CORE_LIGHT),
-                halo: ring,
-                strength: look.alpha * flicker,
-            };
-            out.extend(
-                self.lines
-                    .edge
-                    .line(renderer, &edge, scale)
-                    .map(FlowElement::Line),
-            );
-        }
-        // Faint scanlines over the drawer while it moves.
-        let card = run.card;
-        let top = run.slot.max(card.loc.y - lift + CORNER);
-        let bottom = card.loc.y + card.size.h - lift - CORNER;
-        if moving && bottom > top {
-            let scan = Scanlines {
-                rect: Rectangle::new((card.loc.x, top).into(), (card.size.w, bottom - top).into()),
-                dark: SCAN_DARK * look.alpha,
-            };
-            out.extend(
-                self.lines
-                    .scan
-                    .scanlines(renderer, &scan, scale)
-                    .map(FlowElement::Line),
-            );
-        }
+        let riders = self.plan.grow(reveal, rects, serial);
+        let tubes = (0..rects.len())
+            .map(|n| self.plan.tube(reveal, n))
+            .fold(0.0_f32, f32::max);
+        // Faint scanlines over the card while any piece is still a tube, or the glass is still
+        // coming or going.
+        let scan = Scanlines {
+            rect: clear_of_corners(card),
+            dark: SCAN_DARK * look.alpha * tubes.max(1.0 - look.glass),
+        };
+        out.extend(
+            self.scan
+                .scanlines(renderer, &scan, scale)
+                .map(FlowElement::Line),
+        );
         // The pieces, each growing in or shrinking away. Over the bare card, each is cut to the
         // card clear of its rounded corners: a piece is a crop of the panel's picture, and past
         // the card that is its shadow, which would lie over the bare card's own a second time.
-        let riders = self.plan.grow(reveal, rects, main.at, serial);
         let clear = main
             .painted
             .pieces
@@ -504,7 +425,6 @@ impl Drawer {
                     rect,
                     grown,
                     at: main.at,
-                    lift,
                 };
                 let tube = self.plan.tube(reveal, n);
                 let look = PieceLook {
@@ -521,53 +441,32 @@ impl Drawer {
             let alpha = look.alpha * layer.share * riders;
             let painted = layer.painted;
             out.extend(
-                slid(painted.logical, layer.at, lift, run.slot)
-                    .and_then(|crop| {
-                        crop.element(
-                            renderer,
-                            &painted.buffer,
-                            painted.scale,
-                            painted.scale,
-                            alpha,
-                        )
-                    })
+                Crop::whole(painted.logical, layer.at)
+                    .element(
+                        renderer,
+                        &painted.buffer,
+                        painted.scale,
+                        painted.scale,
+                        alpha,
+                    )
                     .map(|element| cropped(element, &self.ids[RIDER_IDS + n])),
             );
         }
-        // The bare card at the back.
+        // The bare card at the back, its glass appearing or going.
         let painted = main.painted;
-        if let Some(crop) = slid(painted.logical, main.at, lift, run.slot)
-            && let Some(bare) = self.bare_card(painted)
-        {
+        if let Some(bare) = self.bare_card(painted) {
             out.extend(
-                crop.element(renderer, bare, painted.scale, painted.scale, look.alpha)
+                Crop::whole(painted.logical, main.at)
+                    .element(
+                        renderer,
+                        bare,
+                        painted.scale,
+                        painted.scale,
+                        look.alpha * look.glass,
+                    )
                     .map(|element| cropped(element, &self.ids[CARD_ID])),
             );
         }
-    }
-
-    /// The slot this frame: handed back for the bar to light when the drawer hangs from it, and
-    /// otherwise drawn into `out` along the card's own top edge.
-    fn slot(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        frame: Frame,
-        reveal: &Reveal,
-        scale: f64,
-        out: &mut impl Extend<FlowElement>,
-    ) -> Option<BarSlot> {
-        let slot = self.plan.slot(reveal)?;
-        if self.plan.hangs_from_bar() {
-            return Some(slot);
-        }
-        let line = own_slot(slot, self.plan.run().slot, frame.ring, scale);
-        out.extend(
-            self.lines
-                .slot
-                .line(renderer, &line, scale)
-                .map(FlowElement::Line),
-        );
-        None
     }
 
     /// Fresh ids for a picture other than the last one, and its split colours if it comes in
@@ -623,9 +522,7 @@ impl Drawer {
         if main.logical.h <= 0 {
             return;
         }
-        let Some(crop) = piece.crop(self.plan.run().slot) else {
-            return;
-        };
+        let crop = piece.crop();
         let PieceLook {
             tube,
             salt,
@@ -694,26 +591,6 @@ struct PieceLook {
     salt: usize,
     alpha: f32,
     now: f64,
-}
-
-/// A card's own slot as a lit line in `ring` along the row of screen pixels just above `top`, on
-/// a screen at `scale`: one screen pixel thick, its ends tapering off.
-fn own_slot(slot: BarSlot, top: f64, ring: u32, scale: f64) -> Line {
-    let ring = ring & 0xffffff00;
-    let thick = scale.round().max(1.0) / scale;
-    Line {
-        left: slot.left,
-        right: slot.right,
-        y: (top * scale).round() / scale - thick / 2.0,
-        thick,
-        glow: 0.0,
-        above: 0.0,
-        tapered: true,
-        fringed: false,
-        core: crate::panel::lighter(ring, SLOT_LIGHT),
-        halo: ring,
-        strength: SLOT_ALPHA * slot.strength,
-    }
 }
 
 /// The ids a drawer's crops are drawn under, which last as long as the picture they were made
@@ -806,9 +683,9 @@ mod tests {
         assert!(drawer.bare_card(&picture).is_some());
         let kept = |drawer: &Drawer| drawer.bare.as_ref().map(|(_, bare)| bare.pieces.serial);
         let first = kept(&drawer);
-        drawer.open(0.0, Hang::Own);
+        drawer.open(0.0);
         drawer.close(Vec::new());
-        drawer.open(1.0, Hang::Own);
+        drawer.open(1.0);
         drawer.bare_card(&picture);
         assert_eq!(kept(&drawer), first, "the same paint, not a repaint");
     }

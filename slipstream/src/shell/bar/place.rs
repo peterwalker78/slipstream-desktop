@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn windows_keep_the_same_gap_below_the_bar_in_every_style_and_scale() {
-        for style in [BarStyle::Plain, BarStyle::LitEdge, BarStyle::FloatingStrip] {
+        for style in [BarStyle::Plain, BarStyle::Tube, BarStyle::FloatingStrip] {
             let place = Place::of(style);
             for scale in [1.0, 1.25, 1.5] {
                 let windows = place.below(SCREEN).inset(OUTER_GAP);
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_bar_along_the_edge_is_where_it_always_was() {
-        for style in [BarStyle::Plain, BarStyle::LitEdge] {
+        for style in [BarStyle::Plain, BarStyle::Tube] {
             let place = Place::of(style);
             assert_eq!(
                 place.rect(1536),

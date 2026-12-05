@@ -102,7 +102,7 @@ smithay::backend::renderer::element::render_elements! {
     /// A texture shown through one of Slipstream's shaders: bullet time's tilted overview, or the
     /// UI's glass fade.
     Shaded=TextureShaderElement,
-    /// The bar's own shader-drawn parts: the lit edge, a panel's slot, the workspace marker.
+    /// The bar's own shader-drawn parts: the tube, the workspace marker.
     Bar=crate::effects::shader::Shaded,
     /// The desktop drawn into a texture, coming forward as the lock goes.
     Texture=TextureRenderElement<GlesTexture>,
@@ -220,13 +220,13 @@ fn bar_content(
 /// explorer, quick settings, notifications, clipboard history, the key list, Alt+Tab's flat
 /// switcher (when the deck isn't drawn), gravity's arrangements, the low battery card, the new
 /// screen card, the offer at login, the share picker and the way out, then whatever is still going
-/// back into its slot. Returns the slot in the bar the strongest drawer moving asks for.
+/// after it closed.
 fn card_elements(
     state: &mut Slipstream,
     renderer: &mut GlesRenderer,
     screen: CardScreen,
     elements: &mut Vec<OutputElement>,
-) -> Option<crate::bar::BarSlot> {
+) {
     let CardScreen {
         size,
         scale,
@@ -251,49 +251,45 @@ fn card_elements(
         bar,
         reduced_motion,
     };
-    let mut slot = None;
-    let mut lit = |reveal: Option<crate::flow::Reveal>| {
-        slot = crate::bar::BarSlot::strongest(slot, reveal.and_then(|reveal| reveal.bar_slot));
-    };
     if state.explorer.is_open() {
         state.ask_plugins();
         let running = state.running_apps();
         let keys = crate::explorer::Keys::new(|action| state.key_label(action));
-        lit(state
+        state
             .explorer
-            .element(renderer, frame(now), running, ring, keys, elements));
+            .element(renderer, frame(now), running, ring, keys, elements);
     }
     if state.plugin_panel.is_open() {
         let facts = state.plugin_facts();
-        lit(state
+        state
             .plugin_panel
-            .element(renderer, frame(now), facts, elements));
+            .element(renderer, frame(now), facts, elements);
     }
     if state.quick.is_open() {
         let facts = state.quick_facts();
-        lit(state.quick.element(renderer, frame(now), facts, elements));
+        state.quick.element(renderer, frame(now), facts, elements);
     }
     if state.centre.is_open() {
         let chips = state.background_chips(scale);
         let mut facts = state.centre_facts();
         facts.chips = chips;
-        lit(state.centre.elements(
+        state.centre.elements(
             renderer,
             frame(now),
             facts,
             &state.notices,
             &mut state.explorer,
             elements,
-        ));
+        );
         state.finish_chip_launch(now);
         state.centre.finish_menu_choice(now);
     }
     if state.history.is_open() {
         let now = state.wall();
         let key = state.key_label(crate::keys::Action::ClipboardHistory);
-        lit(state
+        state
             .history
-            .element(renderer, frame(now), ring, key, elements));
+            .element(renderer, frame(now), ring, key, elements);
     }
     if state.sheet.is_open() {
         let colours = (ring, crate::panel::opaque(state.bullet_rgb));
@@ -304,9 +300,9 @@ fn card_elements(
             screens: state.space.outputs().count(),
             own: state.shortcuts.own(),
         };
-        lit(state
+        state
             .sheet
-            .element(renderer, frame(now), listing, colours, effects, elements));
+            .element(renderer, frame(now), listing, colours, effects, elements);
     }
     // Alt+Tab's switcher, on the screen the keyboard is on.
     if state.switcher.is_some() && !deck_shown {
@@ -326,35 +322,34 @@ fn card_elements(
     }
     // The low battery card, above everything but the lock.
     if let Some(card) = state.battery.card.as_mut() {
-        lit(card.element(renderer, frame(wall), elements));
+        card.element(renderer, frame(wall), elements);
     }
     // The card asking what a screen never seen here should show. Drawn where the keyboard is, as
     // the other cards are: that is the screen being looked at when the lead goes in.
     if let Some(connect) = state.connect.as_mut() {
-        lit(connect.element(renderer, frame(wall), elements));
+        connect.element(renderer, frame(wall), elements);
     }
     // The offer at login, above everything else it is asking about.
     if let Some(offer) = state.offer.as_mut() {
-        lit(offer.element(renderer, frame(wall), elements));
+        offer.element(renderer, frame(wall), elements);
     }
     // The share picker, on the screen the keyboard is on: the app waiting for it is usually the
     // one being looked at.
     let opaque_ring = crate::panel::opaque(state.ring_rgb);
     if let Some(share) = state.share.as_mut() {
-        lit(share.element(renderer, frame(wall), opaque_ring, elements));
+        share.element(renderer, frame(wall), opaque_ring, elements);
     }
     // The card asking about an app's shortcuts, where the keyboard is.
     if let Some(ask) = state.shortcuts.ask_mut() {
-        lit(ask.element(renderer, frame(wall), opaque_ring, elements));
+        ask.element(renderer, frame(wall), opaque_ring, elements);
     }
     // The way out: the ask card in the middle of the screen, or the slim one while the apps are
     // closing. It draws whatever else is up, and the fade to black goes over everything below.
     if let Some(exit) = state.exit.as_mut() {
-        lit(exit.element(renderer, frame(wall), ring, elements));
+        exit.element(renderer, frame(wall), ring, elements);
     }
     // Panels and cards going back into their slots after they closed, behind whatever is open.
-    let closing = state.draw_closing_drawers(renderer, frame(now), frame(wall), elements);
-    crate::bar::BarSlot::strongest(slot, closing)
+    state.draw_closing_drawers(renderer, frame(now), frame(wall), elements);
 }
 
 /// The screen the cards are drawn on: its logical size and scale, the time by the animation

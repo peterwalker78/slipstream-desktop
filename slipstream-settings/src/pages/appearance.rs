@@ -69,7 +69,7 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
     page.upcast()
 }
 
-/// The bar's style: the focus bar, a lit edge, or a floating strip.
+/// The bar's style: the focus bar, the tube, or a floating strip.
 fn bar_style(page: &gtk::Box, store: &Store) {
     let bar = group(page, "Bar");
     let styles = slipstream_config::BarStyle::ALL;
@@ -87,9 +87,9 @@ fn bar_style(page: &gtk::Box, store: &Store) {
         &bar,
         "Style",
         Some(
-            "The focus bar quietens while you type, the wind tunnel is frosted glass with slow \
-             smoke and laser light drifting through it, and the floating strip sits clear of \
-             the screen's edges.",
+            "The focus bar quietens while you type, the tube glows like an old screen with \
+             faint streams of air drifting through it, and the floating strip sits clear of the \
+             screen's edges.",
         ),
         &choice,
     );

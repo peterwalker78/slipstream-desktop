@@ -244,10 +244,10 @@ impl QuickSettings {
     }
 
     /// Opens at `now`, coming out of the bar under `hang`.
-    pub fn open(&mut self, now: f64, hang: panel::Hang) {
+    pub fn open(&mut self, now: f64) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(now, hang);
+        self.drawer.open(now);
         self.selected = Control::default();
         self.power_menu = false;
         self.shown = None;
@@ -861,8 +861,7 @@ impl Slipstream {
         } else {
             self.close_panels();
             let now = self.clock.tick();
-            let button = self.button_middle(crate::bar::Target::Tray);
-            self.quick.open(now, panel::Hang::Bar { button });
+            self.quick.open(now);
             // Its sliders show the volume and the brightness, so the keys' display would be a
             // second answer to the same question.
             self.osd.hide();
@@ -1109,7 +1108,7 @@ mod tests {
     fn arrows_move_between_rows_and_escape_backs_out() {
         let facts = facts();
         let mut quick = QuickSettings::default();
-        quick.open(0.0, panel::Hang::Own);
+        quick.open(0.0);
         assert_eq!(quick.selected, Control::WiFi, "it opens on the first tile");
         quick.key(Keysym::Right, false, &facts);
         assert_eq!(
@@ -1182,7 +1181,7 @@ mod tests {
     fn home_and_end_jump_to_the_first_and_last_control() {
         let facts = facts();
         let mut quick = QuickSettings::default();
-        quick.open(0.0, panel::Hang::Own);
+        quick.open(0.0);
         quick.key(Keysym::End, false, &facts);
         assert_eq!(quick.selected, Control::AllSettings);
         quick.key(Keysym::Home, false, &facts);
@@ -1199,7 +1198,7 @@ mod tests {
             ..facts()
         };
         let mut quick = QuickSettings::default();
-        quick.open(0.0, panel::Hang::Own);
+        quick.open(0.0);
         quick.key(Keysym::Tab, true, &facts);
         assert_eq!(quick.selected, Control::Power);
         quick.key(Keysym::Tab, true, &facts);
@@ -1227,7 +1226,7 @@ mod tests {
     #[test]
     fn clicks_find_tiles_and_slider_levels_and_outside_closes() {
         let mut quick = QuickSettings::default();
-        quick.open(0.0, panel::Hang::Own);
+        quick.open(0.0);
         let look = Look {
             facts: facts(),
             selected: quick.selected,
@@ -1314,7 +1313,7 @@ mod tests {
     #[test]
     fn plugin_tiles_follow_slipstream_s_own_and_the_keyboard_reaches_them() {
         let mut quick = QuickSettings::default();
-        quick.open(0.0, panel::Hang::Own);
+        quick.open(0.0);
         let mut facts = facts();
         facts.tiles = (0..MOST_PLUGIN_TILES + 2)
             .map(|n| plugin_tile(&format!("p{n}"), "Keep awake", n == 0))

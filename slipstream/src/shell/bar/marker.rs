@@ -3,6 +3,10 @@
 //! the bar, into a strip as tall as the pill and as long as the workspaces; a shader draws the
 //! pill and shows that strip through it wherever the marker is. A slide moves the shader's
 //! numbers alone, so the bar's picture is neither repainted nor uploaded while it does.
+//!
+//! On the tube the marker is on the tube's face too: its scanlines close up where it is bright,
+//! and as it slides it leaves an afterglow, the places it has just been fading out, green last, as
+//! the tube's phosphor does.
 
 use resvg::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use smithay::{
@@ -28,6 +32,9 @@ const BAND: f32 = 2.0;
 /// has the band.
 const FILL_HERE: u32 = 0x26;
 const FILL_ELSEWHERE: u32 = 0x14;
+
+/// How far apart in time the places the marker leaves its afterglow at are, seconds: four of them.
+pub const TRAIL_STEP: f64 = 0.06;
 
 /// The pill over the lit numbers: everything in screen pixels from the strip's corner.
 const SHADER: &str = r#"#version 100
@@ -59,27 +66,55 @@ uniform vec4 pill;
 // Its corners' radius, the band's depth, the fill's alpha and the band's.
 uniform vec4 look;
 uniform vec3 ring;
+// On the tube: where its left and right ends were, newest first, a step apart, and whether it is
+// on the tube and the strip's top row in the bar's picture, which the scanlines count from.
+uniform vec4 trail_a;
+uniform vec4 trail_b;
+uniform vec2 tube;
 
-void main() {
-    vec2 p = v_coords * size;
-    vec2 middle = 0.5 * vec2(pill.x + pill.y, pill.z + pill.w);
-    vec2 half_size = 0.5 * vec2(pill.y - pill.x, pill.w - pill.z);
+// The pill with its left and right ends at `ends`, over the numbers it lights, at `p`.
+vec4 pill_at(vec2 p, vec2 ends) {
+    vec4 at = vec4(ends, pill.zw);
+    vec2 middle = 0.5 * vec2(at.x + at.y, at.z + at.w);
+    vec2 half_size = 0.5 * vec2(at.y - at.x, at.w - at.z);
     float radius = min(look.x, min(half_size.x, half_size.y));
     vec2 q = abs(p - middle) - half_size + radius;
     float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
     float inside = clamp(0.5 - outside, 0.0, 1.0);
-    float band = clamp(p.y - (pill.w - look.y) + 0.5, 0.0, 1.0) * look.w;
+    float band = clamp(p.y - (at.w - look.y) + 0.5, 0.0, 1.0) * look.w;
     float cover = inside * (band + (1.0 - band) * look.z);
     vec4 fill = vec4(ring * cover, cover);
 
     // The numbers are lit only between the pill's ends.
-    float lit = clamp(p.x - pill.x + 0.5, 0.0, 1.0) * clamp(pill.y - p.x + 0.5, 0.0, 1.0);
+    float lit = clamp(p.x - at.x + 0.5, 0.0, 1.0) * clamp(at.y - p.x + 0.5, 0.0, 1.0);
     vec4 numbers = texture2D(tex, v_coords);
 #if defined(NO_ALPHA)
     numbers = vec4(numbers.rgb, 1.0);
 #endif
     numbers *= lit;
-    vec4 color = (numbers + fill * (1.0 - numbers.a)) * alpha;
+    return numbers + fill * (1.0 - numbers.a);
+}
+
+// What the place `ends` the marker was at `steps` ago still shows, at `p`.
+vec4 glowing(vec2 p, vec2 ends, float steps, vec4 color) {
+    vec3 kept = exp(-steps * TRAIL_STEP / vec3(AFTERGLOW_R, AFTERGLOW_G, AFTERGLOW_B));
+    vec4 was = pill_at(p, ends);
+    return vec4(max(color.rgb, was.rgb * kept), max(color.a, was.a * kept.g));
+}
+
+void main() {
+    vec2 p = v_coords * size;
+    vec4 color = pill_at(p, pill.xy);
+    if (tube.x > 0.0) {
+        color = glowing(p, trail_a.xy, 1.0, color);
+        color = glowing(p, trail_a.zw, 2.0, color);
+        color = glowing(p, trail_b.xy, 3.0, color);
+        color = glowing(p, trail_b.zw, 4.0, color);
+        float l = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (mod(floor(p.y + tube.y), 2.0) > 0.5)
+            color.rgb *= 0.5 + 0.5 * min(1.0, l * 1.8);
+    }
+    color *= alpha;
 #if defined(DEBUG_FLAGS)
     if (tint == 1.0)
         color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
@@ -91,6 +126,20 @@ void main() {
 /// Marks the marker's program in a renderer's keeping.
 struct Program;
 
+/// The shader with the numbers it shares with the tube's afterglow.
+fn source() -> String {
+    let [r, g, b] = super::tube::AFTERGLOW;
+    shader::with_constants(
+        SHADER,
+        &[
+            ("TRAIL_STEP", &TRAIL_STEP),
+            ("AFTERGLOW_R", &r),
+            ("AFTERGLOW_G", &g),
+            ("AFTERGLOW_B", &b),
+        ],
+    )
+}
+
 /// The shader's numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Uniforms {
@@ -98,6 +147,9 @@ struct Uniforms {
     pill: [f32; 4],
     look: [f32; 4],
     ring: [f32; 3],
+    trail_a: [f32; 4],
+    trail_b: [f32; 4],
+    tube: [f32; 2],
 }
 
 impl shader::Uniforms for Uniforms {
@@ -107,8 +159,15 @@ impl shader::Uniforms for Uniforms {
             .with("pill", self.pill)
             .with("look", self.look)
             .with("ring", self.ring)
+            .with("trail_a", self.trail_a)
+            .with("trail_b", self.trail_b)
+            .with("tube", self.tube)
     }
 }
+
+/// Where the marker was, its left and right ends in the bar's units, one `TRAIL_STEP` ago and
+/// each step before that, newest first, for its afterglow on the tube.
+pub type Trail = [(f32, f32); 4];
 
 /// The lit numbers as painted with the bar, for a texture still to be made from them.
 pub struct Numbers {
@@ -164,33 +223,40 @@ impl Marker {
         self.kept.changed();
     }
 
-    /// The marker with its edges at `edges` in the bar's units, at `alpha`. `None` without a
-    /// strip, or if the shader didn't compile.
+    /// The marker with its edges at `edges` in the bar's units, at `alpha`, on the tube's face
+    /// with its afterglow along `trail` if it has one. `None` without a strip, or if the shader
+    /// didn't compile.
     pub fn element(
         &mut self,
         renderer: &mut GlesRenderer,
         edges: (f32, f32),
+        trail: Option<Trail>,
         alpha: f32,
         shaken: Point<i32, Logical>,
     ) -> Option<Shaded> {
         let strip = self.strip.as_ref()?;
         let program = shader::program::<Program, _>(
             renderer,
-            |renderer| renderer.compile_custom_texture_shader(SHADER, &shader::names::<Uniforms>()),
+            |renderer| {
+                renderer.compile_custom_texture_shader(source(), &shader::names::<Uniforms>())
+            },
             "the workspace marker's",
         )?;
         Some(self.kept.texture(
             (program, strip.texture.clone()),
             Rectangle::new(strip.place.area.loc + shaken, strip.place.area.size),
             alpha,
-            &uniforms(&strip.place, edges),
+            &uniforms(&strip.place, edges, trail),
         ))
     }
 }
 
-/// The pill with its edges at `edges` in the bar's units, over the strip at `place`.
-fn uniforms(place: &Place, (left, right): (f32, f32)) -> Uniforms {
+/// The pill with its edges at `edges` in the bar's units, over the strip at `place`, with its
+/// afterglow along `trail` on the tube.
+fn uniforms(place: &Place, (left, right): (f32, f32), trail: Option<Trail>) -> Uniforms {
     let ((x, y), f) = (place.corner, place.f);
+    let ends = |(left, right): (f32, f32)| [left * f - x, right * f - x];
+    let steps = trail.map_or([[0.0; 2]; 4], |trail| trail.map(ends));
     let (fill, band) = if place.keyboard_here {
         (FILL_HERE, 1.0)
     } else {
@@ -206,6 +272,9 @@ fn uniforms(place: &Place, (left, right): (f32, f32)) -> Uniforms {
         ],
         look: [RADIUS * f, BAND * f, fill as f32 / 255.0, band],
         ring: place.ring,
+        trail_a: [steps[0][0], steps[0][1], steps[1][0], steps[1][1]],
+        trail_b: [steps[2][0], steps[2][1], steps[3][0], steps[3][1]],
+        tube: [f32::from(u8::from(trail.is_some())), y],
     }
 }
 
@@ -289,8 +358,8 @@ mod tests {
 
     #[test]
     fn only_the_screen_with_the_keyboard_has_the_band_and_the_stronger_fill() {
-        let here = uniforms(&place(true), (60.0, 90.0));
-        let elsewhere = uniforms(&place(false), (60.0, 90.0));
+        let here = uniforms(&place(true), (60.0, 90.0), None);
+        let elsewhere = uniforms(&place(false), (60.0, 90.0), None);
         assert_eq!(here.look[3], 1.0);
         assert_eq!(elsewhere.look[3], 0.0);
         assert!(here.look[2] > elsewhere.look[2]);
@@ -298,13 +367,27 @@ mod tests {
 
     #[test]
     fn the_pill_is_placed_from_the_strips_corner_and_a_slide_moves_only_its_ends() {
-        let u = uniforms(&place(true), (60.0, 90.0));
+        let u = uniforms(&place(true), (60.0, 90.0), None);
         assert_eq!(u.pill, [10.0, 40.0, 1.0, 27.0]);
-        let moved = uniforms(&place(true), (70.0, 110.0));
+        let moved = uniforms(&place(true), (70.0, 110.0), None);
         assert_eq!(
             (moved.size, moved.look, moved.ring),
             (u.size, u.look, u.ring)
         );
         assert_ne!(moved.pill, u.pill);
+    }
+
+    #[test]
+    fn on_the_tube_the_places_it_has_just_been_are_handed_on_newest_first() {
+        let trail = [(50.0, 80.0), (40.0, 70.0), (30.0, 60.0), (20.0, 50.0)];
+        let u = uniforms(&place(true), (60.0, 90.0), Some(trail));
+        assert_eq!(
+            u.tube,
+            [1.0, 6.0],
+            "on the tube, rows counted from the picture's"
+        );
+        assert_eq!(u.trail_a, [0.0, 30.0, -10.0, 20.0]);
+        assert_eq!(u.trail_b, [-20.0, 10.0, -30.0, 0.0]);
+        assert_eq!(uniforms(&place(true), (60.0, 90.0), None).tube[0], 0.0);
     }
 }

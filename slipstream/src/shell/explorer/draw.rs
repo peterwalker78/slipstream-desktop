@@ -91,8 +91,7 @@ impl Explorer {
         }
         let painted = self.buffer.as_ref()?;
         let card = crate::flow::card_in(self.origin, painted.logical, MARGIN, BELOW);
-        let shown = [crate::flow::Shown::new(painted, self.origin)];
-        let mut reveal = self.drawer.reveal(frame, card, &shown);
+        let reveal = self.drawer.reveal(frame, card);
         // The caret blinks, half a second on and half off, unless motion is reduced: then it
         // stays on. It shows once the explorer is whole.
         let caret_on = self.reduced_motion || (since * 2.0).rem_euclid(2.0) < 1.0;
@@ -101,7 +100,7 @@ impl Explorer {
             out.extend(caret.map(crate::flow::FlowElement::from));
         }
         let shown = [crate::flow::Shown::new(self.buffer.as_ref()?, self.origin)];
-        self.drawer.draw(renderer, frame, &mut reveal, &shown, out);
+        self.drawer.draw(renderer, frame, &reveal, &shown, out);
         Some(reveal)
     }
 

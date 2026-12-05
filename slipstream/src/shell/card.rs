@@ -434,7 +434,7 @@ impl<K> OnScreen<K> {
     /// A card that appeared at `now`, on the clock it is drawn by.
     pub fn opened_at(now: f64) -> Self {
         let mut card = Self::default();
-        card.drawer.open(now, crate::panel::Hang::Own);
+        card.drawer.open(now);
         card
     }
 }

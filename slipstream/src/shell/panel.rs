@@ -318,7 +318,7 @@ pub fn focus_ring(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, radius: f32, 
     );
 }
 
-pub use crate::flow::{Drawer, Hang};
+pub use crate::flow::Drawer;
 
 /// A panel that drops over the desktop: the explorer, quick settings, the plugin panel, the
 /// notification centre, the shortcut sheet and clipboard history. One is open at a time.
@@ -402,7 +402,7 @@ impl Slipstream {
     }
 
     /// The middle of a button on the focused screen's bar, in logical pixels from the screen's
-    /// left, where the panel it opens comes out of the bar.
+    /// left.
     pub fn button_middle(&self, target: crate::bar::Target) -> Option<f64> {
         let name = self.focused_screen_name();
         self.drawn
@@ -416,32 +416,28 @@ impl Slipstream {
         self.panels().iter().any(|panel| panel.is_open())
     }
 
-    /// Every panel and card going back into its slot after it closed, drawn into `out` behind
-    /// whatever is open, each on the clock it came out on: `now` by the animation clock, `wall`
-    /// by the wall's, as cards are. Only its last picture is drawn, which takes no input, and a
-    /// card is let go once it is in. Returns the slot the strongest of them asks the bar for.
+    /// Every panel and card still going after it closed, drawn into `out` behind whatever is
+    /// open, each on the clock it came in on: `now` by the animation clock, `wall` by the wall's,
+    /// as cards are. Only its last picture is drawn, which takes no input, and a card is let go
+    /// once it has gone.
     pub fn draw_closing_drawers(
         &mut self,
         renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
         now: Frame,
         wall: Frame,
         out: &mut impl Extend<crate::flow::FlowElement>,
-    ) -> Option<crate::bar::BarSlot> {
-        let mut slot = None;
+    ) {
         for panel in self.panels_mut() {
             let frame = if panel.on_wall_clock() { wall } else { now };
-            let reveal = panel.drawer_mut().draw_closing(renderer, frame, out);
-            slot = crate::bar::BarSlot::strongest(slot, reveal.and_then(|r| r.bar_slot));
+            panel.drawer_mut().draw_closing(renderer, frame, out);
         }
         for drawer in &mut self.closing_cards {
-            let reveal = drawer.draw_closing(renderer, wall, out);
-            slot = crate::bar::BarSlot::strongest(slot, reveal.and_then(|r| r.bar_slot));
+            drawer.draw_closing(renderer, wall, out);
         }
         self.closing_cards.retain(Drawer::closing);
-        slot
     }
 
-    /// Sends a card that has gone on its way back into its slot, with any others still going.
+    /// Sends a card that has gone on its way, with any others still going.
     pub fn close_card(&mut self, drawer: Option<Drawer>) {
         self.closing_cards.extend(drawer.filter(Drawer::closing));
     }

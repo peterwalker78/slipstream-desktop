@@ -242,7 +242,7 @@ impl Explorer {
         self.scroll = 0;
         self.opened_at = now;
         // Reopened while it goes back in, it comes back from where it's drawn.
-        self.drawer.open(now, crate::panel::Hang::Own);
+        self.drawer.open(now);
         self.shown = None;
         self.rescan();
         // What was last read shows now. A file deleted since goes from the list once this read

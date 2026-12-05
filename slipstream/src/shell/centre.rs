@@ -217,10 +217,10 @@ impl Centre {
     }
 
     /// Opens on this month, with the newest notification chosen.
-    pub fn open(&mut self, now: f64, ids: &[u32], hang: panel::Hang) {
+    pub fn open(&mut self, now: f64, ids: &[u32]) {
         self.open = true;
         self.opened_at = now;
-        self.drawer.open(now, hang);
+        self.drawer.open(now);
         self.month = 0;
         self.scroll = 0;
         self.selected = ids
@@ -1012,8 +1012,7 @@ impl Slipstream {
         self.close_panels();
         let now = self.clock.tick();
         let ids = self.notices.ids();
-        let button = self.button_middle(crate::bar::Target::Bell);
-        self.centre.open(now, &ids, panel::Hang::Bar { button });
+        self.centre.open(now, &ids);
         self.notices.mark_read();
         // The pop-ups would sit on top of it; their notifications are all in it.
         let gone = self.notices.hide_popups();
@@ -1205,7 +1204,7 @@ mod tests {
     #[test]
     fn keys_move_through_the_stops_and_change_the_month() {
         let mut centre = Centre::default();
-        centre.open(0.0, &[7, 5], panel::Hang::Own);
+        centre.open(0.0, &[7, 5]);
         assert_eq!(centre.selected, Item::Notice(7), "the newest first");
         assert_eq!(centre.key(Keysym::Return, false, &[7, 5]), Request::Open(7));
         centre.key(Keysym::Down, false, &[7, 5]);
@@ -1266,7 +1265,7 @@ mod tests {
                 reduced_motion,
                 ..Centre::default()
             };
-            centre.open(0.0, &[], panel::Hang::Own);
+            centre.open(0.0, &[]);
             centre.chips = vec![chip("Sync", Some("item"))];
             let look = look(&centre, &notices);
             centre.repaint(&look, &notices, &mut |_, _| None).unwrap();
@@ -1292,7 +1291,7 @@ mod tests {
     fn right_and_middle_clicks_on_a_chip_ask_for_its_menu_and_its_second_action() {
         let notices = Notices::default();
         let mut centre = Centre::default();
-        centre.open(0.0, &[], panel::Hang::Own);
+        centre.open(0.0, &[]);
         centre.chips = vec![
             chip("Sync", Some(":1.5/StatusNotifierItem")),
             chip("Editor", None),
@@ -1319,7 +1318,7 @@ mod tests {
     fn with_a_menu_open_the_keys_and_a_click_outside_go_to_it() {
         let notices = Notices::default();
         let mut centre = Centre::default();
-        centre.open(0.0, &[], panel::Hang::Own);
+        centre.open(0.0, &[]);
         centre.chips = vec![chip("Sync", Some(":1.5/StatusNotifierItem"))];
         let look = look(&centre, &notices);
         centre.repaint(&look, &notices, &mut |_, _| None).unwrap();
@@ -1350,7 +1349,7 @@ mod tests {
     #[test]
     fn a_dismissed_notification_hands_the_keyboard_on() {
         let mut centre = Centre::default();
-        centre.open(0.0, &[3, 2, 1], panel::Hang::Own);
+        centre.open(0.0, &[3, 2, 1]);
         centre.selected = Item::Notice(2);
         centre.forget(2, &[3, 2, 1]);
         assert_eq!(centre.selected, Item::Notice(1), "the one after");
@@ -1366,7 +1365,7 @@ mod tests {
         notices.add(notice(1, "First"), 0.0, None, true);
         notices.add(notice(2, "Second"), 0.0, None, true);
         let mut centre = Centre::default();
-        centre.open(0.0, &notices.ids(), panel::Hang::Own);
+        centre.open(0.0, &notices.ids());
         let look = look(&centre, &notices);
         centre.repaint(&look, &notices, &mut |_, _| None).unwrap();
         let right = centre.frame.loc.x + centre.frame.size.w;
@@ -1418,7 +1417,7 @@ mod tests {
             notices.add(notice(id, &body), 0.0, None, true);
         }
         let mut centre = Centre::default();
-        centre.open(0.0, &notices.ids(), panel::Hang::Own);
+        centre.open(0.0, &notices.ids());
         for _ in 0..19 {
             centre.key(Keysym::Down, false, &notices.ids());
         }

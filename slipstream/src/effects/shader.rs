@@ -1,5 +1,5 @@
-//! Plumbing for the desktop's small shaders: the lit lines, the bar's lit edge and its workspace
-//! marker, and the closing windows' tube.
+//! Plumbing for the desktop's small shaders: a drawer's scanlines, the bar's tube and its
+//! workspace marker, and the closing windows' tube.
 //!
 //! Each program is compiled once for a GL context and kept with it (`program`), until it is let go
 //! (`release`) when nothing will draw with it for a while. A shader's

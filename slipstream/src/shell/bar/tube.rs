@@ -1,0 +1,875 @@
+//! The tube's bar: the bar's own picture shown as the face of a picture tube behind curved glass,
+//! with faint streamlines of air flowing through it. The picture is drawn through one shader, so
+//! the effect is the bar itself rather than a layer laid over it.
+//!
+//! The face: every other screen row is a dark gap between scanlines, closing up where the picture
+//! is bright, as a brighter beam spreads wider; a faint grille of red, green and blue stripes runs
+//! across it; anything lit glows softly into the glass round it; the dark glass carries a breath
+//! of the primary colour; and the curved glass in front catches a soft reflection along its top,
+//! lit from the left, and darkens a little towards its ends and edges. When the picture changes
+//! (the clock ticks, a title changes), the old one fades out over a fraction of a second, its
+//! green last, as a tube's phosphor does.
+//!
+//! The air: streamlines of a steady flow from left to right, parting round each group of things
+//! on the bar (the apps button and the workspaces, a window's title, the clock block, the status
+//! icons) as air does round a body in a wind tunnel, worked out exactly for a flow past round
+//! bodies stretched to each one's width. The groups are found in the bar's picture as it is
+//! painted, so the air never runs through text. Puffs of light travel slowly downstream along them, so each line is a thin
+//! laser-bright thread with a white-hot core where a puff is and only a faint trace between. The
+//! glass shows each line a second time, faintly, a little below it, as a pane's back face does,
+//! and carries the outermost lines' light out to its top and foot. The lines fade towards the
+//! bar's ends.
+//!
+//! What can be worked out once is: a small map under the picture, worked out only when the
+//! picture is painted, holds the glow round lit things and how near each spot is to text. The air
+//! is drawn fifteen times a second and holds still while the desktop is fading, with reduced
+//! motion, and in the power saver mode, so then it never wakes the screen. Every screen has its own
+//! air.
+
+use resvg::tiny_skia::Pixmap;
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, Color32F, Frame, ImportMem, Offscreen, Renderer,
+            gles::{GlesError, GlesRenderer, GlesTexProgram, GlesTexture},
+        },
+    },
+    utils::{Logical, Physical, Rectangle, Size, Transform},
+};
+
+use crate::effects::shader::{self, Shaded, Values};
+
+/// How often the air is drawn, a second.
+pub const STEPS: f64 = 15.0;
+/// The air's own clock starts again from zero after this many seconds, which every period of its
+/// motion divides, so nothing jumps when it does; short enough that the shader's numbers stay
+/// exact.
+const WRAP: f64 = 180.0;
+/// The longest step the air takes between two frames, so a stall doesn't throw it forward.
+const STEP_MOST: f64 = 0.25;
+
+/// How fast the puffs travel downstream, in the bar's units a second, and the two lengths along
+/// the stream their brightness repeats over, which at that pace take 9 and 20 seconds to pass.
+const DRIFT: f32 = 30.0;
+const PUFF_A: f32 = 270.0;
+const PUFF_B: f32 = 600.0;
+/// How long the streamlines' two slow sways take, seconds.
+const SWAY_A: f32 = 18.0;
+const SWAY_B: f32 = 30.0;
+/// One streamline every `SPACING` of the stream function, which far from any body is that many of
+/// the bar's units apart.
+const SPACING: f32 = 6.5;
+/// The bodies the air flows round are as tall as the workspace marker, and centred where it is.
+const BODY_HALF: f32 = 13.0;
+const BODY_Y: f32 = 19.5;
+/// How far below a line the glass's back face shows it again, in the bar's units.
+const GHOST: f32 = 2.5;
+
+/// How long the old picture's red, green and blue take to fade to about a third, seconds: green
+/// phosphor lingers longest. After `AFTERGLOW_LONG` none of it shows.
+pub(super) const AFTERGLOW: [f32; 3] = [0.064, 0.106, 0.072];
+const AFTERGLOW_LONG: f64 = 0.6;
+/// The age the shader is given when there is no old picture to fade.
+const NO_AFTERGLOW: f32 = 1.0e4;
+
+/// The map has one cell for this many screen pixels across, and this many down.
+const MAP_X: f32 = 4.0;
+const MAP_Y: f32 = 2.0;
+
+/// The most bodies the air flows round.
+pub const BODIES: usize = 8;
+/// Things on the bar closer than this, in the bar's units, are one body.
+const BODY_GAP: f32 = 30.0;
+/// How bright a pixel has to be to count as something on the bar.
+const INKED: f32 = 0.15;
+/// Where a body is said to be when there isn't one: off the bar, where it changes nothing.
+const NOWHERE: (f32, f32) = (-1.0e4, -1.0e4 + 1.0);
+
+/// The bodies the air flows round, each its left and right ends in the bar's units, `NOWHERE`
+/// where there are fewer than `BODIES`.
+pub type Bodies = [(f32, f32); BODIES];
+
+/// The groups of things on the bar in `pixmap`, painted at `f` screen pixels to a unit: runs of
+/// columns with anything bright in them between the bar's top and foot, those closer than
+/// `BODY_GAP` taken as one, and the nearest two joined until there are no more than `BODIES`.
+pub fn bodies(pixmap: &Pixmap, f: f32) -> Bodies {
+    let (w, h) = (pixmap.width() as usize, pixmap.height() as usize);
+    let (top, foot) = ((5.0 * f) as usize, ((35.0 * f) as usize).min(h));
+    let data = pixmap.data();
+    let inked = |x: usize| {
+        (top..foot).any(|y| {
+            let p = &data[(y * w + x) * 4..][..3];
+            let l = 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
+            l > INKED * 255.0
+        })
+    };
+    let gap = BODY_GAP * f;
+    let mut runs: Vec<(f32, f32)> = Vec::new();
+    for x in (0..w).filter(|&x| inked(x)) {
+        let x = x as f32;
+        match runs.last_mut() {
+            Some(run) if x - run.1 <= gap => run.1 = x + 1.0,
+            _ => runs.push((x, x + 1.0)),
+        }
+    }
+    while runs.len() > BODIES {
+        let nearest = (1..runs.len())
+            .min_by(|&a, &b| (runs[a].0 - runs[a - 1].1).total_cmp(&(runs[b].0 - runs[b - 1].1)))
+            .unwrap_or(1);
+        runs[nearest - 1].1 = runs[nearest].1;
+        runs.remove(nearest);
+    }
+    std::array::from_fn(|n| runs.get(n).map_or(NOWHERE, |&(a, b)| (a / f, b / f)))
+}
+
+/// The map's shader: for a cell, the glow lit things in the picture throw round it, a soft spread
+/// of their light, and how near it is to text or an icon. Its numbers are in the bar's units
+/// unless they say otherwise.
+const MAP: &str = r#"#version 100
+
+//_DEFINES_
+
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+
+precision highp float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+
+uniform float alpha;
+varying vec2 v_coords;
+
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+// The picture's width and height in screen pixels, and screen pixels to one of the bar's units.
+uniform vec3 frame;
+
+void main() {
+    vec2 px = v_coords * frame.xy;
+    vec3 glow = vec3(0.0);
+    float weight = 0.0;
+    float near = 0.0;
+    // A soft spread, wider than tall as the bar is, of the light of everything bright.
+    for (int j = -3; j <= 3; j++) {
+        for (int i = -6; i <= 6; i++) {
+            vec2 off = vec2(float(i) * 1.5, float(j) * 0.8);
+            vec4 c = texture2D(tex, (px + off * frame.z) / frame.xy);
+            float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float w = exp(-off.x * off.x / 32.0 - off.y * off.y / 5.12);
+            glow += c.rgb * clamp((l - 0.22) / 0.6, 0.0, 1.0) * w;
+            weight += w;
+            near = max(near, l * exp(-dot(off, off) / 9.0));
+        }
+    }
+    gl_FragColor = vec4(glow / weight, near) * alpha;
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        gl_FragColor = vec4(0.0, 0.2, 0.0, 0.2) + gl_FragColor * 0.8;
+#endif
+}
+"#;
+
+/// The bar's shader: the picture on the tube's face, its old picture fading, the glow from the
+/// map, and the air. Its colours are premultiplied, and the light is added to them without
+/// changing their alpha.
+const SHADER: &str = r#"#version 100
+
+//_DEFINES_
+
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+
+precision highp float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+
+uniform float alpha;
+varying vec2 v_coords;
+
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+// The picture's width and height in screen pixels, screen pixels to one of the bar's units, and
+// the height of the texture holding the picture with the old picture and the map under it.
+uniform vec4 frame;
+// The air's clock in seconds, how strongly it shows, how long ago the picture changed, seconds,
+// and whether the air moves at all.
+uniform vec4 air;
+// The bodies the air flows round, two to each, each its middle and half its width in the bar's
+// units.
+uniform vec4 bodies_a;
+uniform vec4 bodies_b;
+uniform vec4 bodies_c;
+uniform vec4 bodies_d;
+uniform vec3 ring;
+
+const float TWO_PI = 6.2831853;
+
+float luma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// `c` with its colour pushed further from grey, as laser light is.
+vec3 vivid(vec3 c) {
+    float grey = dot(c, vec3(0.3, 0.59, 0.11));
+    return clamp(mix(vec3(grey), c, 1.6), 0.0, 1.0);
+}
+
+// A body with its middle at `x` and half its width `half_w`: what it adds to the stream function
+// at `p`, for a steady flow past a round body stretched to its width; `inside` is set where `p` is
+// within it.
+float body(vec2 p, float x, float half_w, inout float inside) {
+    float k = BODY_HALF / max(half_w, BODY_HALF);
+    vec2 d = vec2((p.x - x) * k, p.y - BODY_Y);
+    float a = BODY_HALF * 1.05;
+    float r2 = max(dot(d, d), 1.0);
+    inside = max(inside, step(r2, a * a));
+    return -a * a * d.y / r2;
+}
+
+// The stream function at `p`: constant along each streamline.
+float stream(vec2 p, inout float inside) {
+    return p.y - BODY_Y
+        + body(p, bodies_a.x, bodies_a.y, inside)
+        + body(p, bodies_a.z, bodies_a.w, inside)
+        + body(p, bodies_b.x, bodies_b.y, inside)
+        + body(p, bodies_b.z, bodies_b.w, inside)
+        + body(p, bodies_c.x, bodies_c.y, inside)
+        + body(p, bodies_c.z, bodies_c.w, inside)
+        + body(p, bodies_d.x, bodies_d.y, inside)
+        + body(p, bodies_d.z, bodies_d.w, inside);
+}
+
+// How brightly line `n` is lit at `x` along the bar at time `t`: puffs travelling downstream,
+// sharp-peaked, with only a faint trace between them.
+float puffs(float x, float n, float t) {
+    float u = x - DRIFT * t;
+    float ph = n * 1.7;
+    float a = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_A + ph);
+    float b = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_B - ph * 0.6);
+    return 0.06 + 0.94 * a * a * a * a * (0.35 + 0.65 * b);
+}
+
+// The slow sway of the streamlines at `x`, in the stream function's units.
+float sway(float x, float t) {
+    return 0.9 * sin(TWO_PI * t / SWAY_A + x / 340.0) + 0.5 * sin(TWO_PI * t / SWAY_B - x / 610.0);
+}
+
+// The line nearest `p`: its number, and how far off it is in screen pixels. Far off inside a body.
+vec2 nearest(vec2 p, float f, float t) {
+    float inside = 0.0;
+    float s = stream(p, inside);
+    if (inside > 0.0) return vec2(0.0, 1.0e3);
+    float ignore = 0.0;
+    float gx = stream(p + vec2(1.0 / f, 0.0), ignore) - s;
+    float gy = stream(p + vec2(0.0, 1.0 / f), ignore) - s;
+    float g = max(length(vec2(gx, gy)), 0.35 / f);
+    float q = (s + sway(p.x, t)) / SPACING;
+    float n = floor(q + 0.5);
+    return vec2(n, abs(q - n) * SPACING / g);
+}
+
+// A streamline's light at `p`: a thin thread in the primary colour with a white-hot core where a
+// puff is, and a soft halo.
+vec3 streams(vec2 p, float f, float t) {
+    vec2 line = nearest(p, f, t);
+    float d = line.y;
+    if (d > 6.0) return vec3(0.0);
+    float lit = puffs(p.x, line.x, t);
+    float core = exp(-d * d / 0.2);
+    float thread = exp(-d * d / 0.8);
+    float halo = exp(-d * d / 9.0);
+    return (vivid(ring) * (0.55 * thread + 0.1 * halo) + vec3(0.6) * core * smoothstep(0.35, 0.9, lit)) * lit;
+}
+
+void main() {
+    float f = frame.z;
+    vec2 px = v_coords * frame.xw;
+    vec2 p = px / f;
+    float wide = frame.x / f;
+    float t = air.x;
+    vec2 uv = v_coords;
+
+    // The picture, and the old one fading behind it, the phosphor's green last.
+    vec4 now = texture2D(tex, uv);
+#if defined(NO_ALPHA)
+    now = vec4(now.rgb, 1.0);
+#endif
+    vec3 old = texture2D(tex, vec2(uv.x, (px.y + frame.y) / frame.w)).rgb;
+    vec3 kept = exp(-air.z / vec3(AFTERGLOW_R, AFTERGLOW_G, AFTERGLOW_B));
+    vec3 phosphor = max(now.rgb, old * kept);
+    float l = luma(phosphor);
+
+    // The map's cell for this pixel: the glow round lit things, and how near text is.
+    vec2 cells = ceil(frame.xy / vec2(MAP_X, MAP_Y));
+    vec2 cell = clamp(px / vec2(MAP_X, MAP_Y), vec2(0.5), cells - 0.5);
+    vec4 map = texture2D(tex, vec2(cell.x, 2.0 * frame.y + cell.y) / frame.xw);
+
+    // Scanlines: every other screen row a dark gap, closing up where the beam is bright.
+    float gap = mod(floor(px.y), 2.0) > 0.5 ? 0.5 + 0.5 * min(1.0, l * 1.8) : 1.0;
+    // The grille: red, green and blue stripes a screen pixel each.
+    float stripe = mod(floor(px.x), 3.0);
+    vec3 grille = mix(vec3(0.84), vec3(1.0),
+        vec3(step(stripe, 0.5), step(abs(stripe - 1.0), 0.5), step(1.5, stripe)));
+    // The curved glass: darker towards its foot and top, and towards its ends.
+    float across = (p.y - 20.0) / 20.0;
+    float face = 1.0 - 0.3 * across * across * across * across;
+    float ends = min(1.0, min(p.x, wide - p.x) / (0.06 * wide));
+    float vignette = 0.8 + 0.2 * ends;
+    // Its reflection along the top, lit from the left, and a bright rim at the very top.
+    float high = (p.y - 6.0) / 4.5;
+    float sheen = px.y < 1.0 ? 0.1 : 0.085 * exp(-high * high);
+    sheen *= (1.0 - 0.65 * p.x / wide) * (0.4 + 0.6 * ends);
+
+    // The air, kept off text and icons, and fainter towards the ends; seen again faintly off the
+    // glass's back face, and carried out to its top and foot.
+    vec3 light = vec3(0.0);
+    if (air.y > 0.0 && p.y > 1.5 && p.y < 38.5) {
+        light = streams(p, f, t) + 0.18 * streams(p - vec2(0.0, GHOST), f, t);
+        light *= (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
+    }
+    if (air.y > 0.0 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
+        vec2 inner = vec2(p.x, px.y < 1.0 ? 3.25 : 36.75);
+        float inside = 0.0;
+        float n = floor((stream(inner, inside) + sway(p.x, t)) / SPACING + 0.5);
+        light += vivid(ring) * 0.3 * puffs(p.x, n, t) * (1.0 - inside);
+    }
+    light *= air.y * (0.3 + 0.7 * ends);
+
+    vec3 tint_glass = ring * 0.055 * (1.0 - l);
+    vec3 face_light = (phosphor + (tint_glass + light) * now.a) * grille * gap * face * vignette;
+    vec3 shown = face_light + map.rgb * now.a + sheen * now.a;
+    vec4 color = vec4(min(shown, vec3(1.0)), now.a) * alpha;
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
+#endif
+    gl_FragColor = color;
+}
+"#;
+
+/// Mark the tube's programs in a renderer's keeping.
+struct Program;
+struct MapProgram;
+
+/// The shaders with the numbers they share with this side.
+fn source() -> String {
+    shader::with_constants(
+        SHADER,
+        &[
+            ("DRIFT", &DRIFT),
+            ("PUFF_A", &PUFF_A),
+            ("PUFF_B", &PUFF_B),
+            ("SWAY_A", &SWAY_A),
+            ("SWAY_B", &SWAY_B),
+            ("SPACING", &SPACING),
+            ("BODY_HALF", &BODY_HALF),
+            ("BODY_Y", &BODY_Y),
+            ("GHOST", &GHOST),
+            ("AFTERGLOW_R", &AFTERGLOW[0]),
+            ("AFTERGLOW_G", &AFTERGLOW[1]),
+            ("AFTERGLOW_B", &AFTERGLOW[2]),
+            ("MAP_X", &MAP_X),
+            ("MAP_Y", &MAP_Y),
+        ],
+    )
+}
+
+/// The bar's shader's numbers, all plain values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Uniforms {
+    frame: [f32; 4],
+    air: [f32; 4],
+    bodies_a: [f32; 4],
+    bodies_b: [f32; 4],
+    bodies_c: [f32; 4],
+    bodies_d: [f32; 4],
+    ring: [f32; 3],
+}
+
+impl shader::Uniforms for Uniforms {
+    fn values(&self) -> Values {
+        Values::default()
+            .with("frame", self.frame)
+            .with("air", self.air)
+            .with("bodies_a", self.bodies_a)
+            .with("bodies_b", self.bodies_b)
+            .with("bodies_c", self.bodies_c)
+            .with("bodies_d", self.bodies_d)
+            .with("ring", self.ring)
+    }
+}
+
+/// The map's shader's numbers: the picture's size and screen pixels to a unit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct MapUniforms {
+    frame: [f32; 3],
+}
+
+impl shader::Uniforms for MapUniforms {
+    fn values(&self) -> Values {
+        Values::default().with("frame", self.frame)
+    }
+}
+
+/// One screen's air: its own clock, held to fifteen steps a second.
+#[derive(Debug)]
+pub struct Air {
+    /// The air's clock, in seconds.
+    t: f64,
+    /// When it was last moved on, by the animation clock.
+    last: Option<f64>,
+    /// The step of a fifteenth of a second last drawn, and the clock as it was drawn then.
+    held: (i64, f64),
+}
+
+impl Default for Air {
+    fn default() -> Self {
+        Self::starting_at(0.0)
+    }
+}
+
+impl Air {
+    fn starting_at(t: f64) -> Self {
+        Self {
+            t,
+            last: None,
+            held: (i64::MIN, t),
+        }
+    }
+
+    /// Moves the clock on to `now`, if it `moves`. Says the time to draw at: as it was at the last
+    /// fifteenth of a second, so the screen is woken only that often. Standing still, the time
+    /// holds.
+    fn advance(&mut self, now: f64, moves: bool) -> f64 {
+        if moves && let Some(last) = self.last {
+            self.t = (self.t + (now - last).clamp(0.0, STEP_MOST)) % WRAP;
+        }
+        self.last = Some(now);
+        let step = (now * STEPS).floor() as i64;
+        if !moves || step != self.held.0 {
+            self.held = (step, self.t);
+        }
+        self.held.1
+    }
+}
+
+/// A picture uploaded, and its size in screen pixels.
+struct Picture {
+    texture: GlesTexture,
+    size: Size<i32, Physical>,
+}
+
+/// The texture the bar is drawn from: the picture, the old picture under it, and the map under
+/// that.
+struct Atlas {
+    texture: GlesTexture,
+    /// The picture's size, which it was made for.
+    size: Size<i32, Physical>,
+    /// The pictures and the map are in it as last painted.
+    filled: bool,
+}
+
+impl Atlas {
+    /// The map's size in cells for a picture `size` screen pixels.
+    fn cells(size: Size<i32, Physical>) -> Size<i32, Physical> {
+        (
+            (size.w as f32 / MAP_X).ceil() as i32,
+            (size.h as f32 / MAP_Y).ceil() as i32,
+        )
+            .into()
+    }
+
+    /// The texture's whole size for a picture `size` screen pixels.
+    fn whole(size: Size<i32, Physical>) -> Size<i32, Physical> {
+        (size.w, 2 * size.h + Self::cells(size).h).into()
+    }
+}
+
+/// One screen's tube: the picture on it, the one before while that fades, its air, and its element
+/// kept from frame to frame.
+#[derive(Default)]
+pub struct Tube {
+    picture: Option<Picture>,
+    old: Option<Picture>,
+    /// When the picture last changed, on the animation clock.
+    changed: Option<f64>,
+    atlas: Option<Atlas>,
+    air: Air,
+    kept: shader::Kept,
+}
+
+/// What the tube is drawn with, besides its picture.
+#[derive(Debug)]
+pub struct Look {
+    /// The bar's place, in logical pixels.
+    pub area: Rectangle<i32, Logical>,
+    /// Screen pixels to one of the bar's units.
+    pub f: f32,
+    /// What the air flows round.
+    pub bodies: Bodies,
+    /// How strongly the air shows: less on a screen without the keyboard.
+    pub strength: f32,
+    pub ring: u32,
+    pub alpha: f32,
+    /// Whether the air moves: while the desktop is shown, without reduced motion, outside the
+    /// power saver mode.
+    pub moves: bool,
+    pub now: f64,
+}
+
+impl Tube {
+    /// Takes the bar's picture just painted at `now`, keeping the one before to fade out if
+    /// `afterglow`.
+    pub fn repainted(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        pixmap: &Pixmap,
+        now: f64,
+        afterglow: bool,
+    ) {
+        let (w, h) = (pixmap.width() as i32, pixmap.height() as i32);
+        let before = self.picture.take();
+        self.picture = renderer
+            .import_memory(pixmap.data(), Fourcc::Abgr8888, (w, h).into(), false)
+            .map_err(|err| tracing::warn!("couldn't upload the bar's picture: {err}"))
+            .ok()
+            .map(|texture| Picture {
+                texture,
+                size: (w, h).into(),
+            });
+        // Only a picture the same size can fade out under the new one.
+        self.old = before.filter(|old| afterglow && Some(old.size) == self.size());
+        self.changed = Some(now);
+        if let Some(atlas) = self.atlas.as_mut() {
+            atlas.filled = false;
+        }
+    }
+
+    fn size(&self) -> Option<Size<i32, Physical>> {
+        self.picture.as_ref().map(|picture| picture.size)
+    }
+
+    /// Lets the pictures go, in a style that doesn't need them, and the tube's programs with
+    /// them; they are compiled again if the style comes back.
+    pub fn forget(&mut self, renderer: &GlesRenderer) {
+        self.picture = None;
+        self.old = None;
+        self.atlas = None;
+        shader::release::<Program, GlesTexProgram>(renderer);
+        shader::release::<MapProgram, GlesTexProgram>(renderer);
+    }
+
+    /// The bar as `look` says. `None` without a picture, or if either shader didn't compile or
+    /// the texture couldn't be made or drawn, so the bar is drawn as painted instead.
+    pub fn element(&mut self, renderer: &mut GlesRenderer, look: &Look) -> Option<Shaded> {
+        let picture = self.picture.as_ref()?;
+        let program = shader::program::<Program, _>(
+            renderer,
+            |renderer| {
+                renderer.compile_custom_texture_shader(source(), &shader::names::<Uniforms>())
+            },
+            "the tube's",
+        )?;
+        let map = shader::program::<MapProgram, _>(
+            renderer,
+            |renderer| renderer.compile_custom_texture_shader(MAP, &shader::names::<MapUniforms>()),
+            "the tube's glow map",
+        )?;
+        let at = self.air.advance(look.now, look.moves);
+        // Once the old picture has faded, it is let go and the shader no longer changes with it.
+        let age = self.changed.map_or(f64::INFINITY, |at| look.now - at);
+        if age > AFTERGLOW_LONG {
+            self.old = None;
+        }
+        if self
+            .atlas
+            .as_ref()
+            .is_none_or(|atlas| atlas.size != picture.size)
+        {
+            let whole = Atlas::whole(picture.size);
+            let texture = renderer
+                .create_buffer(Fourcc::Abgr8888, (whole.w, whole.h).into())
+                .map_err(|err| tracing::warn!("no texture for the tube: {err}"))
+                .ok()?;
+            self.atlas = Some(Atlas {
+                texture,
+                size: picture.size,
+                filled: false,
+            });
+        }
+        let atlas = self.atlas.as_mut()?;
+        if !atlas.filled {
+            if let Err(err) = fill(renderer, atlas, picture, self.old.as_ref(), &map, look.f) {
+                tracing::warn!("couldn't draw the tube's glow: {err}");
+                self.atlas = None;
+                return None;
+            }
+            atlas.filled = true;
+            self.kept.changed();
+        }
+        let whole = Atlas::whole(atlas.size);
+        let age = if self.old.is_some() {
+            age as f32
+        } else {
+            NO_AFTERGLOW
+        };
+        // Two bodies to each of the shader's numbers, each its middle and half its width.
+        let pair = |n: usize| {
+            let [(a, b), (c, d)] = [look.bodies[2 * n], look.bodies[2 * n + 1]];
+            [(a + b) / 2.0, (b - a) / 2.0, (c + d) / 2.0, (d - c) / 2.0]
+        };
+        let uniforms = Uniforms {
+            frame: [
+                atlas.size.w as f32,
+                atlas.size.h as f32,
+                look.f,
+                whole.h as f32,
+            ],
+            air: [
+                at as f32,
+                look.strength,
+                age,
+                f32::from(u8::from(look.moves)),
+            ],
+            bodies_a: pair(0),
+            bodies_b: pair(1),
+            bodies_c: pair(2),
+            bodies_d: pair(3),
+            ring: rgb(look.ring),
+        };
+        let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
+        Some(self.kept.texture_part(
+            (program, atlas.texture.clone(), part),
+            look.area,
+            look.alpha,
+            &uniforms,
+        ))
+    }
+}
+
+/// Draws into `atlas` the picture, the old one if there is one, and the picture's map.
+fn fill(
+    renderer: &mut GlesRenderer,
+    atlas: &mut Atlas,
+    picture: &Picture,
+    old: Option<&Picture>,
+    map: &GlesTexProgram,
+    f: f32,
+) -> Result<(), GlesError> {
+    let size = atlas.size;
+    let cells = Atlas::cells(size);
+    let whole = Atlas::whole(size);
+    let mut target = renderer.bind(&mut atlas.texture)?;
+    let mut frame = renderer.render(&mut target, whole, Transform::Normal)?;
+    frame.clear(Color32F::TRANSPARENT, &[Rectangle::from_size(whole)])?;
+    let source = Rectangle::from_size((size.w as f64, size.h as f64).into());
+    for (texture, top) in
+        std::iter::once((&picture.texture, 0)).chain(old.map(|old| (&old.texture, size.h)))
+    {
+        let rect = Rectangle::new((0, top).into(), size);
+        frame.render_texture_from_to(
+            texture,
+            source,
+            rect,
+            &[Rectangle::from_size(size)],
+            &[],
+            Transform::Normal,
+            1.0,
+            None,
+            &[],
+        )?;
+    }
+    let (list, len) = shader::Uniforms::values(&MapUniforms {
+        frame: [size.w as f32, size.h as f32, f],
+    })
+    .listed();
+    frame.render_texture_from_to(
+        &picture.texture,
+        source,
+        Rectangle::new((0, 2 * size.h).into(), cells),
+        &[Rectangle::from_size(cells)],
+        &[],
+        Transform::Normal,
+        1.0,
+        Some(map),
+        &list[..len],
+    )?;
+    // The bar is drawn from it later on the same context, which keeps the order of its
+    // commands, so there is nothing to wait for.
+    let _ordered = frame.finish()?;
+    Ok(())
+}
+
+fn rgb(c: u32) -> [f32; 3] {
+    [
+        (c >> 24) as f32 / 255.0,
+        ((c >> 16) & 0xff) as f32 / 255.0,
+        ((c >> 8) & 0xff) as f32 / 255.0,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moved(air: &mut Air, from: f64, secs: f64, fps: f64, moves: bool) -> Vec<f64> {
+        let frames = (secs * fps) as usize;
+        (0..=frames)
+            .map(|n| air.advance(from + n as f64 / fps, moves))
+            .collect()
+    }
+
+    #[test]
+    fn the_air_is_drawn_fifteen_times_a_second_and_runs_at_the_clocks_pace() {
+        let mut air = Air::starting_at(100.0);
+        let seen = moved(&mut air, 10.0, 4.0, 60.0, true);
+        let mut changes = seen.clone();
+        changes.dedup();
+        assert!(
+            (59..=61).contains(&changes.len()),
+            "{} changes",
+            changes.len()
+        );
+        let went = seen.last().unwrap() - seen.first().unwrap();
+        assert!((went - 4.0).abs() < 0.1, "went {went}");
+    }
+
+    #[test]
+    fn standing_still_the_air_holds_and_takes_up_again_without_a_jump() {
+        let mut air = Air::starting_at(100.0);
+        let before = *moved(&mut air, 10.0, 1.0, 60.0, true).last().unwrap();
+        let held = moved(&mut air, 11.0, 5.0, 60.0, false);
+        assert!(held.iter().all(|&t| (t - before).abs() < 0.02), "it holds");
+        let after = moved(&mut air, 16.0, 1.0, 60.0, true);
+        assert!(
+            after[0] - before < 0.3,
+            "no jump: {} after {before}",
+            after[0]
+        );
+    }
+
+    #[test]
+    fn every_period_of_the_air_divides_its_wrap_so_it_never_jumps() {
+        for period in [
+            (PUFF_A / DRIFT) as f64,
+            (PUFF_B / DRIFT) as f64,
+            SWAY_A as f64,
+            SWAY_B as f64,
+        ] {
+            let turns = WRAP / period;
+            assert!((turns - turns.round()).abs() < 1e-9, "{period}");
+        }
+        let mut air = Air::starting_at(WRAP - 0.5);
+        let seen = moved(&mut air, 0.0, 1.0, 60.0, true);
+        assert!(seen.last().unwrap() < &1.0);
+    }
+
+    #[test]
+    fn the_old_picture_and_the_map_sit_under_the_picture() {
+        let size = Size::<i32, Physical>::from((1920, 40));
+        assert_eq!(Atlas::cells(size), (480, 20).into());
+        assert_eq!(Atlas::whole(size), (1920, 100).into());
+        let odd = Size::<i32, Physical>::from((1537, 41));
+        assert_eq!(Atlas::cells(odd), (385, 21).into());
+    }
+
+    #[test]
+    fn the_afterglow_has_gone_before_it_is_let_go() {
+        for tau in AFTERGLOW {
+            let left = (-(AFTERGLOW_LONG as f32) / tau).exp();
+            assert!(left * 255.0 < 2.0, "{left}");
+        }
+        const {
+            assert!(
+                AFTERGLOW[1] > AFTERGLOW[0] && AFTERGLOW[1] > AFTERGLOW[2],
+                "green lingers"
+            )
+        };
+    }
+
+    /// A bar `w` screen pixels wide and 40 tall with bright blocks across `blocks`.
+    fn bar_with(w: u32, blocks: &[(u32, u32)]) -> Pixmap {
+        let mut pixmap = Pixmap::new(w, 40).unwrap();
+        pixmap.fill(resvg::tiny_skia::Color::from_rgba8(7, 8, 11, 235));
+        for &(left, right) in blocks {
+            let rect = resvg::tiny_skia::Rect::from_ltrb(left as f32, 12.0, right as f32, 28.0);
+            let mut paint = resvg::tiny_skia::Paint::default();
+            paint.set_color_rgba8(220, 225, 230, 255);
+            pixmap.fill_rect(
+                rect.unwrap(),
+                &paint,
+                resvg::tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        pixmap
+    }
+
+    #[test]
+    fn the_air_flows_round_each_group_of_things_on_the_bar_never_through_text() {
+        // The apps button and five numbers close together, a title, the clock and the icons.
+        let blocks = [
+            (14, 36),
+            (61, 69),
+            (97, 105),
+            (133, 141),
+            (500, 700),
+            (880, 1050),
+            (1700, 1720),
+            (1740, 1760),
+        ];
+        let found = bodies(&bar_with(1920, &blocks), 1.0);
+        assert_eq!(
+            &found[..4],
+            &[
+                (14.0, 141.0),
+                (500.0, 700.0),
+                (880.0, 1050.0),
+                (1700.0, 1760.0)
+            ]
+        );
+        assert!(found[4..].iter().all(|&body| body == NOWHERE));
+        // In the bar's units at another scale.
+        let doubled = bodies(&bar_with(400, &[(20, 60)]), 2.0);
+        assert_eq!(doubled[0], (10.0, 30.0));
+    }
+
+    #[test]
+    fn more_groups_than_the_shader_takes_join_the_nearest_first() {
+        let blocks: Vec<(u32, u32)> = (0..12).map(|n| (n * 150 + 10, n * 150 + 20)).collect();
+        let mut blocks = blocks;
+        // These two are nearer each other than any others.
+        blocks[5] = (760, 770);
+        blocks[6] = (810, 820);
+        let found = bodies(&bar_with(1920, &blocks), 1.0);
+        assert!(found.iter().all(|&body| body != NOWHERE));
+        assert!(found.contains(&(760.0, 820.0)), "{found:?}");
+        assert!(
+            found.windows(2).all(|pair| pair[0].1 < pair[1].0),
+            "in order: {found:?}"
+        );
+    }
+
+    #[test]
+    fn the_shared_numbers_are_declared_after_the_precision() {
+        let source = source();
+        let precision = source.find("precision highp float;").unwrap();
+        for name in ["DRIFT", "SPACING", "BODY_HALF", "AFTERGLOW_G", "MAP_X"] {
+            let declared = source.find(&format!("const float {name} = "));
+            assert!(declared.is_some_and(|at| at > precision), "{name}");
+        }
+    }
+}

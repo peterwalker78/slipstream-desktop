@@ -318,22 +318,23 @@ pub enum BarStyle {
     /// A dark band across the top edge. What's on it dims a little while you type.
     #[default]
     Plain,
-    /// The wind tunnel: the band as frosted glass with slow smoke and laser light drifting
-    /// through it and a polished, lit edge along its foot. Its settings value is `lit-edge`, the
-    /// style's name before it was redesigned.
-    LitEdge,
+    /// The tube: the band as the face of a picture tube, its phosphor glowing behind curved
+    /// glass, with faint streamlines of air flowing through it round what sits on the bar. It
+    /// replaced the wind tunnel, whose settings value `lit-edge` still reads as the tube.
+    #[serde(alias = "lit-edge")]
+    Tube,
     /// A strip floating clear of the screen's edges, lined up with the windows below.
     FloatingStrip,
 }
 
 impl BarStyle {
-    pub const ALL: [BarStyle; 3] = [BarStyle::Plain, BarStyle::LitEdge, BarStyle::FloatingStrip];
+    pub const ALL: [BarStyle; 3] = [BarStyle::Plain, BarStyle::Tube, BarStyle::FloatingStrip];
 
     /// What it's called in the Settings app.
     pub fn label(self) -> &'static str {
         match self {
             BarStyle::Plain => "Focus bar",
-            BarStyle::LitEdge => "Wind tunnel",
+            BarStyle::Tube => "Tube",
             BarStyle::FloatingStrip => "Floating strip",
         }
     }
@@ -617,7 +618,9 @@ mod tests {
         );
         for (text, style) in [
             ("plain", BarStyle::Plain),
-            ("lit-edge", BarStyle::LitEdge),
+            ("tube", BarStyle::Tube),
+            // The wind tunnel's value, from before the tube replaced it.
+            ("lit-edge", BarStyle::Tube),
             ("floating-strip", BarStyle::FloatingStrip),
         ] {
             let file = format!("[appearance]\nbar-style = \"{text}\"\n");
@@ -717,7 +720,7 @@ mod tests {
     fn what_is_written_reads_back() {
         let settings = Settings {
             appearance: Appearance {
-                bar_style: BarStyle::LitEdge,
+                bar_style: BarStyle::Tube,
             },
             session: Session {
                 remember: true,

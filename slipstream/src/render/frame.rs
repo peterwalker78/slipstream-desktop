@@ -312,9 +312,7 @@ pub fn output_elements(
     let now = state.clock.frame();
     crate::paint::trim_layers();
     let rave_wanted = state.rave.is_some() || state.knocks.hinting(state.wall());
-    let rave_reachable =
-        state.settings.appearance.bar_style == slipstream_config::BarStyle::LitEdge;
-    crate::effects::rave::warm(renderer, rave_wanted, rave_reachable);
+    crate::effects::rave::warm(renderer, rave_wanted);
     crate::effects::shader::trim_when_due();
     // While locked, the lock is all there is: nothing below reads a window, and any rave ends.
     if state.lock.is_some() {
@@ -403,8 +401,7 @@ pub fn output_elements(
     if v.first && !deck_shown {
         state.deck = None;
     }
-    // The slot a panel comes out of is in the bar of the screen it is drawn on.
-    let bar_slot = if v.first {
+    if v.first {
         let screen = super::CardScreen {
             size: geo.size,
             scale: v.scale.x,
@@ -412,10 +409,8 @@ pub fn output_elements(
             wall: v.wall,
             deck_shown,
         };
-        card_elements(state, renderer, screen, &mut elements)
-    } else {
-        None
-    };
+        card_elements(state, renderer, screen, &mut elements);
+    }
     let (popups, osd) = popup_elements(state, renderer, &v);
     elements.extend(popups);
     // The volume and brightness display shows in front of the rave's club too.
@@ -430,7 +425,7 @@ pub fn output_elements(
     }
     // The bar hides when a window on screen fills it.
     if v.tiling && v.ui > 0.0 && !state.fullscreen_on(v.active) {
-        world.bar_pane = bar_elements(state, renderer, &v, &mut chrome, &used, bar_slot);
+        world.bar_pane = bar_elements(state, renderer, &v, &mut chrome, &used);
         // Fading with a window docked, the bar and what hangs from it are a pane of their own.
         if !v.bar_apart {
             elements.append(&mut world.bar_pane);
@@ -775,7 +770,6 @@ fn bar_elements(
     v: &View,
     chrome: &mut Chrome,
     used: &[bool],
-    bar_slot: Option<crate::bar::BarSlot>,
 ) -> Vec<OutputElement> {
     let content = bar_content(state, v.active, v.screen_index, v.first, used);
     let docked = content.dock.is_some();
@@ -784,7 +778,7 @@ fn bar_elements(
         state.clock.reduced_motion,
         state.rain.demand(),
     );
-    // The edge stands still once the desktop fades. Locked, with the screens off, or with a
+    // The tube's air stands still once the desktop fades. Locked, with the screens off, or with a
     // window filling the screen, the bar isn't drawn at all.
     let draw = crate::bar::BarDraw {
         width: v.geo.size.w,
@@ -796,12 +790,10 @@ fn bar_elements(
         reduced_motion,
         typing: state.concentration.typing(state.clock.instant()),
         shown: v.ui >= 1.0,
-        // The power mode quick settings shows: set to save power, the edge holds still.
+        // The power mode quick settings shows: set to save power, the tube's air holds still.
         power_saver: crate::bar::power_saver(
             crate::status::held(&state.status).power_profile.as_deref(),
         ),
-        // The slot of a panel coming out of the bar, which the panels, drawn first, asked for.
-        slot: bar_slot,
     };
     let mut elements: Vec<OutputElement> = Vec::new();
     let picture = chrome.bar.draw(renderer, content, &draw, |over| {
@@ -876,7 +868,7 @@ fn bar_elements(
     }
     elements.extend(picture.map(|picture| match picture {
         crate::bar::Picture::Painted(painted) => OutputElement::Memory(painted),
-        crate::bar::Picture::Glass(glass) => OutputElement::Bar(glass),
+        crate::bar::Picture::Tube(face) => OutputElement::Bar(face),
     }));
     elements
 }

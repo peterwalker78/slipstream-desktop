@@ -52,12 +52,9 @@ impl Slipstream {
         self.drawn.chromes.get(&name)?.bar.target_at(x, y)
     }
 
-    /// Whether `pos` is on the wind tunnel bar's glass, clear of its buttons: the only bar the
-    /// rave lives behind.
+    /// Whether `pos` is on the bar's empty glass, clear of its buttons, where the rave lives
+    /// behind whatever the bar's style.
     pub(crate) fn bar_glass_at(&self, pos: Point<f64, Logical>) -> bool {
-        if self.settings.appearance.bar_style != slipstream_config::BarStyle::LitEdge {
-            return false;
-        }
         let Some(index) = self.screen_at(pos) else {
             return false;
         };
@@ -102,11 +99,11 @@ impl Slipstream {
             return;
         };
         let name = screen.output.name();
-        let Some((bar, air)) = self
+        let Some(bar) = self
             .drawn
             .chromes
             .get(&name)
-            .map(|chrome| (chrome.bar.area(), chrome.bar.air_clock()))
+            .map(|chrome| chrome.bar.area())
         else {
             return;
         };
@@ -118,13 +115,9 @@ impl Slipstream {
             return;
         };
         let still = self.clock.reduced_motion;
+        let wall = self.wall();
         self.rave = Some(crate::effects::rave::Rave::begin(
-            name,
-            size,
-            bar,
-            air,
-            self.wall(),
-            still,
+            name, size, bar, wall, still,
         ));
     }
 
