@@ -305,9 +305,12 @@ uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
 
-// A number from 0 to 1 that looks random, for `p`.
+// A number from 0 to 1 that looks random, for `p`, worked out without the sine of a large number:
+// a GPU works that out coarsely, and the grain then falls into diagonal stripes.
 float noise(vec2 p) {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
 }
 
 float luma(vec3 c) {
@@ -504,7 +507,7 @@ void main() {
         phosphor *= 1.0 + 0.6 * glow * ROLL_LIGHT / max(l, 0.05) * l;
         light += vec3(0.85, 1.0, 1.0) * glow * ROLL_LIGHT * (1.0 - l);
         float edge = max(1.0 - ends, across * across * across * across);
-        float snow = noise(floor(px) + signal.w * vec2(37.0, 17.0)) - 0.5;
+        float snow = noise(floor(px) + signal.w * vec2(7.0, 13.0)) - 0.5;
         light += vec3(snow * STATIC * (0.25 + 0.75 * edge) * air.y * (1.0 - l));
         phosphor *= 1.0 - (FLICKER + 2.0 * FLICKER * sync) * noise(vec2(signal.w, 5.0));
     }
