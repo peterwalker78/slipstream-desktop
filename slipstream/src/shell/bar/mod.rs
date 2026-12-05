@@ -241,6 +241,9 @@ pub struct BarDraw {
     pub shown: bool,
     /// The power mode is set to save power, so the air holds still.
     pub power_saver: bool,
+    /// Where this screen's view is, in workspaces: it slides between them, and the wind tunnel's
+    /// air goes with it.
+    pub camera: f64,
 }
 
 /// What the bar draws over its picture, handed straight on to the frame, never kept.
@@ -532,6 +535,7 @@ impl Bar {
                 && !draw.reduced_motion
                 && !draw.power_saver,
             lasers: !draw.power_saver,
+            camera: draw.camera,
             now: draw.now,
         })
     }
@@ -544,11 +548,6 @@ impl Bar {
             && draw.shown
             && !draw.reduced_motion
             && !draw.power_saver
-    }
-
-    /// Sends the wind tunnel's air rushing, as a change of workspace does.
-    pub fn rush_now(&mut self) {
-        self.glass.air.rush_now();
     }
 
     /// Shakes the bar a little from `wall`, `share` of the way from barely to a little more, as a
@@ -604,8 +603,8 @@ impl Bar {
                     .right
                     .retarget([right], wall, right_takes, Easing::Glide);
                 marker.to = content.active;
-                // The wind tunnel's air rushes as the view changes.
-                self.glass.air.rush_now();
+                // The glitching tube degausses where the marker is going.
+                self.tube.degauss_now(x + w / 2.0);
             }
             _ => self.marker = Some(Marker::at(content.active, (x, x + w))),
         }
@@ -1485,6 +1484,7 @@ mod tests {
             typing: false,
             shown: true,
             power_saver: false,
+            camera: 0.0,
         }
     }
 
@@ -1762,7 +1762,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_workspace_sends_the_wind_tunnels_air_rushing_unless_motion_is_reduced() {
+    fn the_wind_tunnels_air_moves_unless_motion_is_reduced() {
         for reduced_motion in [false, true] {
             let tunnel = BarDraw {
                 reduced_motion,
@@ -1770,16 +1770,30 @@ mod tests {
             };
             let mut bar = Bar::default();
             bar.lay_out(content(), &tunnel);
-            assert!(!bar.glass.air.asked_to_rush(), "not on first showing");
+            assert_eq!(bar.glass_moves(&tunnel), !reduced_motion);
+            let look = bar.glass_look(&tunnel).unwrap();
+            assert_eq!(look.camera, tunnel.camera, "it follows this screen's view");
+        }
+    }
+
+    #[test]
+    fn a_change_of_workspace_degausses_the_tube_where_the_marker_goes_unless_motion_is_reduced() {
+        for reduced_motion in [false, true] {
+            let tube = BarDraw {
+                reduced_motion,
+                ..draw(1536, BarStyle::GlitchTube)
+            };
+            let mut bar = Bar::default();
+            bar.lay_out(content(), &tube);
+            assert!(!bar.tube.degauss_asked(), "not on first showing");
             bar.lay_out(
                 Content {
                     active: 3,
                     ..content()
                 },
-                &tunnel,
+                &tube,
             );
-            assert_eq!(bar.glass.air.asked_to_rush(), !reduced_motion);
-            assert_eq!(bar.glass_moves(&tunnel), !reduced_motion);
+            assert_eq!(bar.tube.degauss_asked(), !reduced_motion);
         }
     }
 

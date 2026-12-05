@@ -30,8 +30,10 @@
 //! adds the lasers, their glints and the edge, each of which gives up early where it has nothing to
 //! draw. Nothing moves faster than a few pixels a second, so it is drawn about
 //! fifteen times a second.
-//! When the workspace changes the air rushes: for about a second and a third it runs up to five
-//! times as fast, at the display's own rate, and settles back. It holds still while the desktop
+//! When the view slides to another workspace the air goes with it, at the display's own rate: it
+//! runs faster the faster the view slides, up to five times as fast, and the smoke drifts sideways
+//! the way the windows go, slower than they do, as something deeper behind the glass would; it
+//! settles the moment the view lands. It holds still while the desktop
 //! is fading, with reduced motion, and while the power mode is set to save power, so then it
 //! never wakes the screen. Every screen has its own air.
 
@@ -51,7 +53,7 @@ use smithay::{
 
 use crate::effects::shader::{self, Shaded, Values};
 
-/// How often the air is drawn, a second, outside a rush.
+/// How often the air is drawn, a second, while the view stands still.
 pub const STEPS: f64 = 15.0;
 /// Seconds between one curl leaving the marker and the next.
 const SHED: f64 = 12.0;
@@ -60,17 +62,14 @@ const CURLS: usize = 7;
 /// The air's own clock starts again from zero after this many seconds: a whole number of curls,
 /// so they carry on across it, and short enough that the shader's numbers stay exact.
 const WRAP: f64 = 1200.0 * SHED;
-/// The rush on a change of workspace: how many times as fast the air runs at its height, how
-/// long it takes to get there, how long it holds, and how long it takes to settle back.
+/// How the air follows a workspace slide: it runs faster by `RUSH_GAIN` for every workspace a
+/// second the view slides at, up to `RUSH_PEAK` times as fast, and the smoke drifts sideways by
+/// `DRIFT` of its flow for every workspace the view slides. Slower than `STILL` workspaces a
+/// second, the view isn't sliding.
+const RUSH_GAIN: f64 = 1.0;
 const RUSH_PEAK: f64 = 5.0;
-const RUSH_UP: f64 = 0.15;
-const RUSH_HOLD: f64 = 0.25;
-const RUSH_DOWN: f64 = 0.8;
-/// The breath in before a rush, seconds: the air keeps its pace while the lasers dip and close a
-/// hair, then the rush blows through.
-const INTAKE: f64 = 0.12;
-/// How long the whole rush lasts, breath and all.
-const RUSH_LONG: f64 = INTAKE + RUSH_UP + RUSH_HOLD + RUSH_DOWN;
+const DRIFT: f64 = 2.5;
+const STILL: f64 = 0.01;
 /// How long the projector takes to power up as the desktop comes back, and to go down as it
 /// fades, seconds.
 const POWER_UP: f64 = 0.5;
@@ -101,6 +100,9 @@ uniform vec4 air;
 // Where each curl left from, the newest first: across the bar, in its units.
 uniform vec4 origins;
 uniform vec3 origins_more;
+// How far the smoke has drifted sideways with the workspace slides, in its flow: towards the
+// middle on one side and away from it on the other, so it all goes one way.
+uniform float drift;
 
 const float PI = 3.14159265;
 // The thin haze everywhere, as a share of the thickest smoke.
@@ -187,19 +189,20 @@ vec3 tunnel(vec2 p) {
 // curled by the air, gathering here and clearing there over tens of seconds, at any height in the
 // glass. It thins softly at its edges, and far off down the tunnel it is fainter.
 float fog(vec2 p, vec3 at, float t) {
-    vec3 q = vec3((at.x * 5.4 + TOWARDS * t) * 0.5, at.y * 1.6, at.z * 5.0);
+    float flow = at.x * 5.4 + TOWARDS * t - at.z * drift;
+    vec3 q = vec3(flow * 0.5, at.y * 1.6, at.z * 5.0);
     // The billows change only slowly as they come, so the eye can follow one past.
     vec2 w = vec2(snoise(q * 0.6 + vec3(0.0, 0.0, t * 0.007)),
                   snoise(q * 0.6 + vec3(5.2, 0.0, t * 0.007 + 3.0)));
     float body = 0.5 + 0.5 * fbm(q + vec3(1.2 * w, t * 0.01));
-    float life = snoise(vec3((at.x * 5.4 + TOWARDS * t) * 0.12, at.z * 3.0, t * 0.012));
+    float life = snoise(vec3(flow * 0.12, at.z * 3.0, t * 0.012));
     float d = smoothstep(0.25, 0.9, body + 0.55 * life);
     // Nearer smoke, on the near side of the tunnel, streaks past twice as fast towards the ends,
     // fainter, so you feel yourself moving through it.
     // Near the middle they are too far off to show, so their noise is skipped there.
     float near = smoothstep(150.0, 600.0, 1000.0 / at.x);
     if (near > 0.0) {
-        float near_n = (at.x * 2.7 + TOWARDS * t) * 1.2;
+        float near_n = (0.5 * flow) * 1.2;
         float wisps = 0.5 + 0.5 * fbm(vec3(near_n, at.y * 0.4, at.z * 9.0 + t * 0.004));
         d = max(d, 0.6 * smoothstep(0.55, 0.9, wisps) * near);
     }
@@ -353,8 +356,8 @@ uniform vec3 ring;
 uniform vec2 gap;
 // The clock, the date and the chip after them, which the lasers stay clear of: left and right.
 uniform vec2 clock;
-// How far the projector has powered up, 0 to 1, and how deep the breath in before a rush is.
-uniform vec2 stage;
+// How far the projector has powered up, 0 to 1.
+uniform float stage;
 // The laser show at this moment, the same for every pixel: the cosine and sine of the inner
 // pair's tilt and the outer pair's, and how brightly each pair is lit and how strongly the
 // projector flares where the scissors meet.
@@ -423,7 +426,7 @@ vec3 beam(vec2 p, vec2 from, vec2 dir, vec3 hue, float f, float through) {
     float seen = 0.6 + 0.5 * through;
     float clear = clear_of_clock(from.x + dir.x * along, from.x);
     // Powering up, the beam draws out from the projector.
-    float front = stage.x * POWER_REACH;
+    float front = stage * POWER_REACH;
     float drawn_out = 1.0 - smoothstep(front - 40.0, front, along);
     vec3 colour = vivid(hue);
     return (colour * body + vec3(0.75) * hot * body + 0.05 * colour * glow + 0.025 * colour * bloom)
@@ -483,9 +486,9 @@ vec3 glints(vec2 px, vec2 p, float f, float wide) {
         if (hit.x < 0.0 || hit.x > wide) continue;
         // Powering up, a beam catches the glass only once it has reached it, and flashes as it
         // arrives.
-        float front = stage.x * POWER_REACH;
+        float front = stage * POWER_REACH;
         if (along > front) continue;
-        float arrives = 1.0 + 1.5 * exp(-pow((front - along) / 50.0, 2.0)) * (1.0 - step(0.999, stage.x));
+        float arrives = 1.0 + 1.5 * exp(-pow((front - along) / 50.0, 2.0)) * (1.0 - step(0.999, stage));
         // Where a docked pane's frame carries the bar on down, the foot has no edge to catch.
         if (dir.y > 0.0 && hit.x > gap.x && hit.x < gap.y) continue;
         vec2 d = vec2((p.x - hit.x) * f, px.y - to);
@@ -692,7 +695,7 @@ struct Uniforms {
     ring: [f32; 3],
     gap: [f32; 2],
     clock: [f32; 2],
-    stage: [f32; 2],
+    stage: [f32; 1],
     scissors: [f32; 4],
     show: [f32; 3],
 }
@@ -730,6 +733,7 @@ struct FieldUniforms {
     air: [f32; 4],
     origins: [f32; 4],
     origins_more: [f32; 3],
+    drift: [f32; 1],
 }
 
 impl shader::Uniforms for FieldUniforms {
@@ -739,6 +743,7 @@ impl shader::Uniforms for FieldUniforms {
             .with("air", self.air)
             .with("origins", self.origins)
             .with("origins_more", self.origins_more)
+            .with("drift", self.drift)
     }
 }
 
@@ -748,21 +753,17 @@ fn smoothstep(from: f64, to: f64, x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The laser show at the air's time `t` with the projector's power and the breath before a rush
-/// at `stage`, the same for every pixel of the bar, for its shader: the cosine and sine of the
-/// inner pair's tilt and of the outer pair's; and how brightly each pair is lit and how strongly
-/// the projector flares where the scissors meet.
-fn show(t: f64, [power, breath]: [f32; 2]) -> ([f32; 4], [f32; 3]) {
+/// The laser show at the air's time `t` with the projector's power at `power`, the same for every
+/// pixel of the bar, for its shader: the cosine and sine of the inner pair's tilt and of the outer
+/// pair's; and how brightly each pair is lit and how strongly the projector flares where the
+/// scissors meet.
+fn show(t: f64, power: f32) -> ([f32; 4], [f32; 3]) {
     use std::f64::consts::TAU;
-    let (power, breath) = (power as f64, breath as f64);
+    let power = power as f64;
     let (reach, period) = (SCISSOR as f64, SCISSOR_PERIOD as f64);
     let scissor = reach * (TAU * t / period).sin();
-    // The scissors open and close against each other; breathing in before a rush, they close a
-    // hair and the beams dip.
-    let tilt = |angle: f64| {
-        let angle = angle + (0.036 - angle) * 0.3 * breath;
-        [angle.cos() as f32, angle.sin() as f32]
-    };
+    // The scissors open and close against each other.
+    let tilt = |angle: f64| [angle.cos() as f32, angle.sin() as f32];
     let [inner_cos, inner_sin] = tilt(0.022 + scissor);
     let [outer_cos, outer_sin] = tilt(0.05 - scissor);
     // The pairs swell and fade in turn, handing over in a few seconds, so most of the time one
@@ -771,7 +772,6 @@ fn show(t: f64, [power, breath]: [f32; 2]) -> ([f32; 4], [f32; 3]) {
     let lit = |swell: f64| {
         (0.85 + 0.15 * (TAU * t / 41.0).sin())
             * (RESTING + (1.0 - RESTING) * smoothstep(-0.4, 0.4, swell))
-            * (1.0 - 0.5 * breath)
     };
     let meet = (-((2.0 * reach - 2.0 * scissor) / 0.0025).powi(2)).exp() * power;
     (
@@ -780,54 +780,31 @@ fn show(t: f64, [power, breath]: [f32; 2]) -> ([f32; 4], [f32; 3]) {
     )
 }
 
-/// How many times as fast the air runs `since` seconds after a rush began.
-fn rush(since: f64) -> f64 {
-    let since = since - INTAKE;
-    if !(0.0..=RUSH_UP + RUSH_HOLD + RUSH_DOWN).contains(&since) {
-        return 1.0;
-    }
-    let up = (since / RUSH_UP).min(1.0);
-    let down = 1.0 - ((since - RUSH_UP - RUSH_HOLD) / RUSH_DOWN).max(0.0);
-    let e = up.min(down);
-    1.0 + (RUSH_PEAK - 1.0) * e * e * (3.0 - 2.0 * e)
-}
-
-/// How deep the breath in before a rush is `since` seconds after the rush was asked for: it swells
-/// over the intake and lets go as the rush takes hold.
-fn intake(since: f64) -> f64 {
-    let long = INTAKE * 1.8;
-    if !(0.0..long).contains(&since) {
-        return 0.0;
-    }
-    (std::f64::consts::PI * since / long).sin().powi(2)
-}
-
 /// How many screens' air has been started, so each one's starts somewhere else.
 static AIRS: AtomicU64 = AtomicU64::new(0);
 
-/// One screen's air: its own clock, which a rush runs faster, and where its curls left from.
+/// One screen's air: its own clock, which a workspace slide runs faster, how far its smoke has
+/// drifted with the slides, and where its curls left from.
 #[derive(Debug)]
 pub struct Air {
     /// The air's clock, in seconds.
     t: f64,
     /// When it was last moved on, by the wall clock.
     last: Option<f64>,
-    /// When a rush began, by the wall clock, or that one is to begin on the next frame.
-    rush: Rush,
-    /// The step of a fifteenth of a second last drawn, and the clock as it was drawn then.
-    held: (i64, f64),
+    /// Where the view was, in workspaces, when the air was last moved on, and whether it was
+    /// sliding then.
+    camera: Option<f64>,
+    sliding: bool,
+    /// How far the smoke has drifted sideways with the slides, in its flow.
+    drift: f64,
+    /// The step of a fifteenth of a second last drawn, and the clock and the drift as they were
+    /// drawn then.
+    held: (i64, f64, f64),
     /// How far the projector has powered up, 0 to 1, and when that was last moved on.
     power: f64,
     power_last: Option<f64>,
     /// Each curl's number and where it left from, by its number's place in the ring.
     origins: [(i64, f32); CURLS + 1],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Rush {
-    None,
-    Asked,
-    Since(f64),
 }
 
 impl Default for Air {
@@ -842,8 +819,10 @@ impl Air {
         Self {
             t,
             last: None,
-            rush: Rush::None,
-            held: (i64::MIN, t),
+            camera: None,
+            sliding: false,
+            drift: 0.0,
+            held: (i64::MIN, t, 0.0),
             power: 0.0,
             power_last: None,
             origins: [(i64::MIN, NOWHERE); CURLS + 1],
@@ -855,49 +834,43 @@ impl Air {
         self.held.1
     }
 
-    /// The air rushes from the next frame it moves on.
-    pub fn rush_now(&mut self) {
-        self.rush = Rush::Asked;
-    }
-
-    /// Whether a rush waits for the next frame.
-    #[cfg(test)]
-    pub fn asked_to_rush(&self) -> bool {
-        self.rush == Rush::Asked
+    /// How far the smoke had drifted sideways with the slides as it was last drawn.
+    fn drawn_drift(&self) -> f64 {
+        self.held.2
     }
 
     /// Moves the clock on to `now`, if it `moves`, with the marker's middle at `marker` in the
-    /// bar's units. Says the time to draw at: `now`'s own during a rush, so it runs at the
-    /// display's rate, and otherwise as it was at the last fifteenth of a second, so the screen
-    /// is woken only that often. Standing still, the time holds.
-    fn advance(&mut self, now: f64, moves: bool, marker: Option<f32>) -> f64 {
-        if !moves {
-            self.rush = Rush::None;
-        } else if self.rush == Rush::Asked {
-            self.rush = Rush::Since(now);
-        }
-        let rushing = match self.rush {
-            Rush::Since(from) if now - from <= RUSH_LONG => Some(from),
-            _ => None,
-        };
-        if moves && let Some(last) = self.last {
-            let speed = rushing.map_or(1.0, |from| rush(now - from));
-            self.t = (self.t + (now - last).clamp(0.0, STEP_MOST) * speed) % WRAP;
+    /// bar's units and the view at `camera`, in workspaces. While the view slides, the air runs
+    /// faster the faster it goes and the smoke drifts the way it goes, at the display's own rate;
+    /// otherwise it is drawn as it was at the last fifteenth of a second, so the screen is woken
+    /// only that often. Standing still, the time holds. Says the time to draw at.
+    fn advance(&mut self, now: f64, moves: bool, marker: Option<f32>, camera: f64) -> f64 {
+        let slid = self.camera.map_or(0.0, |was| camera - was);
+        self.camera = Some(camera);
+        let step = self.last.map(|last| (now - last).clamp(0.0, STEP_MOST));
+        let pace = step
+            .filter(|step| *step > 0.0)
+            .map_or(0.0, |step| slid / step);
+        self.sliding = moves && pace.abs() > STILL;
+        if moves && let Some(step) = step {
+            let speed = (1.0 + RUSH_GAIN * pace.abs()).min(RUSH_PEAK);
+            self.t = (self.t + step * speed) % WRAP;
+            self.drift += slid * DRIFT;
         }
         self.last = Some(now);
         let step = (now * STEPS).floor() as i64;
-        if !moves || rushing.is_some() || step != self.held.0 {
-            self.held = (step, self.t);
+        if !moves || self.sliding || step != self.held.0 {
+            self.held = (step, self.t, self.drift);
         }
         let at = self.held.1;
         self.note_curls(at, marker.unwrap_or(NOWHERE));
         at
     }
 
-    /// The projector's power and the breath before a rush at `now`, for the shader. The
-    /// projector powers up while the desktop is `shown` and goes down while it fades; without
-    /// motion (`animated` false) it is simply on, and without `lasers` simply off.
-    fn stage(&mut self, now: f64, shown: bool, animated: bool, lasers: bool) -> [f32; 2] {
+    /// The projector's power at `now`, for the shader: it powers up while the desktop is `shown`
+    /// and goes down while it fades; without motion (`animated` false) it is simply on, and
+    /// without `lasers` simply off.
+    fn stage(&mut self, now: f64, shown: bool, animated: bool, lasers: bool) -> f32 {
         let step = self
             .power_last
             .map_or(0.0, |last| (now - last).clamp(0.0, STEP_MOST));
@@ -912,11 +885,7 @@ impl Air {
             (self.power - step / POWER_DOWN).max(0.0)
         };
         let eased = self.power * self.power * (3.0 - 2.0 * self.power);
-        let breath = match self.rush {
-            Rush::Since(from) => intake(now - from),
-            _ => 0.0,
-        };
-        [eased as f32, breath as f32]
+        eased as f32
     }
 
     /// The newest curl's number at `at`.
@@ -959,8 +928,8 @@ struct Atlas {
     size: Size<i32, Physical>,
     /// The picture is in it as last painted.
     holds_picture: bool,
-    /// The air's time its field was last worked out for.
-    field_at: Option<f64>,
+    /// The air's time and drift its field was last worked out for.
+    field_at: Option<(f64, f64)>,
 }
 
 impl Atlas {
@@ -1011,6 +980,8 @@ pub struct Look {
     pub shown: bool,
     pub animated: bool,
     pub lasers: bool,
+    /// Where the view is, in workspaces: it slides between them.
+    pub camera: f64,
     pub now: f64,
 }
 
@@ -1066,7 +1037,9 @@ impl Glass {
             |renderer| renderer.compile_custom_texture_shader(INK, &shader::names::<InkUniforms>()),
             "the lit edge's ink map",
         )?;
-        let at = self.air.advance(look.now, look.moves, look.marker);
+        let at = self
+            .air
+            .advance(look.now, look.moves, look.marker, look.camera);
         let stage = self
             .air
             .stage(look.now, look.shown, look.animated, look.lasers);
@@ -1088,7 +1061,8 @@ impl Glass {
             });
         }
         let atlas = self.atlas.as_mut()?;
-        if !atlas.holds_picture || atlas.field_at != Some(at) {
+        let drift = self.air.drawn_drift();
+        if !atlas.holds_picture || atlas.field_at != Some((at, drift)) {
             let numbers = field_uniforms(&self.air, at, picture.size, look);
             let programs = Programs {
                 field: &field,
@@ -1101,7 +1075,7 @@ impl Glass {
                 return None;
             }
             atlas.holds_picture = true;
-            atlas.field_at = Some(at);
+            atlas.field_at = Some((at, drift));
             self.kept.changed();
         }
         let whole = Atlas::whole(atlas.size);
@@ -1122,7 +1096,7 @@ impl Glass {
             ring: rgb(look.ring),
             gap: look.gap.unwrap_or((-1.0, -1.0)).into(),
             clock: look.clock.into(),
-            stage,
+            stage: [stage],
             scissors,
             show,
         };
@@ -1217,6 +1191,7 @@ fn field_uniforms(air: &Air, at: f64, size: Size<i32, Physical>, look: &Look) ->
         ],
         origins: [origins[0], origins[1], origins[2], origins[3]],
         origins_more: [origins[4], origins[5], origins[6]],
+        drift: [air.drawn_drift() as f32],
     }
 }
 
@@ -1249,7 +1224,7 @@ mod tests {
     fn moved(air: &mut Air, from: f64, secs: f64, fps: f64) -> Vec<f64> {
         let frames = (secs * fps) as usize;
         (0..=frames)
-            .map(|n| air.advance(from + n as f64 / fps, true, Some(60.0)))
+            .map(|n| air.advance(from + n as f64 / fps, true, Some(60.0), 0.0))
             .collect()
     }
 
@@ -1269,59 +1244,72 @@ mod tests {
     }
 
     #[test]
-    fn a_rush_runs_up_to_five_times_as_fast_for_about_a_second_and_a_third_at_every_frame() {
+    fn the_air_follows_a_workspace_slide_faster_as_it_goes_and_drifting_its_way() {
         let mut air = Air::starting_at(100.0);
         moved(&mut air, 10.0, 1.0, 60.0);
-        air.rush_now();
-        let seen = moved(&mut air, 11.0, RUSH_LONG, 60.0);
+        // The view slides one workspace right over 0.4 s, easing in and out.
+        let slide = |k: f64| k * k * (3.0 - 2.0 * k);
+        let frames = 24;
+        let mut seen = Vec::new();
+        for n in 0..=frames {
+            let k = n as f64 / frames as f64;
+            seen.push(air.advance(11.0 + 0.4 * k, true, Some(60.0), slide(k)));
+        }
         let mut changes = seen.clone();
         changes.dedup();
-        assert_eq!(
-            changes.len(),
-            seen.len(),
-            "every frame moves while it rushes"
+        assert!(
+            changes.len() >= frames - 1,
+            "every frame moves while it slides"
         );
         let went = seen.last().unwrap() - seen.first().unwrap();
-        // A breath in, then up, held and down again: about 1.3 + 4 × (0.075 + 0.25 + 0.4)
-        // seconds of air.
-        assert!((3.5..5.0).contains(&went), "went {went}");
-        assert_eq!(rush(0.3), RUSH_PEAK);
-        assert_eq!(rush(2.0), 1.0);
-        // And it settles back to fifteen steps a second.
-        let after = moved(&mut air, 11.0 + RUSH_LONG + 0.05, 2.0, 60.0);
+        // Faster than still air, never faster than the peak allows.
+        assert!(went > 0.4 * 1.5 && went <= 0.4 * RUSH_PEAK, "went {went}");
+        assert!(
+            (air.drawn_drift() - DRIFT).abs() < 1e-9,
+            "drifted one workspace's worth"
+        );
+        // Landed, it settles at once back to fifteen steps a second.
+        let after: Vec<f64> = (1..=120)
+            .map(|n| air.advance(11.4 + n as f64 / 60.0, true, Some(60.0), 1.0))
+            .collect();
         let mut changes = after.clone();
         changes.dedup();
         assert!(changes.len() <= 32, "{} changes", changes.len());
+        let went = after.last().unwrap() - after.first().unwrap();
+        assert!(
+            (went - 119.0 / 60.0).abs() < 0.1,
+            "back to its own pace: {went}"
+        );
+        // Sliding back drifts it back.
+        for n in 0..=frames {
+            let k = n as f64 / frames as f64;
+            air.advance(14.0 + 0.4 * k, true, Some(60.0), 1.0 - slide(k));
+        }
+        assert!(air.drawn_drift().abs() < 1e-9);
     }
 
     #[test]
     fn standing_still_the_air_holds_and_takes_up_again_without_a_jump() {
         let mut air = Air::starting_at(100.0);
         let before = *moved(&mut air, 10.0, 1.0, 60.0).last().unwrap();
-        air.rush_now();
         for n in 0..120 {
             assert_eq!(
-                air.advance(11.0 + n as f64 / 60.0, false, Some(60.0)),
+                air.advance(11.0 + n as f64 / 60.0, false, Some(60.0), 0.0),
                 before
             );
         }
-        let again = air.advance(13.0, true, Some(60.0));
+        let again = air.advance(13.0, true, Some(60.0), 0.0);
         assert!(again - before < 0.1, "no jump: {}", again - before);
-        assert_eq!(
-            air.rush,
-            Rush::None,
-            "a rush asked for while still is let go"
-        );
     }
 
     #[test]
     fn a_curl_keeps_where_it_left_from_when_the_marker_moves_on() {
         let mut air = Air::starting_at(SHED * 10.0 + 1.0);
-        air.advance(0.0, true, Some(60.0));
+        air.advance(0.0, true, Some(60.0), 0.0);
         // Past the next curl, with the marker moved to workspace 3.
         let mut at = 0.0;
         for n in 1..=(SHED as usize * 60) {
-            at = air.advance(n as f64 / 60.0, true, Some(140.0));
+            at = air.advance(n as f64 / 60.0, true, Some(140.0), 0.0);
         }
         let origins = air.curl_origins(at, 140.0);
         assert_eq!(
@@ -1332,42 +1320,26 @@ mod tests {
     }
 
     #[test]
-    fn a_rush_breathes_in_first_then_blows_through() {
-        assert_eq!(
-            rush(0.05),
-            1.0,
-            "the air keeps its pace while it breathes in"
-        );
-        assert!(intake(INTAKE * 0.9) > 0.9);
-        assert!(rush(INTAKE + RUSH_UP + 0.1) > RUSH_PEAK * 0.9);
-        assert_eq!(
-            intake(INTAKE * 2.0),
-            0.0,
-            "let go by the time the rush takes hold"
-        );
-    }
-
-    #[test]
     fn the_projector_powers_up_as_the_desktop_comes_back_is_on_without_motion_and_off_saving_power()
     {
         let mut air = Air::starting_at(100.0);
-        assert_eq!(air.stage(0.0, true, true, true)[0], 0.0, "off at first");
+        assert_eq!(air.stage(0.0, true, true, true), 0.0, "off at first");
         let mut power = 0.0;
         for n in 1..=30 {
-            power = air.stage(n as f64 / 60.0, true, true, true)[0];
+            power = air.stage(n as f64 / 60.0, true, true, true);
         }
         assert_eq!(power, 1.0, "fully on after half a second");
         for n in 31..=50 {
-            power = air.stage(n as f64 / 60.0, false, true, true)[0];
+            power = air.stage(n as f64 / 60.0, false, true, true);
         }
         assert_eq!(power, 0.0, "down again as the desktop fades");
         assert_eq!(
-            air.stage(1.0, false, false, true)[0],
+            air.stage(1.0, false, false, true),
             1.0,
             "simply on without motion"
         );
         assert_eq!(
-            air.stage(1.1, true, true, false)[0],
+            air.stage(1.1, true, true, false),
             0.0,
             "off in the power saver mode"
         );
@@ -1387,7 +1359,7 @@ mod tests {
         let mut faintest = f32::MAX;
         // Long enough for the swell and the breathing to come round together.
         for n in 0..23 * 41 * 10 {
-            let (_, [inner, outer, _]) = show(n as f64 / 10.0, [1.0, 0.0]);
+            let (_, [inner, outer, _]) = show(n as f64 / 10.0, 1.0);
             let (lit, resting) = (inner.max(outer), inner.min(outer));
             faintest = faintest.min(resting / lit);
             moments += 1;

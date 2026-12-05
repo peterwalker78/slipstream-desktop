@@ -298,6 +298,9 @@ uniform vec4 air;
 // On the glitching tube: where the rolling glow is down the bar, in its units, how hard the
 // horizontal sync is wobbling, 0 for not at all, which wobble it is, and which step of the static.
 uniform vec4 signal;
+// On the glitching tube, a degauss after a change of workspace: how long ago it began, seconds
+// (long ago for none), and where across the bar the marker landed, in its units.
+uniform vec2 degauss;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
@@ -400,6 +403,13 @@ void main() {
             * (noise(vec2(row + 7.0, signal.z)) - 0.5) * 3.0;
         uv.x -= sync * (wave * SYNC_REACH + jitter) * f / frame.x;
     }
+    // A degauss thumps the picture into a quick shudder that settles as the coil's field dies.
+    float coil = 0.0;
+    if (glitching && degauss.x < DEGAUSS_LONG) {
+        float k = degauss.x / DEGAUSS_LONG;
+        coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
+        uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
+    }
 
     // The picture, and the old one fading behind it, the phosphor's green last.
     vec4 now = texture2D(tex, uv);
@@ -471,6 +481,20 @@ void main() {
         light *= air.y * (0.15 + 0.85 * smoothstep(0.0, 1.0, coming)) * (0.6 + 0.4 * ends);
     }
 
+    // The degauss's colour: patches of the wrong colour swirl out from where the marker landed as
+    // the coil's field sweeps the tube's mask, spreading as they fade, in every colour at once.
+    if (coil > 0.0) {
+        vec2 d = vec2((p.x - degauss.y) / 90.0, (p.y - 20.0) / 20.0);
+        float r = length(d);
+        float a = atan(d.y, d.x);
+        float swirl = sin(2.0 * a + 3.0 * r - 14.0 * degauss.x)
+            + 0.5 * sin(5.0 * a - 2.0 * r + 9.0 * degauss.x);
+        vec3 hue = 0.5 + 0.5 * cos(TWO_PI * (0.25 * swirl + 0.2 * r + vec3(0.0, 0.33, 0.67)));
+        float reach = exp(-r * r / (1.0 + 30.0 * degauss.x / DEGAUSS_LONG));
+        float amount = coil * reach;
+        phosphor = mix(phosphor, phosphor * (0.35 + 1.3 * hue), 0.8 * amount);
+        light += hue * DEGAUSS_GLOW * amount * (1.0 - l);
+    }
     // The glitching tube's signal: a soft glow rolling down through the bar as the picture's
     // refresh passes, faint static that gathers towards the glass's edges and ends, and the
     // barest flicker, a little more while the sync wobbles.
@@ -527,6 +551,9 @@ fn source() -> String {
             ("ROLL_LIGHT", &ROLL_LIGHT),
             ("STATIC", &STATIC),
             ("FLICKER", &FLICKER),
+            ("DEGAUSS_LONG", &(DEGAUSS_LONG as f32)),
+            ("DEGAUSS_SHAKE", &DEGAUSS_SHAKE),
+            ("DEGAUSS_GLOW", &DEGAUSS_GLOW),
             ("MAP_X", &MAP_X),
             ("MAP_Y", &MAP_Y),
             ("STREAM_REACH", &STREAM_REACH),
@@ -553,6 +580,7 @@ struct Uniforms {
     frame: [f32; 4],
     air: [f32; 4],
     signal: [f32; 4],
+    degauss: [f32; 2],
     ring: [f32; 3],
 }
 
@@ -562,6 +590,7 @@ impl shader::Uniforms for Uniforms {
             .with("frame", self.frame)
             .with("air", self.air)
             .with("signal", self.signal)
+            .with("degauss", self.degauss)
             .with("ring", self.ring)
     }
 }
@@ -700,7 +729,19 @@ pub struct Tube {
     changed: Option<f64>,
     atlas: Option<Atlas>,
     air: Air,
+    /// The glitching tube's degauss: asked for at a point across the bar, in its units, and then
+    /// when it began, on the animation clock.
+    degauss: Degauss,
     kept: shader::Kept,
+}
+
+/// A degauss, asked for and then running.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Degauss {
+    #[default]
+    None,
+    Asked(f32),
+    Since(f64, f32),
 }
 
 /// Which tube: one with air coming towards you through it, or one with static and glitches.
@@ -736,6 +777,13 @@ const SYNC_SHARE: f32 = 0.7;
 const SYNC_SHORTEST: f64 = 0.6;
 const SYNC_LONGEST: f64 = 1.0;
 const SYNC_REACH: f32 = 2.5;
+/// A degauss when the workspace changes: how long it lasts, seconds, how far its shudder shakes
+/// the picture, in the bar's units, and how much colour it throws onto the dark glass.
+const DEGAUSS_LONG: f64 = 0.9;
+const DEGAUSS_SHAKE: f32 = 1.2;
+const DEGAUSS_GLOW: f32 = 0.06;
+/// How long ago the degauss is said to have begun when there is none.
+const NO_DEGAUSS: f32 = 1.0e4;
 
 /// The glitching tube's signal at the air's time `t`: where the rolling glow is down the bar in
 /// its units (far below it when it isn't passing), how hard the sync wobbles, which wobble it is,
@@ -788,6 +836,18 @@ pub struct Look {
 }
 
 impl Tube {
+    /// The glitching tube degausses from the next frame, from `at` across the bar, in its units,
+    /// as a change of workspace does.
+    pub fn degauss_now(&mut self, at: f32) {
+        self.degauss = Degauss::Asked(at);
+    }
+
+    /// Whether a degauss waits for the next frame.
+    #[cfg(test)]
+    pub fn degauss_asked(&self) -> bool {
+        matches!(self.degauss, Degauss::Asked(_))
+    }
+
     /// Takes the bar's picture just painted at `now`, keeping the one before to fade out if
     /// `afterglow`.
     pub fn repainted(
@@ -854,7 +914,16 @@ impl Tube {
             },
             "the tube's flow",
         )?;
-        let smooth = look.kind == Kind::Glitch && signal_busy(self.air.t);
+        if let Degauss::Asked(at) = self.degauss {
+            self.degauss = Degauss::Since(look.now, at);
+        }
+        let degauss = match self.degauss {
+            Degauss::Since(from, at) if look.now - from < DEGAUSS_LONG => {
+                Some([(look.now - from) as f32, at])
+            }
+            _ => None,
+        };
+        let smooth = look.kind == Kind::Glitch && (signal_busy(self.air.t) || degauss.is_some());
         let at = self.air.advance(look.now, look.moves, smooth);
         // Once the old picture has faded, it is let go and the shader no longer changes with it.
         let age = self.changed.map_or(f64::INFINITY, |at| look.now - at);
@@ -915,6 +984,9 @@ impl Tube {
                 Kind::Glitch => signal(at),
                 Kind::Air => [1.0e4, 0.0, 0.0, 0.0],
             },
+            degauss: degauss
+                .filter(|_| look.kind == Kind::Glitch)
+                .unwrap_or([NO_DEGAUSS, 0.0]),
             ring: rgb(look.ring),
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());

@@ -794,6 +794,7 @@ fn bar_elements(
         power_saver: crate::bar::power_saver(
             crate::status::held(&state.status).power_profile.as_deref(),
         ),
+        camera: v.camera,
     };
     let mut elements: Vec<OutputElement> = Vec::new();
     let picture = chrome.bar.draw(renderer, content, &draw, |over| {
