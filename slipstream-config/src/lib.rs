@@ -349,7 +349,7 @@ impl BarStyle {
     pub fn label(self) -> &'static str {
         match self {
             BarStyle::Plain => "Focus bar",
-            BarStyle::Tube => "Tube",
+            BarStyle::Tube => "Stream tube",
             BarStyle::GlitchTube => "Glitch tube",
             BarStyle::WindTunnel => "Wind tunnel",
             BarStyle::FloatingStrip => "Floating strip",

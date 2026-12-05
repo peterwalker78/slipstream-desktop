@@ -54,14 +54,17 @@ const WRAP: f64 = 450.0;
 /// The longest step the air takes between two frames, so a stall doesn't throw it forward.
 const STEP_MOST: f64 = 0.25;
 
-/// How the puffs come towards you: as on a tunnel's walls, their distance from the middle grows by
-/// the same share every second, `SPEED`, so they set off slowly and speed up as they come near
-/// (about 30 of the bar's units a second at the ends, three a step). Their brightness repeats over
-/// `PUFF_A` and `PUFF_B` of the logarithm of that distance from `NEAREST`, which at that pace take
-/// 22.5 and 50 seconds to pass.
+/// How the comets of light come towards you: as on a tunnel's walls, their distance from the
+/// middle grows by the same share every second, `SPEED`, so they set off slowly and speed up as
+/// they come near (about 30 of the bar's units a second at the ends, three a step). Each thread
+/// carries one each way at a time, setting off again `COMET_EVERY` of the logarithm of that
+/// distance from `NEAREST` after the last, 112.5 seconds at that pace, each at its own moment, so
+/// across the threads one sets off every eight seconds or so. A comet's tail reaches back `TAIL`
+/// of that logarithm, and its head rises over `FRONT`.
 const SPEED: f32 = 0.04;
-const PUFF_A: f32 = 0.9;
-const PUFF_B: f32 = 2.0;
+const COMET_EVERY: f32 = 4.5;
+const TAIL: f32 = 0.35;
+const FRONT: f32 = 0.03;
 const NEAREST: f32 = 40.0;
 /// The threads close up towards the middle, where the tunnel's far end is: at a share of the way
 /// out to either end they are that share of `SPACING` apart, and never less than `SPREAD_LEAST` of
@@ -330,23 +333,24 @@ float near(float x) {
     return abs(x - middle) / middle;
 }
 
-// How brightly line `n` is lit at `x` along the bar at time `t`: puffs travelling outwards from
-// the middle and speeding up as they come near, sharp-peaked, with only a faint trace between
-// them.
+// How brightly line `n` is lit at `x` along the bar at time `t`: by the comet travelling outwards
+// along it on that side of the middle, speeding up as it comes near, a bright head with a soft
+// tail behind it, and only a faint trace where there is none.
 float puffs(float x, float n, float t) {
-    float out_from = abs(x - 0.5 * frame.x / frame.z);
-    float u = log(max(out_from, NEAREST) / NEAREST) - SPEED * t;
-    float ph = n * 1.7;
-    float a = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_A + ph);
-    float b = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_B - ph * 0.6);
-    float a2 = a * a;
-    float a4 = a2 * a2;
-    return 0.05 + 0.95 * a4 * a4 * (0.25 + 0.75 * b);
+    float middle = 0.5 * frame.x / frame.z;
+    float u = log(max(abs(x - middle), NEAREST) / NEAREST);
+    // Each thread's comets each way set off at their own moment.
+    float side = x < middle ? 0.0 : 1.0;
+    float own = fract(sin(n * 12.9898 + side * 78.233) * 43758.5453);
+    float head = mod(SPEED * t + own * COMET_EVERY, COMET_EVERY);
+    float behind = head - u;
+    float comet = behind >= 0.0 ? exp(-behind / TAIL) : exp(behind / FRONT);
+    return 0.035 + 0.965 * comet;
 }
 
 // The slow sway of the streamlines at `x`, in the stream function's units.
 float sway(float x, float t) {
-    return 0.9 * sin(TWO_PI * t / SWAY_A + x / 340.0) + 0.5 * sin(TWO_PI * t / SWAY_B - x / 610.0);
+    return 0.6 * sin(TWO_PI * t / SWAY_A + x / 340.0) + 0.3 * sin(TWO_PI * t / SWAY_B - x / 610.0);
 }
 
 // The line nearest screen pixel `px`, with the streamlines swayed by `swayed` there and drawn
@@ -506,8 +510,9 @@ fn source() -> String {
             ("NEAREST", &NEAREST),
             ("SPREAD_LEAST", &SPREAD_LEAST),
             ("LINES", &LINES),
-            ("PUFF_A", &PUFF_A),
-            ("PUFF_B", &PUFF_B),
+            ("COMET_EVERY", &COMET_EVERY),
+            ("TAIL", &TAIL),
+            ("FRONT", &FRONT),
             ("SWAY_A", &SWAY_A),
             ("SWAY_B", &SWAY_B),
             ("SPACING", &SPACING),
@@ -1043,12 +1048,7 @@ mod tests {
 
     #[test]
     fn every_period_of_the_air_divides_its_wrap_so_it_never_jumps() {
-        for period in [
-            (PUFF_A / SPEED) as f64,
-            (PUFF_B / SPEED) as f64,
-            SWAY_A as f64,
-            SWAY_B as f64,
-        ] {
+        for period in [(COMET_EVERY / SPEED) as f64, SWAY_A as f64, SWAY_B as f64] {
             let turns = WRAP / period;
             assert!((turns - turns.round()).abs() < 1e-9, "{period}");
         }

@@ -30,7 +30,7 @@
 //! adds the lasers, their glints and the edge, each of which gives up early where it has nothing to
 //! draw. Nothing moves faster than a few pixels a second, so it is drawn about
 //! fifteen times a second.
-//! When the workspace changes the air rushes: for about a second and a half it runs up to fifteen
+//! When the workspace changes the air rushes: for about a second and a third it runs up to five
 //! times as fast, at the display's own rate, and settles back. It holds still while the desktop
 //! is fading, with reduced motion, and while the power mode is set to save power, so then it
 //! never wakes the screen. Every screen has its own air.
@@ -62,10 +62,10 @@ const CURLS: usize = 7;
 const WRAP: f64 = 1200.0 * SHED;
 /// The rush on a change of workspace: how many times as fast the air runs at its height, how
 /// long it takes to get there, how long it holds, and how long it takes to settle back.
-const RUSH_PEAK: f64 = 15.0;
+const RUSH_PEAK: f64 = 5.0;
 const RUSH_UP: f64 = 0.15;
-const RUSH_HOLD: f64 = 0.375;
-const RUSH_DOWN: f64 = 1.0;
+const RUSH_HOLD: f64 = 0.25;
+const RUSH_DOWN: f64 = 0.8;
 /// The breath in before a rush, seconds: the air keeps its pace while the lasers dip and close a
 /// hair, then the rush blows through.
 const INTAKE: f64 = 0.12;
@@ -426,7 +426,7 @@ vec3 beam(vec2 p, vec2 from, vec2 dir, vec3 hue, float f, float through) {
     float front = stage.x * POWER_REACH;
     float drawn_out = 1.0 - smoothstep(front - 40.0, front, along);
     vec3 colour = vivid(hue);
-    return (colour * body + vec3(0.55) * hot * body + 0.08 * colour * glow + 0.04 * colour * bloom)
+    return (colour * body + vec3(0.75) * hot * body + 0.05 * colour * glow + 0.025 * colour * bloom)
         * exp(-along / 1800.0) * seen * clear * drawn_out;
 }
 
@@ -567,9 +567,9 @@ void main() {
     // The lasers cross the smoke, which catches the light, as edge-lit glass does, nearly white
     // with a touch of the ring, and its rims show faintly in the ring's colour. Right beside a
     // beam the smoke's own glow is a little darker, so the beam stands out.
-    vec3 beams = lasers(p, wide, f, smoothstep(0.05, 0.9, here)) * 0.47 * glass;
+    vec3 beams = lasers(p, wide, f, smoothstep(0.05, 0.9, here)) * 0.42 * glass;
     float beside = smoothstep(0.0, 0.1, dot(beams, vec3(0.33)));
-    light += mix(PALE, ring, 0.25) * smoothstep(0.0, 1.0, here) * (0.076 + 0.056 * body) * glass
+    light += mix(PALE, ring, 0.25) * smoothstep(0.0, 1.0, here) * (0.053 + 0.039 * body) * glass
         * (1.0 - 0.5 * beside);
     light += mix(PALE, ring, 0.4) * smoothstep(0.08, 0.8, strength) * 0.03 * glass * smoothstep(16.0, 39.0, p.y);
 
@@ -1269,7 +1269,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rush_runs_up_to_fifteen_times_as_fast_for_about_a_second_and_a_half_at_every_frame() {
+    fn a_rush_runs_up_to_five_times_as_fast_for_about_a_second_and_a_third_at_every_frame() {
         let mut air = Air::starting_at(100.0);
         moved(&mut air, 10.0, 1.0, 60.0);
         air.rush_now();
@@ -1282,9 +1282,9 @@ mod tests {
             "every frame moves while it rushes"
         );
         let went = seen.last().unwrap() - seen.first().unwrap();
-        // A breath in, then up, held and down again: about 1.1 + 14 × (0.075 + 0.375 + 0.5)
+        // A breath in, then up, held and down again: about 1.3 + 4 × (0.075 + 0.25 + 0.4)
         // seconds of air.
-        assert!((13.0..16.0).contains(&went), "went {went}");
+        assert!((3.5..5.0).contains(&went), "went {went}");
         assert_eq!(rush(0.3), RUSH_PEAK);
         assert_eq!(rush(2.0), 1.0);
         // And it settles back to fifteen steps a second.
@@ -1339,7 +1339,7 @@ mod tests {
             "the air keeps its pace while it breathes in"
         );
         assert!(intake(INTAKE * 0.9) > 0.9);
-        assert!(rush(INTAKE + RUSH_UP + 0.1) > 10.0);
+        assert!(rush(INTAKE + RUSH_UP + 0.1) > RUSH_PEAK * 0.9);
         assert_eq!(
             intake(INTAKE * 2.0),
             0.0,
