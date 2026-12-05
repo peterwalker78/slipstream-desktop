@@ -45,7 +45,7 @@ use crate::{
 
 /// Height in logical pixels, which its 40 design pixels fill, so everything on it grows with it.
 /// Windows tile below it.
-pub const HEIGHT: i32 = 34;
+pub const HEIGHT: i32 = 33;
 /// A knock's shake: how far it moves the bar at its gentlest and its hardest, logical pixels, and
 /// how long it rattles, seconds.
 const SHAKE_LEAST: f64 = 1.0;
@@ -1930,7 +1930,10 @@ mod tests {
         .unwrap();
         let band = |pixmap: &Pixmap, index| {
             let area = button(index);
-            pixel(pixmap, area.loc.x + area.size.w / 2.0, bottom - 0.8, scale)
+            // The middle of the underline, the button's last two units, 31 to 33 of 40, on the
+            // picture's own rows.
+            let row = 32.0 * pixmap.height() as f64 / TALL as f64 / scale;
+            pixel(pixmap, area.loc.x + area.size.w / 2.0, row, scale)
         };
         assert!(!cyan(band(&other, 3)));
         assert!(
