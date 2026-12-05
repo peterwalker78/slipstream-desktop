@@ -159,7 +159,7 @@ fn fill_own(card: &gtk::Box, store: &Store) {
         };
         let controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         controls.append(&label(&shown, "kv"));
-        let delete = gtk::Button::from_icon_name("user-trash-symbolic");
+        let delete = gtk::Button::from_icon_name("slipstream-user-trash-symbolic");
         delete.set_tooltip_text(Some("Remove this shortcut"));
         delete.add_css_class("flat");
         {
@@ -431,7 +431,7 @@ fn fill_plugin_keys(card: &gtk::Box, store: &Store) {
                 format!("{name}. Does nothing in this style. {why}")
             };
             controls.append(&label(&shown, "kv"));
-            let delete = gtk::Button::from_icon_name("user-trash-symbolic");
+            let delete = gtk::Button::from_icon_name("slipstream-user-trash-symbolic");
             delete.set_tooltip_text(Some("Remove its keys"));
             delete.add_css_class("flat");
             {
@@ -602,7 +602,7 @@ fn fill_app_shortcuts(card: &gtk::Box, store: &Store) {
         };
         let controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         controls.append(&label(keys, "kv"));
-        let delete = gtk::Button::from_icon_name("user-trash-symbolic");
+        let delete = gtk::Button::from_icon_name("slipstream-user-trash-symbolic");
         delete.set_tooltip_text(Some("Remove, and ask again next time"));
         delete.add_css_class("flat");
         {

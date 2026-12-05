@@ -28,6 +28,9 @@ use slipstream_config::Settings;
 
 const APP_ID: &str = "io.github.peterwalker78.SlipstreamSettings";
 
+/// Where the app's own icons are, as build.rs packs them.
+const ICONS: &str = "/io/github/peterwalker78/SlipstreamSettings/icons";
+
 fn main() -> glib::ExitCode {
     let mut screenshot = None;
     let mut page = None;
@@ -294,11 +297,20 @@ fn hue_css() -> String {
     )
 }
 
-/// Slipstream's colours, spacing and fonts, over GTK's dark theme.
+/// Slipstream's colours, spacing, fonts and icons, over GTK's dark theme.
 fn style() {
     let Some(display) = gdk::Display::default() else {
         return;
     };
+    // The app's own icons, carried inside it and named for it, so no icon theme lacks one or
+    // swaps in its own.
+    let icons = gio::Resource::from_data(&glib::Bytes::from_static(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/icons.gresource"
+    ))))
+    .expect("build.rs packs the icons");
+    gio::resources_register(&icons);
+    gtk::IconTheme::for_display(&display).add_resource_path(ICONS);
     let provider = gtk::CssProvider::new();
     provider.load_from_string(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(
@@ -539,9 +551,7 @@ fn open_window(
 
 fn sidebar_item(page: &pages::Page) -> gtk::Box {
     let item = gtk::Box::new(gtk::Orientation::Horizontal, 11);
-    item.append(&gtk::Image::from_gicon(&gio::ThemedIcon::from_names(
-        page.icons,
-    )));
+    item.append(&gtk::Image::from_icon_name(page.icon));
     item.append(&gtk::Label::new(Some(page.title)));
     item
 }

@@ -49,9 +49,17 @@ fn fill_workspaces(card: &gtk::Box, store: &Store) {
             button.add_css_class("flat");
             button
         };
-        let up = button("go-up-symbolic", "Move up", index > 0);
-        let down = button("go-down-symbolic", "Move down", index + 1 < count);
-        let delete = button("user-trash-symbolic", "Delete this workspace", count > 1);
+        let up = button("slipstream-go-up-symbolic", "Move up", index > 0);
+        let down = button(
+            "slipstream-go-down-symbolic",
+            "Move down",
+            index + 1 < count,
+        );
+        let delete = button(
+            "slipstream-user-trash-symbolic",
+            "Delete this workspace",
+            count > 1,
+        );
         for (control, step) in [(&up, -1isize), (&down, 1)] {
             let store = store.clone();
             let refill = refill.clone();

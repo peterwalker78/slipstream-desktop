@@ -297,7 +297,7 @@ fn sound_choice(
     let names = gtk::StringList::new(&[]);
     let list = gtk::DropDown::new(Some(names.clone()), gtk::Expression::NONE);
     let hear = gtk::Button::builder()
-        .icon_name("media-playback-start-symbolic")
+        .icon_name("slipstream-media-playback-start-symbolic")
         .tooltip_text("Play")
         .valign(gtk::Align::Center)
         .build();

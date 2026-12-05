@@ -223,4 +223,4 @@ Every change is built and tested in CI, and every release is installed and start
 
 ## Licence
 
-GPL-3.0-or-later. See [`LICENSE`](LICENSE). Parts of the compositor started from Smithay's `smallvil` example (MIT). The code rain is built from xscreensaver's GLMatrix. The fonts are under the SIL Open Font Licence; their licences are in `assets/fonts`. The music loop in `assets/music` is by REKLAW, under CC BY-NC-ND 4.0, not the GPL; its licence is beside it.
+GPL-3.0-or-later. See [`LICENSE`](LICENSE). Parts of the compositor started from Smithay's `smallvil` example (MIT). The code rain is built from xscreensaver's GLMatrix. The fonts are under the SIL Open Font Licence; their licences are in `assets/fonts`. The Settings app's icons are the GNOME Project's Adwaita icons, under the LGPL v3; their licence is in `slipstream-settings/icons`. The music loop in `assets/music` is by REKLAW, under CC BY-NC-ND 4.0, not the GPL; its licence is beside it.

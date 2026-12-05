@@ -1,12 +1,19 @@
 //! Counts the source lines of each part of Slipstream for the About page's map of where its code
 //! goes, and the bytes of source it carries. Every compositor module is placed in a part below; a
 //! test fails on one that isn't, and on a name that no longer matches a module.
+//!
+//! It also packs the icons in `icons/` into a GResource the app carries, so every picture it shows
+//! is its own whatever icon theme the system has.
 
 use std::{
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
+
+/// Where the app finds its icons, as an icon theme folder holding scalable icons.
+const ICONS: &str = "/io/github/peterwalker78/SlipstreamSettings/icons";
 
 /// The parts, each with the compositor modules it holds. A module is named by its path under
 /// `slipstream/src` without `.rs`; a file in a folder is placed by its own path if that's listed,
@@ -220,6 +227,7 @@ fn main() {
     for dir in [&compositor, &config, &own] {
         println!("cargo::rerun-if-changed={}", dir.display());
     }
+    bundle_icons(&manifest.join("icons"));
 
     let mut lines = vec![0u64; PARTS.len()];
     let mut used = vec![false; PARTS.iter().map(|(_, modules)| modules.len()).sum()];
@@ -310,4 +318,40 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+/// Packs every SVG in `icons` into `$OUT_DIR/icons.gresource`, under the theme folder the app adds
+/// to GTK's icon theme. glib-compile-resources comes with GLib's development files, which GTK's
+/// need anyway.
+fn bundle_icons(icons: &Path) {
+    println!("cargo::rerun-if-changed={}", icons.display());
+    let mut names: Vec<String> = fs::read_dir(icons)
+        .expect("slipstream-settings/icons holds the app's icons")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".svg"))
+        .collect();
+    names.sort();
+    let mut spec = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gresources>\n  \
+         <gresource prefix=\"{ICONS}/scalable/actions\">\n"
+    );
+    for name in &names {
+        writeln!(spec, "    <file>{name}</file>").unwrap();
+    }
+    spec.push_str("  </gresource>\n</gresources>\n");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let listed = out.join("icons.gresource.xml");
+    fs::write(&listed, spec).unwrap();
+    let packed = Command::new("glib-compile-resources")
+        .arg("--sourcedir")
+        .arg(icons)
+        .arg("--target")
+        .arg(out.join("icons.gresource"))
+        .arg(&listed)
+        .status()
+        .expect("glib-compile-resources, from GLib's development files, packs the icons");
+    assert!(
+        packed.success(),
+        "glib-compile-resources couldn't pack the icons"
+    );
 }

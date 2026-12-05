@@ -1,0 +1,5 @@
+These icons are the GNOME Project's Adwaita symbolic icons (adwaita-icon-theme 51,
+https://gitlab.gnome.org/GNOME/adwaita-icon-theme), renamed with a slipstream- prefix
+so the Settings app always shows its own copies, whatever icon theme the system uses.
+They are not under the GPL: they are available under either the GNU LGPL v3
+(COPYING_LGPL) or CC BY-SA 3.0 US; see COPYING. Slipstream uses them under the LGPL v3.

@@ -23,6 +23,8 @@ BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(gbm)
 BuildRequires:  pkgconfig(egl)
 BuildRequires:  pkgconfig(gtk4)
+# Packs the Settings app's icons into it.
+BuildRequires:  /usr/bin/glib-compile-resources
 BuildRequires:  pkgconfig(libdisplay-info)
 BuildRequires:  pkgconfig(libdrm)
 BuildRequires:  pkgconfig(libinput)

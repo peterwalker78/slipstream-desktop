@@ -551,20 +551,20 @@ fn review(list: &gtk::Box, store: &Store, found: &Found, asked: bool) {
             .css_classes(["row", "abilities", "line"])
             .build();
         let icon = gtk::Image::from_icon_name(match ability.what {
-            plugins::What::Nothing => "security-high-symbolic",
-            plugins::What::Files => "folder-symbolic",
-            plugins::What::Notifications => "mail-unread-symbolic",
-            plugins::What::Online => "network-transmit-receive-symbolic",
-            plugins::What::Windows => "window-new-symbolic",
-            plugins::What::Notify => "preferences-system-notifications-symbolic",
-            plugins::What::Changes => "document-edit-symbolic",
-            plugins::What::Hardware => "computer-symbolic",
-            plugins::What::Media => "multimedia-player-symbolic",
-            plugins::What::Sound => "audio-volume-high-symbolic",
-            plugins::What::Links => "web-browser-symbolic",
-            plugins::What::OpenWindows => "focus-windows-symbolic",
-            plugins::What::Clipboard => "edit-paste-symbolic",
-            plugins::What::Everything => "dialog-warning-symbolic",
+            plugins::What::Nothing => "slipstream-security-high-symbolic",
+            plugins::What::Files => "slipstream-folder-symbolic",
+            plugins::What::Notifications => "slipstream-mail-unread-symbolic",
+            plugins::What::Online => "slipstream-network-transmit-receive-symbolic",
+            plugins::What::Windows => "slipstream-window-new-symbolic",
+            plugins::What::Notify => "slipstream-preferences-system-notifications-symbolic",
+            plugins::What::Changes => "slipstream-document-edit-symbolic",
+            plugins::What::Hardware => "slipstream-computer-symbolic",
+            plugins::What::Media => "slipstream-multimedia-player-symbolic",
+            plugins::What::Sound => "slipstream-audio-volume-high-symbolic",
+            plugins::What::Links => "slipstream-web-browser-symbolic",
+            plugins::What::OpenWindows => "slipstream-focus-windows-symbolic",
+            plugins::What::Clipboard => "slipstream-edit-paste-symbolic",
+            plugins::What::Everything => "slipstream-dialog-warning-symbolic",
         });
         icon.add_css_class(care_class(ability.care));
         icon.set_valign(gtk::Align::Start);
@@ -608,7 +608,7 @@ fn review(list: &gtk::Box, store: &Store, found: &Found, asked: bool) {
                 .spacing(10)
                 .css_classes(["row", "abilities", "line"])
                 .build();
-            let icon = gtk::Image::from_icon_name("view-grid-symbolic");
+            let icon = gtk::Image::from_icon_name("slipstream-view-grid-symbolic");
             icon.set_valign(gtk::Align::Start);
             line.append(&icon);
             let says = label(&says, "row-sub");
@@ -694,7 +694,7 @@ fn notice(card: &gtk::Box, says: &str, details: &[String]) {
         .spacing(8)
         .css_classes(["row", "notice"])
         .build();
-    let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+    let icon = gtk::Image::from_icon_name("slipstream-dialog-warning-symbolic");
     icon.add_css_class("needed");
     icon.set_valign(gtk::Align::Start);
     notice.append(&icon);

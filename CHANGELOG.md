@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Settings' icons show on every system.** The app now carries its own icons, the GNOME Project's Adwaita set, instead of asking the icon theme for them, so themes such as Breeze that lack some no longer leave broken squares.
 - **The wind tunnel is now the tube.** The bar's middle style in Settings › Appearance shows your bar on the face of an old picture tube: fine scanlines, a soft glow round anything lit and a reflection along the curved glass, and a slipstream behind the workspace marker: two thin threads of light in your primary colour that stream off it, flow round what's on the bar and fade away, and follow the marker when you change workspace. When the clock ticks or the marker moves, the old picture fades out as a tube's phosphor does. If you had the wind tunnel, you now have the tube. The slipstream holds still in the power saver mode and with reduced motion.
 - **Panels open where they are.** Quick settings, the notification centre, the plugin panel and every card now appear in place, with what's inside tuning in piece by piece like a picture on a tube, rather than sliding out of the bar. They close the same way in reverse.
 - **Settings › Plugins is shorter.** Each plugin's card now gives its name, its verdict, its switch and one plain line on what it can do, with a Review button. The full list, each line with its picture, is on the plugin's review page, with what it runs and Remove. Switching on a plugin that's Worth a thought or Full access, or one that has updated, opens its review first, with Turn on at the foot.

@@ -198,7 +198,7 @@ fn fill_layouts(card: &gtk::Box, store: &Store) {
     for (index, layout) in in_use.iter().enumerate() {
         let sub = (index == 0).then_some("Used when you log in");
         let control: gtk::Widget = if in_use.len() > 1 {
-            let remove = gtk::Button::from_icon_name("list-remove-symbolic");
+            let remove = gtk::Button::from_icon_name("slipstream-list-remove-symbolic");
             remove.set_tooltip_text(Some("Remove this layout"));
             remove.add_css_class("flat");
             let (store, refill, system) = (store.clone(), refill.clone(), system.clone());

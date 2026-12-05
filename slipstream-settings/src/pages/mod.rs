@@ -32,8 +32,8 @@ use crate::Store;
 pub struct Page {
     pub id: &'static str,
     pub title: &'static str,
-    /// Icon names; the first one the icon theme has is shown (Breeze's, then Adwaita's).
-    pub icons: &'static [&'static str],
+    /// Its icon, one of the app's own.
+    pub icon: &'static str,
     pub build: fn(&Store) -> gtk::Widget,
 }
 
@@ -41,112 +41,73 @@ pub const PAGES: [Page; 12] = [
     Page {
         id: "appearance",
         title: "Appearance",
-        icons: &[
-            "preferences-desktop-theme-global-symbolic",
-            "preferences-desktop-appearance-symbolic",
-        ],
+        icon: "slipstream-applications-graphics-symbolic",
         build: appearance::build,
     },
     Page {
         id: "wallpaper",
         title: "Wallpaper",
-        icons: &[
-            "preferences-desktop-wallpaper-symbolic",
-            "preferences-desktop-wallpaper",
-            "image-x-generic-symbolic",
-        ],
+        icon: "slipstream-preferences-desktop-wallpaper-symbolic",
         build: wallpaper::build,
     },
     Page {
         id: "screens",
         title: "Screens",
-        icons: &[
-            "preferences-desktop-display-symbolic",
-            "video-display-symbolic",
-            "preferences-desktop-display",
-        ],
+        icon: "slipstream-preferences-desktop-display-symbolic",
         build: screens::build,
     },
     Page {
         id: "sound",
         title: "Sound",
-        icons: &["audio-volume-high-symbolic", "audio-speakers-symbolic"],
+        icon: "slipstream-audio-volume-high-symbolic",
         build: sound::build,
     },
     Page {
         id: "power",
         title: "Power & lock",
-        icons: &[
-            "battery-full-charging-symbolic",
-            "battery-good-symbolic",
-            "preferences-system-power-symbolic",
-        ],
+        icon: "slipstream-battery-full-charging-symbolic",
         build: power::build,
     },
     Page {
         id: "notifications",
         title: "Notifications",
-        icons: &[
-            "preferences-desktop-notification-bell-symbolic",
-            "preferences-system-notifications-symbolic",
-            "notifications-symbolic",
-        ],
+        icon: "slipstream-preferences-system-notifications-symbolic",
         build: notifications::build,
     },
     Page {
         id: "plugins",
         title: "Plugins",
-        icons: &[
-            "application-x-addon-symbolic",
-            "puzzle-piece-symbolic",
-            "view-app-grid-symbolic",
-        ],
+        icon: "slipstream-application-x-addon-symbolic",
         build: plugins::build,
     },
     Page {
         id: "input",
         title: "Mouse & keyboard",
-        icons: &[
-            "input-mouse-symbolic",
-            "preferences-desktop-peripherals-symbolic",
-            "input-keyboard-symbolic",
-        ],
+        icon: "slipstream-input-mouse-symbolic",
         build: input::build,
     },
     Page {
         id: "shortcuts",
         title: "Shortcuts",
-        icons: &[
-            "preferences-desktop-keyboard-shortcuts-symbolic",
-            "input-keyboard-symbolic",
-            "preferences-desktop-keyboard-symbolic",
-        ],
+        icon: "slipstream-preferences-desktop-keyboard-shortcuts-symbolic",
         build: shortcuts::build,
     },
     Page {
         id: "workspaces",
         title: "Workspaces",
-        icons: &[
-            "view-app-grid-symbolic",
-            "preferences-desktop-virtual-symbolic",
-            "view-grid-symbolic",
-        ],
+        icon: "slipstream-view-app-grid-symbolic",
         build: workspaces::build,
     },
     Page {
         id: "session",
         title: "Session",
-        icons: &[
-            "system-log-out-symbolic",
-            "system-shutdown-symbolic",
-            "document-open-recent-symbolic",
-        ],
+        icon: "slipstream-system-log-out-symbolic",
         build: session::build,
     },
     Page {
         id: "about",
         title: "About",
-        icons: &["help-about-symbolic"],
+        icon: "slipstream-help-about-symbolic",
         build: about::build,
     },
 ];
@@ -323,5 +284,47 @@ mod tests {
             .collect();
         let shown: Vec<(&str, &str)> = PAGES.iter().map(|page| (page.id, page.title)).collect();
         assert_eq!(found, shown);
+    }
+
+    /// Every icon the app names is one it carries, so no icon theme leaves a gap: each symbolic
+    /// icon named anywhere in its source must be one of its own, in `icons/`.
+    #[test]
+    fn every_icon_settings_shows_comes_with_it() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut folders = vec![root.join("src")];
+        let mut named = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for (end, _) in text.match_indices("-symbolic\"") {
+                        let start = text[..end].rfind('"').unwrap() + 1;
+                        let stem = &text[start..end];
+                        // An icon's name is lowercase words joined by hyphens; anything else
+                        // is this test's own text.
+                        if stem
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                        {
+                            named.push(format!("{stem}-symbolic"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(named.len() > 20, "found only {named:?}");
+        for name in named {
+            assert!(
+                name.starts_with("slipstream-"),
+                "{name} is the theme's, not ours"
+            );
+            assert!(
+                root.join("icons").join(format!("{name}.svg")).is_file(),
+                "{name} isn't in icons/"
+            );
+        }
     }
 }
