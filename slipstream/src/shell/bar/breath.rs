@@ -15,11 +15,11 @@ use smithay::{
 
 use crate::motion::REDUCED_FADE;
 
-/// How far the contents dim: to 55% of their strength.
-pub const DIM: f32 = 0.45;
+/// How far the contents dim: to 40% of their strength.
+pub const DIM: f32 = 0.6;
 /// How long the dim takes to come on once typing starts, and to go once it ends, in seconds.
-const IN: f64 = 0.6;
-const OUT: f64 = 0.4;
+const IN: f64 = 0.35;
+const OUT: f64 = 0.3;
 
 #[derive(Default)]
 pub struct Breath {

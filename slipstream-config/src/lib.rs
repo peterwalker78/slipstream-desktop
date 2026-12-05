@@ -315,9 +315,11 @@ pub struct Appearance {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BarStyle {
-    /// A dark band across the top edge. What's on it dims a little while you type.
+    /// A dark band across the top edge. What's on it dims while you type.
     #[default]
     Plain,
+    /// The same dark band, which never dims.
+    Standard,
     /// The tube: the band as the face of a picture tube, its phosphor glowing behind curved
     /// glass, with faint streamlines of air coming towards you through it round what sits on the
     /// bar.
@@ -336,8 +338,9 @@ pub enum BarStyle {
 }
 
 impl BarStyle {
-    pub const ALL: [BarStyle; 6] = [
+    pub const ALL: [BarStyle; 7] = [
         BarStyle::Plain,
+        BarStyle::Standard,
         BarStyle::Tube,
         BarStyle::GlitchTube,
         BarStyle::WindTunnel,
@@ -349,6 +352,7 @@ impl BarStyle {
     pub fn label(self) -> &'static str {
         match self {
             BarStyle::Plain => "Focus bar",
+            BarStyle::Standard => "Standard",
             BarStyle::Tube => "Stream tube",
             BarStyle::GlitchTube => "Glitch tube",
             BarStyle::WindTunnel => "Wind tunnel",
@@ -636,6 +640,7 @@ mod tests {
         );
         for (text, style) in [
             ("plain", BarStyle::Plain),
+            ("standard", BarStyle::Standard),
             ("tube", BarStyle::Tube),
             ("glitch-tube", BarStyle::GlitchTube),
             ("lit-edge", BarStyle::WindTunnel),

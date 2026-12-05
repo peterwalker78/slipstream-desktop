@@ -277,7 +277,9 @@ impl Drawn {
             BarStyle::Tube => Drawn::Tube(tube::Kind::Air),
             BarStyle::GlitchTube => Drawn::Tube(tube::Kind::Glitch),
             BarStyle::WindTunnel => Drawn::Glass,
-            BarStyle::Plain | BarStyle::FloatingStrip | BarStyle::Islands => Drawn::Painted,
+            BarStyle::Plain | BarStyle::Standard | BarStyle::FloatingStrip | BarStyle::Islands => {
+                Drawn::Painted
+            }
         }
     }
 }
@@ -362,7 +364,7 @@ impl Bar {
                 draw.scale,
             );
         }
-        if draw.style == BarStyle::Plain {
+        if dims_while_typing(draw.style) {
             let strength =
                 self.breath.step(draw.typing, draw.now, draw.reduced_motion) * draw.alpha;
             let fill = Place::of(draw.style).material().fill;
@@ -673,6 +675,11 @@ struct Painted {
     bodies: tube::Bodies,
     /// The clock, the date and the chip after them: their left and right ends in the bar's units.
     clock: (f32, f32),
+}
+
+/// Whether the bar's contents dim while you type: only the focus bar's do.
+fn dims_while_typing(style: BarStyle) -> bool {
+    style == BarStyle::Plain
 }
 
 /// Whether a power mode, power-profiles-daemon's profile, is set to save power. An unknown mode,
@@ -1795,6 +1802,28 @@ mod tests {
             );
             assert_eq!(bar.tube.degauss_asked(), !reduced_motion);
         }
+    }
+
+    #[test]
+    fn the_standard_bar_is_the_focus_bar_without_the_dim() {
+        assert!(dims_while_typing(BarStyle::Plain));
+        for style in BarStyle::ALL
+            .into_iter()
+            .filter(|style| *style != BarStyle::Plain)
+        {
+            assert!(!dims_while_typing(style), "{style:?}");
+        }
+        let standard = paint(&content(), 1536, 1.25, BarStyle::Standard).unwrap();
+        let focus = paint(&content(), 1536, 1.25, BarStyle::Plain).unwrap();
+        assert_eq!(
+            standard.pixmap.data(),
+            focus.pixmap.data(),
+            "the same picture"
+        );
+        assert_eq!(
+            Place::of(BarStyle::Standard).rect(1536),
+            Place::of(BarStyle::Plain).rect(1536)
+        );
     }
 
     #[test]

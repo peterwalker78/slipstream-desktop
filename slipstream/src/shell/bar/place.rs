@@ -148,6 +148,7 @@ mod tests {
     fn windows_keep_the_same_gap_below_the_bar_in_every_style_and_scale() {
         for style in [
             BarStyle::Plain,
+            BarStyle::Standard,
             BarStyle::Tube,
             BarStyle::FloatingStrip,
             BarStyle::Islands,
@@ -171,7 +172,7 @@ mod tests {
 
     #[test]
     fn the_bar_along_the_edge_is_where_it_always_was() {
-        for style in [BarStyle::Plain, BarStyle::Tube] {
+        for style in [BarStyle::Plain, BarStyle::Standard, BarStyle::Tube] {
             let place = Place::of(style);
             assert_eq!(
                 place.rect(1536),
