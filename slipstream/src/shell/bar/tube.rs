@@ -10,17 +10,17 @@
 //! (the clock ticks, a title changes), the old one fades out over a fraction of a second, its
 //! green last, as a tube's phosphor does.
 //!
-//! The air: threads of light along the bar, brightest as the slipstream behind the workspace
-//! marker, where they glow steadily as they leave it, and calmer at `AIR_REST` everywhere else.
-//! They follow the streamlines of a
-//! steady flow from left to right, parting round each group of things on the bar (the apps button
-//! and the workspaces, a window's title, the clock block, the status icons) as air does round a
-//! body in a wind tunnel, worked out exactly for a flow past round bodies stretched to each one's
-//! width. The groups are found in the bar's picture as it is painted, so the air never runs
-//! through text. Puffs of light travel slowly downstream along them, so each is a thin
-//! laser-bright thread with a white-hot core where a puff is and only a faint trace between. The
-//! glass shows each a second time, faintly, a little below it, as a pane's back face does, and
-//! carries their light out to its top and foot. When the marker moves, its wake goes with it.
+//! The air: threads of light coming towards you down a tunnel whose far end is behind the clock,
+//! in the bar's middle. They fan out from there to either end, close together and thin and faint
+//! in the distance, wider apart, brighter and a little thicker as they come near, and puffs of
+//! light travel along them outwards, slowly at first and faster as they come close. On the way
+//! they part round each group of things on the bar (the apps button and the workspaces, a window's
+//! title, the clock block, the status icons) as air does round a body in a wind tunnel, worked out
+//! exactly for a flow past round bodies stretched to each one's width. The groups are found in
+//! the bar's picture as it is painted, so the air never runs through text. Each thread is
+//! laser-bright, with a white-hot core where a puff is and only a faint trace between. The glass
+//! shows each a second time, faintly, a little below it, as a pane's back face does, and carries
+//! their light out to its top and foot.
 //!
 //! What can be worked out once is, each time the picture is painted, into rows under it: the flow
 //! (the stream function at every pixel, how fast it changes and whether the pixel is inside a
@@ -50,16 +50,23 @@ pub const STEPS: f64 = 10.0;
 /// The air's own clock starts again from zero after this many seconds, which every period of its
 /// motion divides, so nothing jumps when it does; short enough that the shader's numbers stay
 /// exact.
-const WRAP: f64 = 270.0;
+const WRAP: f64 = 450.0;
 /// The longest step the air takes between two frames, so a stall doesn't throw it forward.
 const STEP_MOST: f64 = 0.25;
 
-/// How fast the puffs travel downstream, in the bar's units a second, and the two lengths along
-/// the stream their brightness repeats over, which at that pace take 13.5 and 30 seconds to pass.
-/// A step of the air moves a puff `DRIFT / STEPS` units, two, which reads as smooth motion.
-const DRIFT: f32 = 20.0;
-const PUFF_A: f32 = 270.0;
-const PUFF_B: f32 = 600.0;
+/// How the puffs come towards you: as on a tunnel's walls, their distance from the middle grows by
+/// the same share every second, `SPEED`, so they set off slowly and speed up as they come near
+/// (about 30 of the bar's units a second at the ends, three a step). Their brightness repeats over
+/// `PUFF_A` and `PUFF_B` of the logarithm of that distance from `NEAREST`, which at that pace take
+/// 22.5 and 50 seconds to pass.
+const SPEED: f32 = 0.04;
+const PUFF_A: f32 = 0.9;
+const PUFF_B: f32 = 2.0;
+const NEAREST: f32 = 40.0;
+/// The threads close up towards the middle, where the tunnel's far end is: at a share of the way
+/// out to either end they are that share of `SPACING` apart, and never less than `SPREAD_LEAST` of
+/// it.
+const SPREAD_LEAST: f32 = 0.05;
 /// How long the streamlines' two slow sways take, seconds.
 const SWAY_A: f32 = 18.0;
 const SWAY_B: f32 = 30.0;
@@ -71,13 +78,9 @@ const BODY_HALF: f32 = 13.0;
 const BODY_Y: f32 = 19.5;
 /// How far below a line the glass's back face shows it again, in the bar's units.
 const GHOST: f32 = 2.5;
-/// The wake: how far downstream of the marker it fades to about a third, in the bar's units.
-const WAKE_LONG: f32 = 380.0;
-/// How brightly the threads show away from the marker's wake, as a share of the wake at its
-/// brightest.
-const AIR_REST: f32 = 0.45;
-/// Where the marker is said to end when there is none: off the bar, so there is no wake.
-const NO_MARKER: f32 = -1.0e4;
+/// The threads either side of the middle that are drawn: those further out would be past the
+/// glass's top and foot where they come nearest.
+const LINES: f32 = 3.0;
 
 /// How long the old picture's red, green and blue take to fade to about a third, seconds: green
 /// phosphor lingers longest. After `AFTERGLOW_LONG` none of it shows.
@@ -289,8 +292,6 @@ uniform vec4 frame;
 // The air's clock in seconds, how strongly it shows, how long ago the picture changed, seconds,
 // and whether the air moves at all.
 uniform vec4 air;
-// Where the marker's right end is, in the bar's units, which the wake streams from.
-uniform float wake;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
@@ -314,10 +315,19 @@ vec3 flow(vec2 px) {
     return vec3(s, max(c.b * GRADIENT_MOST, 0.35) / frame.z, c.a);
 }
 
-// How brightly line `n` is lit at `x` along the bar at time `t`: puffs travelling downstream,
-// sharp-peaked, with only a faint trace between them.
+// How far along the tunnel `x` along the bar is, from the far end in the bar's middle at 0 to
+// either end of the bar at 1.
+float near(float x) {
+    float middle = 0.5 * frame.x / frame.z;
+    return abs(x - middle) / middle;
+}
+
+// How brightly line `n` is lit at `x` along the bar at time `t`: puffs travelling outwards from
+// the middle and speeding up as they come near, sharp-peaked, with only a faint trace between
+// them.
 float puffs(float x, float n, float t) {
-    float u = x - DRIFT * t;
+    float out_from = abs(x - 0.5 * frame.x / frame.z);
+    float u = log(max(out_from, NEAREST) / NEAREST) - SPEED * t;
     float ph = n * 1.7;
     float a = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_A + ph);
     float b = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_B - ph * 0.6);
@@ -331,32 +341,28 @@ float sway(float x, float t) {
     return 0.9 * sin(TWO_PI * t / SWAY_A + x / 340.0) + 0.5 * sin(TWO_PI * t / SWAY_B - x / 610.0);
 }
 
-// The line nearest screen pixel `px`, with the streamlines swayed by `swayed` there: its number,
-// and how far off it is in screen pixels. Far off inside a body.
-vec2 nearest(vec2 px, float swayed) {
+// The line nearest screen pixel `px`, with the streamlines swayed by `swayed` there and drawn
+// `spread` of their spacing apart: its number, and how far off it is in screen pixels. Far off
+// inside a body, and past the outermost line drawn.
+vec2 nearest(vec2 px, float swayed, float spread) {
     vec3 here = flow(px);
     if (here.z > 0.5) return vec2(0.0, 1.0e3);
-    float q = (here.x + swayed) / SPACING;
+    float q = (here.x / spread + swayed) / SPACING;
     float n = floor(q + 0.5);
-    return vec2(n, abs(q - n) * SPACING / here.y);
-}
-
-// How brightly the threads show at `x`: fully in the wake, from just inside the marker's end and
-// fading downstream, and at `AIR_REST` everywhere else.
-float wake_at(float x) {
-    float d = x - wake;
-    return max(smoothstep(-10.0, 20.0, d) * exp(-max(d, 0.0) / WAKE_LONG), AIR_REST);
+    if (abs(n) > LINES) return vec2(0.0, 1.0e3);
+    return vec2(n, abs(q - n) * SPACING * spread / here.y);
 }
 
 // A streamline's light at screen pixel `px`, `x` along the bar, with the streamlines swayed by
-// `swayed` there: a thin thread in `colour` with a white-hot core where a puff is, and a soft halo,
-// glowing at least `leaving` as it leaves the marker. Past 3.5 screen pixels the halo is under a
-// fortieth of the thread, so nothing is worked out there.
-vec3 streams(vec2 px, float x, float swayed, float leaving, vec3 colour, float t) {
-    vec2 line = nearest(px, swayed);
-    float d = line.y;
+// `swayed` there and drawn `spread` of their spacing apart: a thin thread in `colour` with a
+// white-hot core where a puff is, and a soft halo, `thick` as wide as it is at the bar's ends.
+// Past 3.5 of its widths the halo is under a fortieth of the thread, so nothing is worked out
+// there.
+vec3 streams(vec2 px, float x, float swayed, float spread, float thick, vec3 colour, float t) {
+    vec2 line = nearest(px, swayed, spread);
+    float d = line.y / thick;
     if (d > 3.5) return vec3(0.0);
-    float lit = max(puffs(x, line.x, t), leaving);
+    float lit = puffs(x, line.x, t);
     float d2 = d * d;
     float core = exp(-d2 / 0.2);
     float thread = exp(-d2 / 0.8);
@@ -407,29 +413,31 @@ void main() {
     float sheen = px.y < 1.0 ? 0.1 : 0.085 * exp(-high * high);
     sheen *= (1.0 - 0.65 * p.x / wide) * (0.4 + 0.6 * ends);
 
-    // The wake, kept off text and icons, and fainter towards the ends; seen again faintly off the
+    // The air, kept off text and icons, and fainter in the distance; seen again faintly off the
     // glass's back face, and carried out to its top and foot.
     vec3 light = vec3(0.0);
     // Over text and icons none of it shows, so none of it is worked out.
     float clear = (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
     if (air.y > 0.0 && clear > 0.0) {
-        // Worked out once for the pixel: the same along the bar for it and its reflection.
+        // Worked out once for the pixel: the same along the bar for it and its reflection. In the
+        // distance the threads close up, thin and faint; near, they are wide apart and bright.
         float swayed = sway(p.x, t);
         vec3 colour = vivid(ring);
+        float coming = near(p.x);
+        float spread = max(coming, SPREAD_LEAST);
+        float thick = 0.6 + 0.4 * coming;
         if (p.y > 1.5 && p.y < 38.5) {
-            // Leaving the marker it glows steadily; further on, only the puffs carry it.
-            float leaving = 0.6 * exp(-max(p.x - wake, 0.0) / 90.0);
             float ghost = floor(GHOST * f + 0.5);
-            light = streams(px, p.x, swayed, leaving, colour, t)
-                + 0.18 * streams(px - vec2(0.0, ghost), p.x, swayed, leaving, colour, t);
+            light = streams(px, p.x, swayed, spread, thick, colour, t)
+                + 0.18 * streams(px - vec2(0.0, ghost), p.x, swayed, spread, thick, colour, t);
             light *= clear;
         }
         if (px.y < 1.0 || px.y > frame.y - 1.0) {
             vec3 inner = flow(vec2(px.x, (px.y < 1.0 ? 3.25 : 36.75) * f));
-            float n = floor((inner.x + swayed) / SPACING + 0.5);
+            float n = floor((inner.x / spread + swayed) / SPACING + 0.5);
             light += colour * 0.3 * puffs(p.x, n, t) * (1.0 - inner.z);
         }
-        light *= air.y * wake_at(p.x) * (0.3 + 0.7 * ends);
+        light *= air.y * (0.15 + 0.85 * smoothstep(0.0, 1.0, coming)) * (0.6 + 0.4 * ends);
     }
 
     vec3 tint_glass = ring * 0.055 * (1.0 - l);
@@ -454,15 +462,16 @@ fn source() -> String {
     shader::with_constants(
         SHADER,
         &[
-            ("DRIFT", &DRIFT),
+            ("SPEED", &SPEED),
+            ("NEAREST", &NEAREST),
+            ("SPREAD_LEAST", &SPREAD_LEAST),
+            ("LINES", &LINES),
             ("PUFF_A", &PUFF_A),
             ("PUFF_B", &PUFF_B),
             ("SWAY_A", &SWAY_A),
             ("SWAY_B", &SWAY_B),
             ("SPACING", &SPACING),
             ("GHOST", &GHOST),
-            ("WAKE_LONG", &WAKE_LONG),
-            ("AIR_REST", &AIR_REST),
             ("AFTERGLOW_R", &AFTERGLOW[0]),
             ("AFTERGLOW_G", &AFTERGLOW[1]),
             ("AFTERGLOW_B", &AFTERGLOW[2]),
@@ -492,7 +501,6 @@ fn flow_source() -> String {
 struct Uniforms {
     frame: [f32; 4],
     air: [f32; 4],
-    wake: [f32; 1],
     ring: [f32; 3],
 }
 
@@ -501,7 +509,6 @@ impl shader::Uniforms for Uniforms {
         Values::default()
             .with("frame", self.frame)
             .with("air", self.air)
-            .with("wake", self.wake)
             .with("ring", self.ring)
     }
 }
@@ -652,9 +659,6 @@ pub struct Look {
     pub f: f32,
     /// What the air flows round.
     pub bodies: Bodies,
-    /// The workspace marker's left and right ends in the bar's units, which the wake streams
-    /// from; no wake without one.
-    pub marker: Option<(f32, f32)>,
     /// How strongly the air shows: less on a screen without the keyboard.
     pub strength: f32,
     pub ring: u32,
@@ -788,7 +792,6 @@ impl Tube {
                 age,
                 f32::from(u8::from(look.moves)),
             ],
-            wake: [look.marker.map_or(NO_MARKER, |(_, right)| right)],
             ring: rgb(look.ring),
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
@@ -923,8 +926,8 @@ mod tests {
     #[test]
     fn every_period_of_the_air_divides_its_wrap_so_it_never_jumps() {
         for period in [
-            (PUFF_A / DRIFT) as f64,
-            (PUFF_B / DRIFT) as f64,
+            (PUFF_A / SPEED) as f64,
+            (PUFF_B / SPEED) as f64,
             SWAY_A as f64,
             SWAY_B as f64,
         ] {
@@ -1027,12 +1030,12 @@ mod tests {
         let source = source();
         let precision = source.find("precision highp float;").unwrap();
         for name in [
-            "DRIFT",
+            "SPEED",
             "SPACING",
             "STREAM_REACH",
             "AFTERGLOW_G",
             "MAP_X",
-            "WAKE_LONG",
+            "SPREAD_LEAST",
         ] {
             let declared = source.find(&format!("const float {name} = "));
             assert!(declared.is_some_and(|at| at > precision), "{name}");
