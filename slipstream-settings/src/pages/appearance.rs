@@ -87,9 +87,9 @@ fn bar_style(page: &gtk::Box, store: &Store) {
         &bar,
         "Style",
         Some(
-            "The focus bar quietens while you type, the tube glows like an old screen with a \
-             slipstream of light trailing from the workspace marker, and the floating strip sits \
-             clear of the screen's edges.",
+            "The focus bar quietens while you type, the tube glows like an old screen with faint \
+             threads of light flowing round what's on it, and the floating strip sits clear of the \
+             screen's edges.",
         ),
         &choice,
     );

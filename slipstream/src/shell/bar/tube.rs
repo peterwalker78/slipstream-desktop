@@ -10,9 +10,9 @@
 //! (the clock ticks, a title changes), the old one fades out over a fraction of a second, its
 //! green last, as a tube's phosphor does.
 //!
-//! The air: a slipstream, the wake behind the workspace marker. Two threads of light stream off
-//! it, one along the glass above the workspaces' numbers and one below, and fade out downstream
-//! over about a fifth of the bar; the rest of the glass is still. They follow the streamlines of a
+//! The air: threads of light along the bar, brightest as the slipstream behind the workspace
+//! marker, where they glow steadily as they leave it, and calmer at `AIR_REST` everywhere else.
+//! They follow the streamlines of a
 //! steady flow from left to right, parting round each group of things on the bar (the apps button
 //! and the workspaces, a window's title, the clock block, the status icons) as air does round a
 //! body in a wind tunnel, worked out exactly for a flow past round bodies stretched to each one's
@@ -67,11 +67,11 @@ const BODY_HALF: f32 = 13.0;
 const BODY_Y: f32 = 19.5;
 /// How far below a line the glass's back face shows it again, in the bar's units.
 const GHOST: f32 = 2.5;
-/// The wake: which streamline either side of the middle it follows, the second, which runs clear
-/// of the numbers, and how far downstream of the marker it fades to about a third, in the bar's
-/// units.
-const WAKE_LINE: f32 = 2.0;
+/// The wake: how far downstream of the marker it fades to about a third, in the bar's units.
 const WAKE_LONG: f32 = 380.0;
+/// How brightly the threads show away from the marker's wake, as a share of the wake at its
+/// brightest.
+const AIR_REST: f32 = 0.45;
 /// Where the marker is said to end when there is none: off the bar, so there is no wake.
 const NO_MARKER: f32 = -1.0e4;
 
@@ -270,7 +270,9 @@ float puffs(float x, float n, float t) {
     float ph = n * 1.7;
     float a = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_A + ph);
     float b = 0.5 + 0.5 * sin(TWO_PI * u / PUFF_B - ph * 0.6);
-    return 0.06 + 0.94 * a * a * a * a * (0.35 + 0.65 * b);
+    float a2 = a * a;
+    float a4 = a2 * a2;
+    return 0.05 + 0.95 * a4 * a4 * (0.25 + 0.75 * b);
 }
 
 // The slow sway of the streamlines at `x`, in the stream function's units.
@@ -292,19 +294,19 @@ vec2 nearest(vec2 p, float f, float t) {
     return vec2(n, abs(q - n) * SPACING / g);
 }
 
-// How much of the wake shows at `x`: from just inside the marker's end, fading downstream.
+// How brightly the threads show at `x`: fully in the wake, from just inside the marker's end and
+// fading downstream, and at `AIR_REST` everywhere else.
 float wake_at(float x) {
     float d = x - wake;
-    return smoothstep(-10.0, 20.0, d) * exp(-max(d, 0.0) / WAKE_LONG);
+    return max(smoothstep(-10.0, 20.0, d) * exp(-max(d, 0.0) / WAKE_LONG), AIR_REST);
 }
 
-// The wake's light at `p`: on the streamlines either side of the middle that run clear of the
-// numbers, a thin thread in the primary colour with a white-hot core where a puff is, and a soft
-// halo.
+// A streamline's light at `p`: a thin thread in the primary colour with a white-hot core where a
+// puff is, and a soft halo.
 vec3 streams(vec2 p, float f, float t) {
     vec2 line = nearest(p, f, t);
     float d = line.y;
-    if (d > 6.0 || abs(abs(line.x) - WAKE_LINE) > 0.5) return vec3(0.0);
+    if (d > 6.0) return vec3(0.0);
     // Leaving the marker it glows steadily; further on, only the puffs carry it.
     float lit = max(puffs(p.x, line.x, t), 0.6 * exp(-max(p.x - wake, 0.0) / 90.0));
     float core = exp(-d * d / 0.2);
@@ -356,13 +358,15 @@ void main() {
     // glass's back face, and carried out to its top and foot.
     vec3 light = vec3(0.0);
     float trail = wake_at(p.x);
-    if (air.y > 0.0 && trail > 0.004 && p.y > 1.5 && p.y < 38.5) {
+    if (air.y > 0.0 && p.y > 1.5 && p.y < 38.5) {
         light = streams(p, f, t) + 0.18 * streams(p - vec2(0.0, GHOST), f, t);
         light *= (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
     }
-    if (air.y > 0.0 && trail > 0.004 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
-        float n = px.y < 1.0 ? -WAKE_LINE : WAKE_LINE;
-        light += vivid(ring) * 0.3 * puffs(p.x, n, t);
+    if (air.y > 0.0 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
+        vec2 inner = vec2(p.x, px.y < 1.0 ? 3.25 : 36.75);
+        float inside = 0.0;
+        float n = floor((stream(inner, inside) + sway(p.x, t)) / SPACING + 0.5);
+        light += vivid(ring) * 0.3 * puffs(p.x, n, t) * (1.0 - inside);
     }
     light *= air.y * trail * (0.3 + 0.7 * ends);
 
@@ -396,8 +400,8 @@ fn source() -> String {
             ("BODY_HALF", &BODY_HALF),
             ("BODY_Y", &BODY_Y),
             ("GHOST", &GHOST),
-            ("WAKE_LINE", &WAKE_LINE),
             ("WAKE_LONG", &WAKE_LONG),
+            ("AIR_REST", &AIR_REST),
             ("AFTERGLOW_R", &AFTERGLOW[0]),
             ("AFTERGLOW_G", &AFTERGLOW[1]),
             ("AFTERGLOW_B", &AFTERGLOW[2]),
@@ -651,9 +655,7 @@ impl Tube {
         } else {
             NO_AFTERGLOW
         };
-        // The wake streams from the marker, so what holds the marker doesn't turn its own wake
-        // aside: along the workspaces it runs straight, just clear of the marker's top and foot.
-        let bodies = flowed_round(&look.bodies, look.marker);
+        let bodies = look.bodies;
         // Two bodies to each of the shader's numbers, each its middle and half its width.
         let pair = |n: usize| {
             let [(a, b), (c, d)] = [bodies[2 * n], bodies[2 * n + 1]];
@@ -687,14 +689,6 @@ impl Tube {
             &uniforms,
         ))
     }
-}
-
-/// `bodies` without the one holding the marker at `marker`, if any does.
-fn flowed_round(bodies: &Bodies, marker: Option<(f32, f32)>) -> Bodies {
-    let holds = |&(left, right): &(f32, f32)| {
-        marker.is_some_and(|(from, to)| left <= (from + to) / 2.0 && (from + to) / 2.0 <= right)
-    };
-    bodies.map(|body| if holds(&body) { NOWHERE } else { body })
 }
 
 /// Draws into `atlas` the picture, the old one if there is one, and the picture's map.
@@ -898,20 +892,6 @@ mod tests {
             found.windows(2).all(|pair| pair[0].1 < pair[1].0),
             "in order: {found:?}"
         );
-    }
-
-    #[test]
-    fn the_wake_runs_straight_past_the_workspaces_it_streams_from() {
-        let mut bodies = [NOWHERE; BODIES];
-        bodies[0] = (14.0, 260.0);
-        bodies[1] = (880.0, 1050.0);
-        let flowed = flowed_round(&bodies, Some((50.0, 80.0)));
-        assert_eq!(
-            flowed[0], NOWHERE,
-            "the workspaces don't turn their own wake aside"
-        );
-        assert_eq!(flowed[1], bodies[1], "everything else still does");
-        assert_eq!(flowed_round(&bodies, None), bodies);
     }
 
     #[test]
