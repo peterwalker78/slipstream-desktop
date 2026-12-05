@@ -305,6 +305,8 @@ pub struct Bar {
     at: Rectangle<f64, Logical>,
     /// What wants attention on it, never dimmed: each one's left and right edges, the same way.
     attention: Vec<(f64, f64)>,
+    /// Where its islands are, each its left and right edges the same way, on a bar of islands.
+    islands: Vec<(f64, f64)>,
     /// What the tube's air flows round, found in the picture as it was last painted.
     bodies: tube::Bodies,
     /// The clock's block, its ends in the bar's units, which the wind tunnel's lasers stay clear of.
@@ -429,7 +431,7 @@ impl Bar {
         content.dock = content
             .dock
             .map(|(left, right)| (left - rect.x, right - rect.x));
-        self.follow(&content, rect.w, draw.scale, draw.wall, draw.reduced_motion);
+        self.follow(&content, rect.w, draw);
         let shown = Showing {
             content,
             width: rect.w,
@@ -454,6 +456,17 @@ impl Bar {
         let (x, unit) = (rect.x as f64, painted.unit);
         self.bodies = painted.bodies;
         self.clock = painted.clock;
+        self.islands = painted
+            .glass
+            .iter()
+            .map(|&(left, right)| {
+                let pad = ISLAND_PAD as f64;
+                (
+                    x + (left as f64 - pad) * unit,
+                    x + (right as f64 + pad) * unit,
+                )
+            })
+            .collect();
         self.attention = painted
             .attention
             .iter()
@@ -577,7 +590,8 @@ impl Bar {
     }
 
     /// Sends the marker towards the current workspace when that changes.
-    fn follow(&mut self, content: &Content, width: i32, scale: f64, wall: f64, reduced: bool) {
+    fn follow(&mut self, content: &Content, width: i32, draw: &BarDraw) {
+        let (scale, wall, reduced) = (draw.scale, draw.wall, draw.reduced_motion);
         if self
             .marker
             .is_some_and(|marker| marker.to == content.active)
@@ -606,7 +620,9 @@ impl Bar {
                     .retarget([right], wall, right_takes, Easing::Glide);
                 marker.to = content.active;
                 // The glitching tube degausses where the marker is going.
-                self.tube.degauss_now(x + w / 2.0);
+                if Drawn::of(draw.style) == Drawn::Tube(tube::Kind::Glitch) {
+                    self.tube.degauss_now(x + w / 2.0);
+                }
             }
             _ => self.marker = Some(Marker::at(content.active, (x, x + w))),
         }
@@ -615,6 +631,17 @@ impl Bar {
     /// Where the bar was last drawn, in logical pixels from the screen's corner.
     pub fn area(&self) -> Rectangle<f64, Logical> {
         self.at
+    }
+
+    /// Whether `at`, in logical pixels from the screen's corner, is on the bar's glass: anywhere
+    /// on it, or on a bar of islands, on one of them, not the wallpaper between.
+    pub fn on_glass(&self, at: Point<f64, Logical>) -> bool {
+        self.at.contains(at)
+            && (self.islands.is_empty()
+                || self
+                    .islands
+                    .iter()
+                    .any(|&(left, right)| (left..=right).contains(&at.x)))
     }
 
     /// The clock the wind tunnel's air was last drawn at, seconds, which its lasers and smoke move
@@ -669,6 +696,9 @@ struct Painted {
     marker: Option<(f32, f32)>,
     /// What wants attention, its left and right edges in the bar's units.
     attention: Vec<(f32, f32)>,
+    /// Where the islands are, their left and right ends in the bar's units, on a bar of islands;
+    /// empty when its glass runs all the way across.
+    glass: Vec<(f32, f32)>,
     /// Logical pixels to one of the bar's units.
     unit: f64,
     /// What the tube's air flows round.
@@ -777,6 +807,9 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
             bar.target(Target::Dock, x, DOCK_SLOT);
         }
     }
+    // Where the bar's glass is, its left and right ends in its units: nowhere but the islands on
+    // them, and otherwise all of it.
+    let mut glass = Vec::new();
     if style == BarStyle::Islands {
         let islands = [
             (0.0, left_end),
@@ -784,8 +817,13 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
             (right, bar.wide - 8.0),
         ];
         paint_islands(&mut bar, place, &islands, rows)?;
+        glass = islands.to_vec();
     }
-    let bodies = tube::bodies(&bar.p.pixmap, f);
+    // Only the tubes' air flows round what's on the bar.
+    let bodies = match Drawn::of(style) {
+        Drawn::Tube(_) => tube::bodies(&bar.p.pixmap, f),
+        _ => tube::NO_BODIES,
+    };
     Some(Painted {
         pixmap: bar.p.pixmap,
         numbers: marker::Numbers {
@@ -798,6 +836,7 @@ fn paint(content: &Content, width: i32, scale: f64, style: BarStyle) -> Option<P
         targets: bar.targets,
         marker: at_rest,
         attention: bar.attention,
+        glass,
         unit: bar.unit,
         bodies,
         clock: (centre_x, centre_x + block_w),
@@ -1395,7 +1434,16 @@ mod tests {
             ..content()
         };
         let numbers = ["1", "2", "3", "4", "5"];
-        bar.follow(&at(0, &numbers), 1536, 1.25, 10.0, false);
+        bar.follow(
+            &at(0, &numbers),
+            1536,
+            &BarDraw {
+                scale: 1.25,
+                wall: 10.0,
+                reduced_motion: false,
+                ..draw(1536, BarStyle::Plain)
+            },
+        );
         assert_eq!(
             bar.marker.unwrap().sliding(10.0),
             None,
@@ -1406,7 +1454,16 @@ mod tests {
             (chips[0].1, chips[0].1 + chips[0].2),
             (chips[2].1, chips[2].1 + chips[2].2),
         );
-        bar.follow(&at(2, &numbers), 1536, 1.25, 10.0, false);
+        bar.follow(
+            &at(2, &numbers),
+            1536,
+            &BarDraw {
+                scale: 1.25,
+                wall: 10.0,
+                reduced_motion: false,
+                ..draw(1536, BarStyle::Plain)
+            },
+        );
         let marker = bar.marker.unwrap();
         let (left, right) = marker.sliding(10.15).unwrap();
         assert!(right - left > from.1 - from.0, "stretched on the way");
@@ -1415,15 +1472,41 @@ mod tests {
         assert_eq!(marker.left.value(10.0 + MARKER_TRAIL)[0] as f32, to.0);
         assert_eq!(marker.right.value(10.0 + MARKER_TRAIL)[0] as f32, to.1);
         // Sent back mid-slide, it sets off from where it's drawn.
-        bar.follow(&at(0, &numbers), 1536, 1.25, 10.15, false);
+        bar.follow(
+            &at(0, &numbers),
+            1536,
+            &BarDraw {
+                scale: 1.25,
+                wall: 10.15,
+                reduced_motion: false,
+                ..draw(1536, BarStyle::Plain)
+            },
+        );
         let (l, r) = bar.marker.unwrap().sliding(10.15).unwrap();
         assert!((l - left).abs() < 1e-3 && (r - right).abs() < 1e-3);
         // With reduced motion it jumps.
-        bar.follow(&at(4, &numbers), 1536, 1.25, 10.2, true);
+        bar.follow(
+            &at(4, &numbers),
+            1536,
+            &BarDraw {
+                scale: 1.25,
+                wall: 10.2,
+                reduced_motion: true,
+                ..draw(1536, BarStyle::Plain)
+            },
+        );
         assert_eq!(bar.marker.unwrap().sliding(10.2), None);
         // On a narrow bar, where only the one in front shows its name, it heads for that name.
         let long = ["Messages", "Browsing", "Documents", "Music", "Terminal"];
-        bar.follow(&at(1, &long), 400, 1.0, 11.0, false);
+        bar.follow(
+            &at(1, &long),
+            400,
+            &BarDraw {
+                scale: 1.0,
+                wall: 11.0,
+                ..draw(400, BarStyle::Plain)
+            },
+        );
         let chips = workspace_chips(&at(1, &long), design_width(400, 1.0));
         assert_eq!(chips[0].0, "1");
         assert_eq!(
@@ -1431,7 +1514,16 @@ mod tests {
             chips[1].1 + chips[1].2
         );
         // A workspace the bar has no chip for has no marker.
-        bar.follow(&at(7, &numbers), 1536, 1.25, 12.0, false);
+        bar.follow(
+            &at(7, &numbers),
+            1536,
+            &BarDraw {
+                scale: 1.25,
+                wall: 12.0,
+                reduced_motion: false,
+                ..draw(1536, BarStyle::Plain)
+            },
+        );
         assert!(bar.marker.is_none());
     }
 
@@ -1743,7 +1835,9 @@ mod tests {
         let tube = paint(&content, 1536, 1.0, BarStyle::Tube).unwrap();
         let plain = paint(&content, 1536, 1.0, BarStyle::Plain).unwrap();
         assert_eq!(tube.pixmap.data(), plain.pixmap.data());
-        assert_eq!(tube.bodies, plain.bodies);
+        // Only the tube looks for what its air flows round; the focus bar skips the work.
+        assert!(tube.bodies.iter().any(|body| body.0 >= 0.0));
+        assert_eq!(plain.bodies, tube::NO_BODIES);
     }
 
     #[test]
@@ -1769,6 +1863,26 @@ mod tests {
     }
 
     #[test]
+    fn on_islands_only_the_islands_are_glass_to_knock_on() {
+        let islands = draw(1536, BarStyle::Islands);
+        let mut bar = Bar::default();
+        bar.lay_out(content(), &islands);
+        let y = bar.area().loc.y + 10.0;
+        let clock = bar.area_of(Target::Clock).unwrap();
+        let middle = clock.loc.x + clock.size.w / 2.0;
+        assert!(bar.on_glass((middle, y).into()), "on the clock's island");
+        assert!(
+            !bar.on_glass((middle / 2.0 + 100.0, y).into()),
+            "not between the islands"
+        );
+        // Any other bar is glass all the way across.
+        let strip = draw(1536, BarStyle::FloatingStrip);
+        let mut whole = Bar::default();
+        whole.lay_out(content(), &strip);
+        assert!(whole.on_glass((middle / 2.0 + 100.0, y).into()));
+    }
+
+    #[test]
     fn the_wind_tunnels_air_moves_unless_motion_is_reduced() {
         for reduced_motion in [false, true] {
             let tunnel = BarDraw {
@@ -1785,6 +1899,24 @@ mod tests {
 
     #[test]
     fn a_change_of_workspace_degausses_the_tube_where_the_marker_goes_unless_motion_is_reduced() {
+        // Only the glitching tube degausses, so no other style leaves one waiting for it.
+        for style in BarStyle::ALL {
+            let other = draw(1536, style);
+            let mut bar = Bar::default();
+            bar.lay_out(content(), &other);
+            bar.lay_out(
+                Content {
+                    active: 3,
+                    ..content()
+                },
+                &other,
+            );
+            assert_eq!(
+                bar.tube.degauss_asked(),
+                style == BarStyle::GlitchTube,
+                "{style:?}"
+            );
+        }
         for reduced_motion in [false, true] {
             let tube = BarDraw {
                 reduced_motion,

@@ -114,6 +114,9 @@ const NOWHERE: (f32, f32) = (-1.0e4, -1.0e4 + 1.0);
 /// where there are fewer than `BODIES`.
 pub type Bodies = [(f32, f32); BODIES];
 
+/// No bodies at all: for a bar that isn't a tube.
+pub const NO_BODIES: Bodies = [NOWHERE; BODIES];
+
 /// The groups of things on the bar in `pixmap`, painted at `f` screen pixels to a unit: runs of
 /// columns with anything bright in them between the bar's top and foot, those closer than
 /// `BODY_GAP` taken as one, and the nearest two joined until there are no more than `BODIES`.
@@ -810,6 +813,20 @@ fn signal(t: f64) -> [f32; 4] {
     [roll as f32, sync, n as f32, step]
 }
 
+/// The signal the tube of `kind` shows at the air's time `t`: none on the tube with air, and on
+/// the glitching tube, holding still when it doesn't `move`, the quiet between glitches, never
+/// part-way through one.
+fn shown_signal(kind: Kind, moves: bool, t: f64) -> [f32; 4] {
+    match kind {
+        Kind::Glitch if moves => signal(t),
+        Kind::Glitch => {
+            let [_, _, n, step] = signal(t);
+            [1.0e4, 0.0, n, step]
+        }
+        Kind::Air => [1.0e4, 0.0, 0.0, 0.0],
+    }
+}
+
 /// Whether the glitching tube's signal is moving smoothly at the air's time `t`, the glow rolling
 /// through or the sync wobbling, so it is drawn at the display's own rate rather than ten times a
 /// second.
@@ -888,6 +905,7 @@ impl Tube {
         self.picture = None;
         self.old = None;
         self.atlas = None;
+        self.degauss = Degauss::None;
         shader::release::<Program, GlesTexProgram>(renderer);
         shader::release::<MapProgram, GlesTexProgram>(renderer);
         shader::release::<FlowProgram, GlesPixelProgram>(renderer);
@@ -983,10 +1001,7 @@ impl Tube {
                 age,
                 f32::from(u8::from(look.kind == Kind::Glitch)),
             ],
-            signal: match look.kind {
-                Kind::Glitch => signal(at),
-                Kind::Air => [1.0e4, 0.0, 0.0, 0.0],
-            },
+            signal: shown_signal(look.kind, look.moves, at),
             degauss: degauss
                 .filter(|_| look.kind == Kind::Glitch)
                 .unwrap_or([NO_DEGAUSS, 0.0]),
@@ -1179,6 +1194,22 @@ mod tests {
         // The air's clock wraps on whole cycles of both, so neither is cut short there.
         assert_eq!(WRAP % SYNC_CYCLE, 0.0);
         assert_eq!(WRAP % ROLL_EVERY, 0.0);
+    }
+
+    #[test]
+    fn holding_still_the_glitch_tube_never_freezes_part_way_through_a_glitch() {
+        let mut t = 0.0;
+        let mut checked = 0;
+        while t < WRAP {
+            if signal_busy(t) {
+                let [roll, sync, _, _] = shown_signal(Kind::Glitch, false, t);
+                assert!(roll > 1.0e3 && sync == 0.0, "quiet at {t}");
+                assert_eq!(shown_signal(Kind::Glitch, true, t), signal(t));
+                checked += 1;
+            }
+            t += 0.05;
+        }
+        assert!(checked > 0);
     }
 
     #[test]

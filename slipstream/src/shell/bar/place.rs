@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_keep_the_same_gap_below_the_bar_in_every_style_and_scale() {
+    fn windows_keep_the_gap_below_the_bar_to_a_device_pixel_in_every_style_and_scale() {
         for style in [
             BarStyle::Plain,
             BarStyle::Standard,

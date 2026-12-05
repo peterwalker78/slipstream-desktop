@@ -71,7 +71,7 @@ impl Slipstream {
         self.drawn
             .chromes
             .get(&screen.output.name())
-            .is_some_and(|chrome| chrome.bar.area().contains(local))
+            .is_some_and(|chrome| chrome.bar.on_glass(local))
     }
 
     /// A hint at the rave on the screen with `pos`, `share` of the way from the first to the last:

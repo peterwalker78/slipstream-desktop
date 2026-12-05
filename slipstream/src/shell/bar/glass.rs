@@ -845,7 +845,13 @@ impl Air {
     /// otherwise it is drawn as it was at the last fifteenth of a second, so the screen is woken
     /// only that often. Standing still, the time holds. Says the time to draw at.
     fn advance(&mut self, now: f64, moves: bool, marker: Option<f32>, camera: f64) -> f64 {
-        let slid = self.camera.map_or(0.0, |was| camera - was);
+        // After a pause (the bar hidden, or another style), what the view did meanwhile isn't a
+        // slide to follow.
+        let fresh = self.last.is_some_and(|last| now - last <= STEP_MOST);
+        let slid = self
+            .camera
+            .filter(|_| fresh)
+            .map_or(0.0, |was| camera - was);
         self.camera = Some(camera);
         let step = self.last.map(|last| (now - last).clamp(0.0, STEP_MOST));
         let pace = step
@@ -1286,6 +1292,18 @@ mod tests {
             air.advance(14.0 + 0.4 * k, true, Some(60.0), 1.0 - slide(k));
         }
         assert!(air.drawn_drift().abs() < 1e-9);
+    }
+
+    #[test]
+    fn after_a_pause_what_the_view_did_meanwhile_is_not_a_slide_to_follow() {
+        let mut air = Air::starting_at(100.0);
+        moved(&mut air, 10.0, 1.0, 60.0);
+        let before = air.drawn_drift();
+        // The bar was hidden for two seconds while the view went three workspaces on.
+        let at = air.advance(13.0, true, Some(60.0), 3.0);
+        assert_eq!(air.drawn_drift(), before, "no lurch sideways");
+        let next = air.advance(13.0 + 1.0 / 60.0, true, Some(60.0), 3.0);
+        assert!(next - at < 0.1, "no rush either");
     }
 
     #[test]

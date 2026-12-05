@@ -243,7 +243,7 @@ impl QuickSettings {
         self.open
     }
 
-    /// Opens at `now`, coming out of the bar under `hang`.
+    /// Opens at `now`, in place.
     pub fn open(&mut self, now: f64) {
         self.open = true;
         self.opened_at = now;

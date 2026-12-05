@@ -1363,7 +1363,8 @@ struct Warmed;
 /// Compiling them and drawing the club for the first time is slow enough to stall a frame for most
 /// of a second, so that's done once ahead of time, where a pause goes unseen, and let go: the
 /// driver keeps what it built in its shader cache on disk, and compiling again from the hints takes
-/// it from there.
+/// it from there. Every bar's glass can start the rave, so every session pays for that one
+/// compile, which the driver hands back only in part.
 pub fn warm(renderer: &mut GlesRenderer, wanted: bool) {
     let ahead = renderer.egl_context().user_data().get::<Warmed>().is_none();
     if ahead {

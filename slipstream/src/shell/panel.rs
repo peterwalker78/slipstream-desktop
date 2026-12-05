@@ -10,8 +10,7 @@ use crate::{
 
 /// What a card is drawn for: the screen's logical size and scale, the time on whichever clock
 /// the card animates by, and three of the colours from the settings: the accent, for what's on,
-/// the secondary colour, for what wants attention, and the focus ring's, which lights the slot a
-/// panel comes out of and its drawer's leading edge.
+/// the secondary colour, for what wants attention, and the focus ring's.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {
     pub size: smithay::utils::Size<i32, smithay::utils::Logical>,
