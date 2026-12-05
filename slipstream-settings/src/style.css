@@ -113,14 +113,15 @@ window.slipstream-settings headerbar windowcontrols button {
   color: #aeb3bf;
 }
 
-.card > .row.abilities > .row-sub:first-child {
-  font-weight: 700;
-  margin-bottom: 2px;
-}
-
 /* What running outside the sandbox allows, under the line that says so, in line with its words. */
 .abilities .means {
-  margin: 2px 0 4px 22px;
+  margin: 2px 0 4px 0;
+}
+
+/* A line of a plugin's review: one thing it can do, or one place it shows. */
+.card > .row.line {
+  min-height: 0;
+  padding: 8px 16px;
 }
 
 .abilities image,

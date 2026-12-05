@@ -19,8 +19,8 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
     let page = page(
         "Plugins",
         "Little apps that add a card to the panel beside the clock. Each runs in a sandbox and \
-         can do only what its card here says. If one changes, it stays off until you turn it on \
-         again.",
+         can do only what its review here says. If one changes, it stays off until you turn it \
+         on again.",
     );
     let list = gtk::Box::new(gtk::Orientation::Vertical, 18);
     page.append(&list);
@@ -30,51 +30,24 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
 
 /// The page's groups, built again whenever a plugin is added, removed or turned on or off.
 fn fill(list: &gtk::Box, store: &Store) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
+    clear(list, true);
     let settings = store.get();
     let refill = refiller(list, store, fill);
 
     let add = group(list, "Add a plugin");
     add_rows(&add, refill.clone());
+    let link = gtk::LinkButton::with_label(HOW_TO, "How to write one");
+    row(
+        &add,
+        "Make your own",
+        Some("A plugin is a small program, with a plugin.toml saying what it needs."),
+        &link,
+    );
 
     let yours = cards(list, "Your plugins");
-    // Folders that aren't plugins go here, between the plugins and what a plugin can do.
+    // Folders that aren't plugins go here, under the plugins.
     let skipped = gtk::Box::new(gtk::Orientation::Vertical, 18);
     list.append(&skipped);
-
-    let about = group(list, "What a plugin can do");
-    let link = gtk::LinkButton::with_label(HOW_TO, "How to write one");
-    row(&about, "Make your own", None, &link);
-    // What each verdict beside a plugin's name means, a row each, in its own colour.
-    for (care, means) in [
-        (
-            plugins::Care::Safe,
-            "Nothing it sees can leave this computer.",
-        ),
-        (
-            plugins::Care::Thought,
-            "It can see something private, or reach beyond itself. Think about who made it.",
-        ),
-        (
-            plugins::Care::Full,
-            "It runs outside the sandbox, as a program you install yourself does.",
-        ),
-    ] {
-        let line = gtk::Box::builder().spacing(14).css_classes(["row"]).build();
-        // A column as wide as the widest, so the meanings line up.
-        let column = gtk::Box::builder().width_request(130).build();
-        let verdict = verdict_label(care);
-        verdict.set_valign(gtk::Align::Center);
-        column.append(&verdict);
-        line.append(&column);
-        let says = label(means, "row-sub");
-        says.set_hexpand(true);
-        says.set_valign(gtk::Align::Center);
-        line.append(&says);
-        about.append(&line);
-    }
 
     // Plugin folders are read and fingerprinted off the GTK thread, since a big one takes a
     // while; the rows go in once that's done, unless the page has been built again meanwhile.
@@ -101,17 +74,8 @@ fn fill(list: &gtk::Box, store: &Store) {
                 &gtk::Box::new(gtk::Orientation::Horizontal, 0),
             );
         }
-        for (plugin, taken, explained) in &looked.plugins {
-            let taken = taken.as_deref();
-            plugin_card(
-                &yours,
-                &store,
-                plugin,
-                taken,
-                explained,
-                &settings,
-                refill.clone(),
-            );
+        for found in looked.plugins {
+            plugin_card(&yours, &list, &store, found, &settings, refill.clone());
         }
         if !looked.problems.is_empty() {
             let group = group(&skipped, "Folders that aren't plugins");
@@ -132,8 +96,29 @@ fn fill(list: &gtk::Box, store: &Store) {
 /// and the folders that aren't plugins.
 #[derive(Default)]
 struct Looked {
-    plugins: Vec<(Plugin, Option<String>, Vec<String>)>,
+    plugins: Vec<Found>,
     problems: Vec<String>,
+}
+
+/// A plugin, why it's held over its keyword if it is, and what a held plugin's update means.
+type Found = (Plugin, Option<String>, Vec<String>);
+
+/// Empties the page's list, and shows the page's own heading or hides it, as a plugin's review
+/// has a heading of its own.
+fn clear(list: &gtk::Box, heading: bool) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    if let Some(top) = list.parent().and_then(|page| page.first_child()) {
+        top.set_visible(heading);
+    }
+    // Each starts at its top.
+    if let Some(scrolled) = list
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+    {
+        scrolled.vadjustment().set_value(0.0);
+    }
 }
 
 /// Looks at every plugin folder, as `approved` says each was turned on.
@@ -282,27 +267,9 @@ fn card(cards: &gtk::Box) -> gtk::Box {
     card
 }
 
-/// A plugin's card. On top, its name, how safe it is and its switch; under that, anything that
-/// stops the switch, then what it can do, then where its headline goes and removing it.
-/// `taken` says why it's held over its keyword, and `explained` what a held plugin's update means.
-fn plugin_card(
-    cards: &gtk::Box,
-    store: &Store,
-    plugin: &Plugin,
-    taken: Option<&str>,
-    explained: &[String],
-    settings: &Settings,
-    refill: impl Fn() + Clone + 'static,
-) {
-    let card = card(cards);
-    let on = settings.plugins.is_on(&plugin.id);
-    let held = on
-        && (taken.is_some()
-            || !settings
-                .plugins
-                .runs(plugin, approval::load(&plugin.id).as_ref()));
-    // What it can do, each with a picture and how much thought it deserves: the commands it
-    // adds run as you whenever they're run, so they count too.
+/// What a plugin can do, each with a picture and how much thought it deserves, most thought
+/// first: the commands it adds run as you whenever they're run, so they count too.
+fn abilities(plugin: &Plugin, on: bool) -> Vec<plugins::Ability> {
     let mut abilities = plugin.manifest.abilities();
     // A folder it changes that isn't there yet is made as it is switched on.
     if !on && !plugins::missing_write_folders(&plugin.manifest).is_empty() {
@@ -331,6 +298,98 @@ fn plugin_card(
             care: plugins::Care::Full,
         });
     }
+    abilities.sort_by_key(|ability| std::cmp::Reverse(ability.care));
+    abilities
+}
+
+/// The most thought anything it can do deserves.
+fn care_of(abilities: &[plugins::Ability]) -> plugins::Care {
+    abilities
+        .iter()
+        .map(|ability| ability.care)
+        .max()
+        .unwrap_or(plugins::Care::Safe)
+}
+
+/// What it can do in one line: the thing that deserves the most thought, and how many more.
+fn summary(abilities: &[plugins::Ability]) -> String {
+    let Some(first) = abilities.first() else {
+        return String::new();
+    };
+    let first = if first.what == plugins::What::Everything && abilities.len() == 1 {
+        "Runs outside the sandbox, so it can do anything you can"
+    } else {
+        first.says.trim_end_matches('.')
+    };
+    match abilities.len() {
+        1 => format!("{first}."),
+        2 => format!("{first}, and one more thing."),
+        n => format!("{first}, and {} more things.", n - 1),
+    }
+}
+
+/// Why its switch is off or can't stay on, if it is: held over its keyword, updated, too big to
+/// check, or no sandbox to run it in.
+fn notices(plugin: &Plugin, taken: Option<&str>, held: bool) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Some(why) = taken {
+        said.push(format!("{why}."));
+    } else if held {
+        said.push("Updated, so it's off until you turn it on again.".to_string());
+    }
+    if let Some(why) = &plugin.too_big {
+        said.push(format!(
+            "Too big to check: {why}. It can't be turned on until it holds less."
+        ));
+    }
+    if !plugin.manifest.unconfined()
+        && let Err(why) = slipstream_config::plugins::sandbox::bwrap()
+    {
+        said.push(format!("{why}."));
+    }
+    said
+}
+
+/// Whether it is on in the settings but held off, as it has changed since it was turned on.
+fn held(plugin: &Plugin, taken: Option<&str>, settings: &Settings) -> bool {
+    settings.plugins.is_on(&plugin.id)
+        && (taken.is_some()
+            || !settings
+                .plugins
+                .runs(plugin, approval::load(&plugin.id).as_ref()))
+}
+
+/// Turns it on as it was shown: its fingerprint and what it asks for are kept, to compare an
+/// update with. If the folder has changed since, the compositor holds it.
+fn turn_on(store: &Store, plugin: &Plugin) {
+    if plugin.too_big.is_some() {
+        return;
+    }
+    // Without its folder it runs all the same, and the folder can be made by hand.
+    let _ = plugins::make_write_folders(&plugin.manifest);
+    let _ = approval::save(plugin);
+    let fingerprint = Some(plugin.fingerprint.clone());
+    store.change(|settings| settings.plugins.set_on(&plugin.id, fingerprint));
+}
+
+/// A plugin's card: its name, how safe it is and its switch, then one plain line saying what it
+/// can do, or why it's off, with a button to its review. Turning on anything that deserves a
+/// thought, or an update, goes through the review first.
+fn plugin_card(
+    cards: &gtk::Box,
+    list: &gtk::Box,
+    store: &Store,
+    found: Found,
+    settings: &Settings,
+    refill: impl Fn() + Clone + 'static,
+) {
+    let found = std::rc::Rc::new(found);
+    let (plugin, taken, _) = &*found;
+    let card = card(cards);
+    let on = settings.plugins.is_on(&plugin.id);
+    let held = held(plugin, taken.as_deref(), settings);
+    let abilities = abilities(plugin, on);
+    let care = care_of(&abilities);
 
     // Centred, as every control in the row is: a switch left to fill the row's height is drawn
     // stretched.
@@ -340,83 +399,157 @@ fn plugin_card(
         .valign(gtk::Align::Center)
         .build();
     {
-        let (store, shown, refill) = (store.clone(), plugin.clone(), refill.clone());
+        let (store, list, found, refill) = (
+            store.clone(),
+            list.downgrade(),
+            found.clone(),
+            refill.clone(),
+        );
         switch.connect_state_set(move |_, turned_on| {
-            // What is approved is what this card showed: its fingerprint, and what it asks for,
-            // kept to compare an update with. If the folder has changed since, the compositor
-            // holds it.
-            if turned_on {
-                if shown.too_big.is_some() {
-                    return gtk::glib::Propagation::Stop;
-                }
-                // Without its folder it runs all the same, and the folder can be made by hand.
-                let _ = plugins::make_write_folders(&shown.manifest);
-                let _ = approval::save(&shown);
-            } else {
-                approval::forget(&shown.id);
+            let plugin = &found.0;
+            if turned_on && (care != plugins::Care::Safe || held) {
+                // Read before it runs: the review has the Turn on button.
+                let (store, list, found) = (store.clone(), list.clone(), found.clone());
+                gtk::glib::idle_add_local_once(move || {
+                    if let Some(list) = list.upgrade() {
+                        review(&list, &store, &found, true);
+                    }
+                });
+                return gtk::glib::Propagation::Stop;
             }
-            let fingerprint = turned_on.then(|| shown.fingerprint.clone());
-            store.change(|settings| settings.plugins.set_on(&shown.id, fingerprint));
+            if turned_on {
+                turn_on(&store, plugin);
+            } else {
+                approval::forget(&plugin.id);
+                store.change(|settings| settings.plugins.set_on(&plugin.id, None));
+            }
             refill();
             gtk::glib::Propagation::Proceed
         });
     }
+    let controls = gtk::Box::builder().spacing(14).build();
+    if on && !held {
+        controls.append(&glance_choice(store, &plugin.id, settings, refill.clone()));
+    }
+    controls.append(&switch);
     let description = plugin.manifest.description.trim();
-    let sub = row(&card, &plugin.manifest.name, Some(description), &switch)
+    let sub = row(&card, &plugin.manifest.name, Some(description), &controls)
         .expect("the row has a line of explanation");
     // A plugin with nothing to say about itself has only its name.
     sub.set_visible(!description.is_empty());
     if let Some(text) = sub.parent().and_downcast::<gtk::Box>() {
-        // The program it runs, for anyone who wants to look it up.
-        text.set_tooltip_text(Some(&format!("Runs {}", plugin.manifest.exec.join(" "))));
-        // The verdict beside the name: the most thought anything it can do deserves.
-        let care = abilities
-            .iter()
-            .map(|ability| ability.care)
-            .max()
-            .unwrap_or(plugins::Care::Safe);
-        if let Some(title) = text.first_child() {
-            let named = gtk::Box::builder().spacing(10).build();
-            text.remove(&title);
-            named.append(&title);
-            let verdict = verdict_label(care);
-            verdict.set_valign(gtk::Align::Center);
-            named.append(&verdict);
-            text.prepend(&named);
+        named_with_verdict(&text, care);
+    }
+
+    // One line: why it's off if something stops it, otherwise what it can do.
+    let said = notices(plugin, taken.as_deref(), held);
+    let line = if said.is_empty() {
+        summary(&abilities)
+    } else {
+        said.join(" ")
+    };
+    let open = gtk::Button::with_label(if held {
+        "Review the change"
+    } else if on {
+        "Details"
+    } else {
+        "Review"
+    });
+    open.set_valign(gtk::Align::Center);
+    {
+        let (store, list) = (store.clone(), list.downgrade());
+        open.connect_clicked(move |_| {
+            if let Some(list) = list.upgrade() {
+                review(&list, &store, &found, false);
+            }
+        });
+    }
+    let foot = gtk::Box::builder().spacing(12).css_classes(["row"]).build();
+    let says = label(&line, "row-sub");
+    says.set_hexpand(true);
+    says.set_valign(gtk::Align::Center);
+    foot.append(&says);
+    foot.append(&open);
+    card.append(&foot);
+}
+
+/// Puts the verdict pill beside the name at the top of `text`, a row's title and explanation.
+fn named_with_verdict(text: &gtk::Box, care: plugins::Care) {
+    if let Some(title) = text.first_child() {
+        let named = gtk::Box::builder().spacing(10).build();
+        text.remove(&title);
+        named.append(&title);
+        let verdict = verdict_label(care);
+        verdict.set_valign(gtk::Align::Center);
+        named.append(&verdict);
+        text.prepend(&named);
+    }
+}
+
+/// What each verdict means, said at the top of a plugin's review.
+fn verdict_means(care: plugins::Care) -> &'static str {
+    match care {
+        plugins::Care::Safe => "Nothing it sees can leave this computer.",
+        plugins::Care::Thought => {
+            "It can see something private, or reach beyond itself. Think about who made it."
+        }
+        plugins::Care::Full => {
+            "It runs outside the sandbox, as a program you install yourself does."
         }
     }
+}
 
-    // Why the switch is off, or can't stay on, straight under it.
-    if let Some(why) = taken {
-        notice(&card, &format!("{why}."), &[]);
-    } else if held {
-        notice(
-            &card,
-            "Updated, so it's off until you turn it on again.",
-            explained,
-        );
-    }
-    if let Some(why) = &plugin.too_big {
-        notice(
-            &card,
-            &format!("Too big to check: {why}. It can't be turned on until it holds less."),
-            &[],
-        );
-    }
-    if !plugin.manifest.unconfined()
-        && let Err(why) = slipstream_config::plugins::sandbox::bwrap()
+/// A plugin's review, in place of the list: everything it can do, each with its picture, where
+/// it shows, what it runs, and removing it. When it's off or held, Turn on is at the foot;
+/// `asked` says the switch brought it here.
+fn review(list: &gtk::Box, store: &Store, found: &Found, asked: bool) {
+    let (plugin, taken, explained) = found;
+    clear(list, false);
+    let settings = store.get();
+    let refill = refiller(list, store, fill);
+    let on = settings.plugins.is_on(&plugin.id);
+    let held = held(plugin, taken.as_deref(), &settings);
+    let abilities = abilities(plugin, on);
+    let care = care_of(&abilities);
+
+    let back = gtk::Button::with_label("Back to Plugins");
+    back.set_halign(gtk::Align::Start);
     {
-        notice(&card, &format!("{why}."), &[]);
+        let refill = refill.clone();
+        back.connect_clicked(move |_| refill());
+    }
+    list.append(&back);
+
+    let heading = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    heading.append(&label(&plugin.manifest.name, "page-title"));
+    named_with_verdict(&heading, care);
+    let description = plugin.manifest.description.trim();
+    if !description.is_empty() {
+        heading.append(&label(description, "page-sub"));
+    }
+    list.append(&heading);
+
+    let means = group(list, care.verdict());
+    let line = gtk::Box::builder().css_classes(["row"]).build();
+    let says = label(verdict_means(care), "row-sub");
+    says.set_hexpand(true);
+    line.append(&says);
+    means.append(&line);
+    for said in notices(plugin, taken.as_deref(), held) {
+        let details: &[String] = if said.starts_with("Updated") {
+            explained
+        } else {
+            &[]
+        };
+        notice(&means, &said, details);
     }
 
-    let can = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(3)
-        .css_classes(["row", "abilities"])
-        .build();
-    can.append(&label("What it can do", "row-sub"));
+    let can = group(list, "What it can do");
     for ability in &abilities {
-        let line = gtk::Box::builder().spacing(8).build();
+        let line = gtk::Box::builder()
+            .spacing(10)
+            .css_classes(["row", "abilities", "line"])
+            .build();
         let icon = gtk::Image::from_icon_name(match ability.what {
             plugins::What::Nothing => "security-high-symbolic",
             plugins::What::Files => "folder-symbolic",
@@ -436,14 +569,15 @@ fn plugin_card(
         icon.add_css_class(care_class(ability.care));
         icon.set_valign(gtk::Align::Start);
         line.append(&icon);
-        let says = label(&ability.says, "row-sub");
-        says.set_hexpand(true);
-        says.add_css_class(care_class(ability.care));
-        line.append(&says);
-        can.append(&line);
+        let text = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(3)
+            .hexpand(true)
+            .build();
+        text.append(&label(&ability.says, "row-sub"));
         // Outside the sandbox, what that means, plainly, under the line that says so.
         if ability.what == plugins::What::Everything {
-            let means = gtk::Box::builder()
+            let points = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(3)
                 .css_classes(["means"])
@@ -456,25 +590,24 @@ fn plugin_card(
                 let says = label(power, "row-sub");
                 says.set_hexpand(true);
                 point.append(&says);
-                means.append(&point);
+                points.append(&point);
             }
-            means.append(&label(plugins::NOT_AS_ROOT, "row-sub"));
-            can.append(&means);
+            points.append(&label(plugins::NOT_AS_ROOT, "row-sub"));
+            text.append(&points);
         }
+        line.append(&text);
+        can.append(&line);
     }
-    card.append(&can);
 
     // Where it shows up besides its card: a tile, a keyword in the explorer, keys of yours.
     let adds = plugin.manifest.adds();
     if !adds.is_empty() {
-        let shows = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(3)
-            .css_classes(["row", "abilities"])
-            .build();
-        shows.append(&label("Where it shows", "row-sub"));
+        let shows = group(list, "Where it shows");
         for says in adds {
-            let line = gtk::Box::builder().spacing(8).build();
+            let line = gtk::Box::builder()
+                .spacing(10)
+                .css_classes(["row", "abilities", "line"])
+                .build();
             let icon = gtk::Image::from_icon_name("view-grid-symbolic");
             icon.set_valign(gtk::Align::Start);
             line.append(&icon);
@@ -483,30 +616,22 @@ fn plugin_card(
             line.append(&says);
             shows.append(&line);
         }
-        card.append(&shows);
     }
 
-    // Where its headline goes, where it's installed and removing it, at the foot.
-    let foot = gtk::Box::builder().spacing(10).css_classes(["row"]).build();
-    if on && !held {
-        foot.append(&glance_choice(store, &plugin.id, settings, refill.clone()));
-    }
-    if !plugin.own {
-        let installed = if plugin.bundled {
-            "Comes with Slipstream".to_string()
-        } else {
-            format!("Installed for everyone in {}", plugin.dir.display())
-        };
-        let shared = label(&installed, "row-sub");
-        shared.set_valign(gtk::Align::Center);
-        // The room the row has, so it wraps only where it must.
-        shared.set_hexpand(true);
-        foot.append(&shared);
-    }
-    foot.append(&gtk::Box::builder().hexpand(true).build());
+    // What it runs, where it's installed, and removing it.
+    let about = group(list, "About it");
+    let installed = if plugin.bundled {
+        "Comes with Slipstream".to_string()
+    } else if plugin.own {
+        "In your plugins folder".to_string()
+    } else {
+        format!("Installed for everyone in {}", plugin.dir.display())
+    };
+    let runs = format!("Runs {}", plugin.manifest.exec.join(" "));
     if plugin.own {
         let remove = remove_button();
         let (store, id, dir) = (store.clone(), plugin.id.clone(), plugin.dir.clone());
+        let refill = refill.clone();
         remove.connect_clicked(move |button| {
             if confirmed(button) {
                 store.change(|settings| settings.plugins.set_on(&id, None));
@@ -518,13 +643,52 @@ fn plugin_card(
                 refill();
             }
         });
-        foot.append(&remove);
+        row(&about, &installed, Some(&runs), &remove);
+    } else {
+        row(
+            &about,
+            &installed,
+            Some(&runs),
+            &gtk::Box::new(gtk::Orientation::Horizontal, 0),
+        );
     }
-    card.append(&foot);
+
+    // Turning it on, for one that's off or held. One that's on turns off on its card.
+    if !on || held {
+        let foot = gtk::Box::builder().spacing(10).build();
+        let later = gtk::Button::with_label(if asked { "Not now" } else { "Back" });
+        {
+            let refill = refill.clone();
+            later.connect_clicked(move |_| refill());
+        }
+        let turn = gtk::Button::with_label(match care {
+            plugins::Care::Full => "Turn on with full access",
+            _ => "Turn on",
+        });
+        turn.add_css_class("suggested-action");
+        turn.set_sensitive(plugin.too_big.is_none());
+        {
+            let (store, plugin) = (store.clone(), plugin.clone());
+            turn.connect_clicked(move |_| {
+                turn_on(&store, &plugin);
+                refill();
+            });
+        }
+        let says = label("You can turn it off again any time.", "row-sub");
+        says.set_hexpand(true);
+        says.set_valign(gtk::Align::Center);
+        foot.append(&says);
+        foot.append(&later);
+        foot.append(&turn);
+        list.append(&foot);
+        if asked {
+            turn.grab_focus();
+        }
+    }
 }
 
-/// A line in the plugin's card, in the colour of what wants attention, saying why its switch is
-/// off; `details` go under it in smaller print.
+/// A line in a plugin's review, with the picture of what wants attention, saying why its switch
+/// is off; `details` go under it.
 fn notice(card: &gtk::Box, says: &str, details: &[String]) {
     let notice = gtk::Box::builder()
         .spacing(8)
@@ -539,9 +703,7 @@ fn notice(card: &gtk::Box, says: &str, details: &[String]) {
         .spacing(3)
         .hexpand(true)
         .build();
-    let said = label(says, "row-sub");
-    said.add_css_class("needed");
-    text.append(&said);
+    text.append(&label(says, "row-sub"));
     if !details.is_empty() {
         text.append(&label(&details.join("\n"), "row-sub"));
     }
