@@ -22,11 +22,14 @@
 //! glass shows each a second time, faintly, a little below it, as a pane's back face does, and
 //! carries their light out to its top and foot. When the marker moves, its wake goes with it.
 //!
-//! What can be worked out once is: a small map under the picture, worked out only when the
-//! picture is painted, holds the glow round lit things and how near each spot is to text. The air
-//! is drawn fifteen times a second and holds still while the desktop is fading, with reduced
-//! motion, and in the power saver mode, so then it never wakes the screen. Every screen has its own
-//! air.
+//! What can be worked out once is, each time the picture is painted, into rows under it: the flow
+//! (the stream function at every pixel, how fast it changes and whether the pixel is inside a
+//! body), and a small map of the glow round lit things and how near each spot is to text. Each
+//! frame then only reads them, adds the sway and the puffs, and skips the air altogether over
+//! text. The air
+//! is drawn ten times a second on the screen with the keyboard, and holds still on the others,
+//! while the desktop is fading, with reduced motion, and in the power saver mode, so then it never
+//! wakes the screen.
 
 use resvg::tiny_skia::Pixmap;
 use smithay::{
@@ -34,7 +37,7 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             Bind, Color32F, Frame, ImportMem, Offscreen, Renderer,
-            gles::{GlesError, GlesRenderer, GlesTexProgram, GlesTexture},
+            gles::{GlesError, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture},
         },
     },
     utils::{Logical, Physical, Rectangle, Size, Transform},
@@ -43,17 +46,18 @@ use smithay::{
 use crate::effects::shader::{self, Shaded, Values};
 
 /// How often the air is drawn, a second.
-pub const STEPS: f64 = 15.0;
+pub const STEPS: f64 = 10.0;
 /// The air's own clock starts again from zero after this many seconds, which every period of its
 /// motion divides, so nothing jumps when it does; short enough that the shader's numbers stay
 /// exact.
-const WRAP: f64 = 180.0;
+const WRAP: f64 = 270.0;
 /// The longest step the air takes between two frames, so a stall doesn't throw it forward.
 const STEP_MOST: f64 = 0.25;
 
 /// How fast the puffs travel downstream, in the bar's units a second, and the two lengths along
-/// the stream their brightness repeats over, which at that pace take 9 and 20 seconds to pass.
-const DRIFT: f32 = 30.0;
+/// the stream their brightness repeats over, which at that pace take 13.5 and 30 seconds to pass.
+/// A step of the air moves a puff `DRIFT / STEPS` units, two, which reads as smooth motion.
+const DRIFT: f32 = 20.0;
 const PUFF_A: f32 = 270.0;
 const PUFF_B: f32 = 600.0;
 /// How long the streamlines' two slow sways take, seconds.
@@ -81,6 +85,11 @@ pub(super) const AFTERGLOW: [f32; 3] = [0.064, 0.106, 0.072];
 const AFTERGLOW_LONG: f64 = 0.6;
 /// The age the shader is given when there is no old picture to fade.
 const NO_AFTERGLOW: f32 = 1.0e4;
+
+/// The flow is kept in its rows as the stream function, from `-STREAM_REACH` to `STREAM_REACH`, in
+/// two bytes, and how fast it changes, up to `GRADIENT_MOST`, in one.
+const STREAM_REACH: f32 = 40.0;
+const GRADIENT_MOST: f32 = 4.0;
 
 /// The map has one cell for this many screen pixels across, and this many down.
 const MAP_X: f32 = 4.0;
@@ -185,6 +194,70 @@ void main() {
 }
 "#;
 
+/// The flow's shader: at each screen pixel of the picture, the stream function of a steady flow
+/// from left to right past the bodies, how fast it changes and whether the pixel is inside one,
+/// packed into the bytes of the flow's rows. Its numbers are in the bar's units unless they say
+/// otherwise.
+const FLOW: &str = r#"
+precision highp float;
+varying vec2 v_coords;
+uniform float alpha;
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+// The picture's width and height in screen pixels, and screen pixels to one of the bar's units.
+uniform vec3 frame;
+// The bodies the air flows round, two to each, each its middle and half its width.
+uniform vec4 bodies_a;
+uniform vec4 bodies_b;
+uniform vec4 bodies_c;
+uniform vec4 bodies_d;
+
+// A body with its middle at `x` and half its width `half_w`: what it adds to the stream function
+// at `p`, for a steady flow past a round body stretched to its width; `inside` is set where `p` is
+// within it.
+float body(vec2 p, float x, float half_w, inout float inside) {
+    float k = BODY_HALF / max(half_w, BODY_HALF);
+    vec2 d = vec2((p.x - x) * k, p.y - BODY_Y);
+    float a = BODY_HALF * 1.05;
+    float r2 = max(dot(d, d), 1.0);
+    inside = max(inside, step(r2, a * a));
+    return -a * a * d.y / r2;
+}
+
+// The stream function at `p`: constant along each streamline.
+float stream(vec2 p, inout float inside) {
+    return p.y - BODY_Y
+        + body(p, bodies_a.x, bodies_a.y, inside)
+        + body(p, bodies_a.z, bodies_a.w, inside)
+        + body(p, bodies_b.x, bodies_b.y, inside)
+        + body(p, bodies_b.z, bodies_b.w, inside)
+        + body(p, bodies_c.x, bodies_c.y, inside)
+        + body(p, bodies_c.z, bodies_c.w, inside)
+        + body(p, bodies_d.x, bodies_d.y, inside)
+        + body(p, bodies_d.z, bodies_d.w, inside);
+}
+
+void main() {
+    vec2 p = v_coords * frame.xy / frame.z;
+    float inside = 0.0;
+    float s = stream(p, inside);
+    float ignore = 0.0;
+    float gx = stream(p + vec2(1.0 / frame.z, 0.0), ignore) - s;
+    float gy = stream(p + vec2(0.0, 1.0 / frame.z), ignore) - s;
+    // How fast it changes a unit, and the stream function in two bytes.
+    float g = length(vec2(gx, gy)) * frame.z;
+    float v = clamp((s + STREAM_REACH) / (2.0 * STREAM_REACH), 0.0, 0.99999);
+    float high = floor(v * 255.0) / 255.0;
+    gl_FragColor = vec4(high, fract(v * 255.0), clamp(g / GRADIENT_MOST, 0.0, 1.0), inside);
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        gl_FragColor = vec4(0.0, 0.2, 0.0, 0.2) + gl_FragColor * 0.8;
+#endif
+}
+"#;
+
 /// The bar's shader: the picture on the tube's face, its old picture fading, the glow from the
 /// map, and the air. Its colours are premultiplied, and the light is added to them without
 /// changing their alpha.
@@ -216,12 +289,6 @@ uniform vec4 frame;
 // The air's clock in seconds, how strongly it shows, how long ago the picture changed, seconds,
 // and whether the air moves at all.
 uniform vec4 air;
-// The bodies the air flows round, two to each, each its middle and half its width in the bar's
-// units.
-uniform vec4 bodies_a;
-uniform vec4 bodies_b;
-uniform vec4 bodies_c;
-uniform vec4 bodies_d;
 // Where the marker's right end is, in the bar's units, which the wake streams from.
 uniform float wake;
 uniform vec3 ring;
@@ -238,29 +305,13 @@ vec3 vivid(vec3 c) {
     return clamp(mix(vec3(grey), c, 1.6), 0.0, 1.0);
 }
 
-// A body with its middle at `x` and half its width `half_w`: what it adds to the stream function
-// at `p`, for a steady flow past a round body stretched to its width; `inside` is set where `p` is
-// within it.
-float body(vec2 p, float x, float half_w, inout float inside) {
-    float k = BODY_HALF / max(half_w, BODY_HALF);
-    vec2 d = vec2((p.x - x) * k, p.y - BODY_Y);
-    float a = BODY_HALF * 1.05;
-    float r2 = max(dot(d, d), 1.0);
-    inside = max(inside, step(r2, a * a));
-    return -a * a * d.y / r2;
-}
-
-// The stream function at `p`: constant along each streamline.
-float stream(vec2 p, inout float inside) {
-    return p.y - BODY_Y
-        + body(p, bodies_a.x, bodies_a.y, inside)
-        + body(p, bodies_a.z, bodies_a.w, inside)
-        + body(p, bodies_b.x, bodies_b.y, inside)
-        + body(p, bodies_b.z, bodies_b.w, inside)
-        + body(p, bodies_c.x, bodies_c.y, inside)
-        + body(p, bodies_c.z, bodies_c.w, inside)
-        + body(p, bodies_d.x, bodies_d.y, inside)
-        + body(p, bodies_d.z, bodies_d.w, inside);
+// The flow at screen pixel `px`, from its rows under the picture: the stream function, how fast
+// it changes a screen pixel, and whether `px` is inside a body.
+vec3 flow(vec2 px) {
+    vec2 at = clamp(floor(px) + 0.5, vec2(0.5), frame.xy - 0.5);
+    vec4 c = texture2D(tex, vec2(at.x, 2.0 * frame.y + at.y) / frame.xw);
+    float s = (c.r * 255.0 + c.g) / 255.0 * 2.0 * STREAM_REACH - STREAM_REACH;
+    return vec3(s, max(c.b * GRADIENT_MOST, 0.35) / frame.z, c.a);
 }
 
 // How brightly line `n` is lit at `x` along the bar at time `t`: puffs travelling downstream,
@@ -280,18 +331,14 @@ float sway(float x, float t) {
     return 0.9 * sin(TWO_PI * t / SWAY_A + x / 340.0) + 0.5 * sin(TWO_PI * t / SWAY_B - x / 610.0);
 }
 
-// The line nearest `p`: its number, and how far off it is in screen pixels. Far off inside a body.
-vec2 nearest(vec2 p, float f, float t) {
-    float inside = 0.0;
-    float s = stream(p, inside);
-    if (inside > 0.0) return vec2(0.0, 1.0e3);
-    float ignore = 0.0;
-    float gx = stream(p + vec2(1.0 / f, 0.0), ignore) - s;
-    float gy = stream(p + vec2(0.0, 1.0 / f), ignore) - s;
-    float g = max(length(vec2(gx, gy)), 0.35 / f);
-    float q = (s + sway(p.x, t)) / SPACING;
+// The line nearest screen pixel `px`, with the streamlines swayed by `swayed` there: its number,
+// and how far off it is in screen pixels. Far off inside a body.
+vec2 nearest(vec2 px, float swayed) {
+    vec3 here = flow(px);
+    if (here.z > 0.5) return vec2(0.0, 1.0e3);
+    float q = (here.x + swayed) / SPACING;
     float n = floor(q + 0.5);
-    return vec2(n, abs(q - n) * SPACING / g);
+    return vec2(n, abs(q - n) * SPACING / here.y);
 }
 
 // How brightly the threads show at `x`: fully in the wake, from just inside the marker's end and
@@ -301,18 +348,20 @@ float wake_at(float x) {
     return max(smoothstep(-10.0, 20.0, d) * exp(-max(d, 0.0) / WAKE_LONG), AIR_REST);
 }
 
-// A streamline's light at `p`: a thin thread in the primary colour with a white-hot core where a
-// puff is, and a soft halo.
-vec3 streams(vec2 p, float f, float t) {
-    vec2 line = nearest(p, f, t);
+// A streamline's light at screen pixel `px`, `x` along the bar, with the streamlines swayed by
+// `swayed` there: a thin thread in `colour` with a white-hot core where a puff is, and a soft halo,
+// glowing at least `leaving` as it leaves the marker. Past 3.5 screen pixels the halo is under a
+// fortieth of the thread, so nothing is worked out there.
+vec3 streams(vec2 px, float x, float swayed, float leaving, vec3 colour, float t) {
+    vec2 line = nearest(px, swayed);
     float d = line.y;
-    if (d > 6.0) return vec3(0.0);
-    // Leaving the marker it glows steadily; further on, only the puffs carry it.
-    float lit = max(puffs(p.x, line.x, t), 0.6 * exp(-max(p.x - wake, 0.0) / 90.0));
-    float core = exp(-d * d / 0.2);
-    float thread = exp(-d * d / 0.8);
-    float halo = exp(-d * d / 9.0);
-    return (vivid(ring) * (0.55 * thread + 0.1 * halo) + vec3(0.6) * core * smoothstep(0.35, 0.9, lit)) * lit;
+    if (d > 3.5) return vec3(0.0);
+    float lit = max(puffs(x, line.x, t), leaving);
+    float d2 = d * d;
+    float core = exp(-d2 / 0.2);
+    float thread = exp(-d2 / 0.8);
+    float halo = exp(-d2 / 9.0);
+    return (colour * (0.55 * thread + 0.1 * halo) + vec3(0.6) * core * smoothstep(0.35, 0.9, lit)) * lit;
 }
 
 void main() {
@@ -328,15 +377,19 @@ void main() {
 #if defined(NO_ALPHA)
     now = vec4(now.rgb, 1.0);
 #endif
-    vec3 old = texture2D(tex, vec2(uv.x, (px.y + frame.y) / frame.w)).rgb;
-    vec3 kept = exp(-air.z / vec3(AFTERGLOW_R, AFTERGLOW_G, AFTERGLOW_B));
-    vec3 phosphor = max(now.rgb, old * kept);
+    vec3 phosphor = now.rgb;
+    // Only in the moment after the picture changes is there an old one to read.
+    if (air.z < AFTERGLOW_LONG) {
+        vec3 old = texture2D(tex, vec2(uv.x, (px.y + frame.y) / frame.w)).rgb;
+        vec3 kept = exp(-air.z / vec3(AFTERGLOW_R, AFTERGLOW_G, AFTERGLOW_B));
+        phosphor = max(now.rgb, old * kept);
+    }
     float l = luma(phosphor);
 
     // The map's cell for this pixel: the glow round lit things, and how near text is.
     vec2 cells = ceil(frame.xy / vec2(MAP_X, MAP_Y));
     vec2 cell = clamp(px / vec2(MAP_X, MAP_Y), vec2(0.5), cells - 0.5);
-    vec4 map = texture2D(tex, vec2(cell.x, 2.0 * frame.y + cell.y) / frame.xw);
+    vec4 map = texture2D(tex, vec2(cell.x, 3.0 * frame.y + cell.y) / frame.xw);
 
     // Scanlines: every other screen row a dark gap, closing up where the beam is bright.
     float gap = mod(floor(px.y), 2.0) > 0.5 ? 0.5 + 0.5 * min(1.0, l * 1.8) : 1.0;
@@ -357,18 +410,27 @@ void main() {
     // The wake, kept off text and icons, and fainter towards the ends; seen again faintly off the
     // glass's back face, and carried out to its top and foot.
     vec3 light = vec3(0.0);
-    float trail = wake_at(p.x);
-    if (air.y > 0.0 && p.y > 1.5 && p.y < 38.5) {
-        light = streams(p, f, t) + 0.18 * streams(p - vec2(0.0, GHOST), f, t);
-        light *= (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
+    // Over text and icons none of it shows, so none of it is worked out.
+    float clear = (1.0 - smoothstep(0.12, 0.35, map.a)) * (1.0 - smoothstep(0.08, 0.2, l));
+    if (air.y > 0.0 && clear > 0.0) {
+        // Worked out once for the pixel: the same along the bar for it and its reflection.
+        float swayed = sway(p.x, t);
+        vec3 colour = vivid(ring);
+        if (p.y > 1.5 && p.y < 38.5) {
+            // Leaving the marker it glows steadily; further on, only the puffs carry it.
+            float leaving = 0.6 * exp(-max(p.x - wake, 0.0) / 90.0);
+            float ghost = floor(GHOST * f + 0.5);
+            light = streams(px, p.x, swayed, leaving, colour, t)
+                + 0.18 * streams(px - vec2(0.0, ghost), p.x, swayed, leaving, colour, t);
+            light *= clear;
+        }
+        if (px.y < 1.0 || px.y > frame.y - 1.0) {
+            vec3 inner = flow(vec2(px.x, (px.y < 1.0 ? 3.25 : 36.75) * f));
+            float n = floor((inner.x + swayed) / SPACING + 0.5);
+            light += colour * 0.3 * puffs(p.x, n, t) * (1.0 - inner.z);
+        }
+        light *= air.y * wake_at(p.x) * (0.3 + 0.7 * ends);
     }
-    if (air.y > 0.0 && (px.y < 1.0 || px.y > frame.y - 1.0)) {
-        vec2 inner = vec2(p.x, px.y < 1.0 ? 3.25 : 36.75);
-        float inside = 0.0;
-        float n = floor((stream(inner, inside) + sway(p.x, t)) / SPACING + 0.5);
-        light += vivid(ring) * 0.3 * puffs(p.x, n, t) * (1.0 - inside);
-    }
-    light *= air.y * trail * (0.3 + 0.7 * ends);
 
     vec3 tint_glass = ring * 0.055 * (1.0 - l);
     vec3 face_light = (phosphor + (tint_glass + light) * now.a) * grille * gap * face * vignette;
@@ -385,6 +447,7 @@ void main() {
 /// Mark the tube's programs in a renderer's keeping.
 struct Program;
 struct MapProgram;
+struct FlowProgram;
 
 /// The shaders with the numbers they share with this side.
 fn source() -> String {
@@ -397,16 +460,29 @@ fn source() -> String {
             ("SWAY_A", &SWAY_A),
             ("SWAY_B", &SWAY_B),
             ("SPACING", &SPACING),
-            ("BODY_HALF", &BODY_HALF),
-            ("BODY_Y", &BODY_Y),
             ("GHOST", &GHOST),
             ("WAKE_LONG", &WAKE_LONG),
             ("AIR_REST", &AIR_REST),
             ("AFTERGLOW_R", &AFTERGLOW[0]),
             ("AFTERGLOW_G", &AFTERGLOW[1]),
             ("AFTERGLOW_B", &AFTERGLOW[2]),
+            ("AFTERGLOW_LONG", &(AFTERGLOW_LONG as f32)),
             ("MAP_X", &MAP_X),
             ("MAP_Y", &MAP_Y),
+            ("STREAM_REACH", &STREAM_REACH),
+            ("GRADIENT_MOST", &GRADIENT_MOST),
+        ],
+    )
+}
+
+fn flow_source() -> String {
+    shader::with_constants(
+        FLOW,
+        &[
+            ("BODY_HALF", &BODY_HALF),
+            ("BODY_Y", &BODY_Y),
+            ("STREAM_REACH", &STREAM_REACH),
+            ("GRADIENT_MOST", &GRADIENT_MOST),
         ],
     )
 }
@@ -416,10 +492,6 @@ fn source() -> String {
 struct Uniforms {
     frame: [f32; 4],
     air: [f32; 4],
-    bodies_a: [f32; 4],
-    bodies_b: [f32; 4],
-    bodies_c: [f32; 4],
-    bodies_d: [f32; 4],
     wake: [f32; 1],
     ring: [f32; 3],
 }
@@ -429,12 +501,46 @@ impl shader::Uniforms for Uniforms {
         Values::default()
             .with("frame", self.frame)
             .with("air", self.air)
+            .with("wake", self.wake)
+            .with("ring", self.ring)
+    }
+}
+
+/// The flow's shader's numbers: the picture's size and screen pixels to a unit, and the bodies,
+/// two to each, each its middle and half its width.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct FlowUniforms {
+    frame: [f32; 3],
+    bodies_a: [f32; 4],
+    bodies_b: [f32; 4],
+    bodies_c: [f32; 4],
+    bodies_d: [f32; 4],
+}
+
+impl shader::Uniforms for FlowUniforms {
+    fn values(&self) -> Values {
+        Values::default()
+            .with("frame", self.frame)
             .with("bodies_a", self.bodies_a)
             .with("bodies_b", self.bodies_b)
             .with("bodies_c", self.bodies_c)
             .with("bodies_d", self.bodies_d)
-            .with("wake", self.wake)
-            .with("ring", self.ring)
+    }
+}
+
+impl FlowUniforms {
+    fn new(size: Size<i32, Physical>, f: f32, bodies: &Bodies) -> Self {
+        let pair = |n: usize| {
+            let [(a, b), (c, d)] = [bodies[2 * n], bodies[2 * n + 1]];
+            [(a + b) / 2.0, (b - a) / 2.0, (c + d) / 2.0, (d - c) / 2.0]
+        };
+        Self {
+            frame: [size.w as f32, size.h as f32, f],
+            bodies_a: pair(0),
+            bodies_b: pair(1),
+            bodies_c: pair(2),
+            bodies_d: pair(3),
+        }
     }
 }
 
@@ -450,14 +556,14 @@ impl shader::Uniforms for MapUniforms {
     }
 }
 
-/// One screen's air: its own clock, held to fifteen steps a second.
+/// One screen's air: its own clock, held to ten steps a second.
 #[derive(Debug)]
 pub struct Air {
     /// The air's clock, in seconds.
     t: f64,
     /// When it was last moved on, by the animation clock.
     last: Option<f64>,
-    /// The step of a fifteenth of a second last drawn, and the clock as it was drawn then.
+    /// The step of a tenth of a second last drawn, and the clock as it was drawn then.
     held: (i64, f64),
 }
 
@@ -477,7 +583,7 @@ impl Air {
     }
 
     /// Moves the clock on to `now`, if it `moves`. Says the time to draw at: as it was at the last
-    /// fifteenth of a second, so the screen is woken only that often. Standing still, the time
+    /// tenth of a second, so the screen is woken only that often. Standing still, the time
     /// holds.
     fn advance(&mut self, now: f64, moves: bool) -> f64 {
         if moves && let Some(last) = self.last {
@@ -498,14 +604,14 @@ struct Picture {
     size: Size<i32, Physical>,
 }
 
-/// The texture the bar is drawn from: the picture, the old picture under it, and the map under
-/// that.
+/// The texture the bar is drawn from: the picture, the old picture under it, the flow under that,
+/// and the map under that.
 struct Atlas {
     texture: GlesTexture,
     /// The picture's size, which it was made for.
     size: Size<i32, Physical>,
-    /// The pictures and the map are in it as last painted.
-    filled: bool,
+    /// The bodies its flow was worked out for, once the pictures, the flow and the map are in it.
+    filled: Option<Bodies>,
 }
 
 impl Atlas {
@@ -520,7 +626,7 @@ impl Atlas {
 
     /// The texture's whole size for a picture `size` screen pixels.
     fn whole(size: Size<i32, Physical>) -> Size<i32, Physical> {
-        (size.w, 2 * size.h + Self::cells(size).h).into()
+        (size.w, 3 * size.h + Self::cells(size).h).into()
     }
 }
 
@@ -583,7 +689,7 @@ impl Tube {
         self.old = before.filter(|old| afterglow && Some(old.size) == self.size());
         self.changed = Some(now);
         if let Some(atlas) = self.atlas.as_mut() {
-            atlas.filled = false;
+            atlas.filled = None;
         }
     }
 
@@ -599,6 +705,7 @@ impl Tube {
         self.atlas = None;
         shader::release::<Program, GlesTexProgram>(renderer);
         shader::release::<MapProgram, GlesTexProgram>(renderer);
+        shader::release::<FlowProgram, GlesPixelProgram>(renderer);
     }
 
     /// The bar as `look` says. `None` without a picture, or if either shader didn't compile or
@@ -616,6 +723,14 @@ impl Tube {
             renderer,
             |renderer| renderer.compile_custom_texture_shader(MAP, &shader::names::<MapUniforms>()),
             "the tube's glow map",
+        )?;
+        let flow = shader::program::<FlowProgram, _>(
+            renderer,
+            |renderer| {
+                renderer
+                    .compile_custom_pixel_shader(flow_source(), &shader::names::<FlowUniforms>())
+            },
+            "the tube's flow",
         )?;
         let at = self.air.advance(look.now, look.moves);
         // Once the old picture has faded, it is let go and the shader no longer changes with it.
@@ -636,17 +751,22 @@ impl Tube {
             self.atlas = Some(Atlas {
                 texture,
                 size: picture.size,
-                filled: false,
+                filled: None,
             });
         }
         let atlas = self.atlas.as_mut()?;
-        if !atlas.filled {
-            if let Err(err) = fill(renderer, atlas, picture, self.old.as_ref(), &map, look.f) {
+        if atlas.filled != Some(look.bodies) {
+            let programs = Programs {
+                map: &map,
+                flow: &flow,
+            };
+            let old = self.old.as_ref();
+            if let Err(err) = fill(renderer, atlas, picture, old, &programs, look) {
                 tracing::warn!("couldn't draw the tube's glow: {err}");
                 self.atlas = None;
                 return None;
             }
-            atlas.filled = true;
+            atlas.filled = Some(look.bodies);
             self.kept.changed();
         }
         let whole = Atlas::whole(atlas.size);
@@ -654,12 +774,6 @@ impl Tube {
             age as f32
         } else {
             NO_AFTERGLOW
-        };
-        let bodies = look.bodies;
-        // Two bodies to each of the shader's numbers, each its middle and half its width.
-        let pair = |n: usize| {
-            let [(a, b), (c, d)] = [bodies[2 * n], bodies[2 * n + 1]];
-            [(a + b) / 2.0, (b - a) / 2.0, (c + d) / 2.0, (d - c) / 2.0]
         };
         let uniforms = Uniforms {
             frame: [
@@ -674,10 +788,6 @@ impl Tube {
                 age,
                 f32::from(u8::from(look.moves)),
             ],
-            bodies_a: pair(0),
-            bodies_b: pair(1),
-            bodies_c: pair(2),
-            bodies_d: pair(3),
             wake: [look.marker.map_or(NO_MARKER, |(_, right)| right)],
             ring: rgb(look.ring),
         };
@@ -691,15 +801,23 @@ impl Tube {
     }
 }
 
-/// Draws into `atlas` the picture, the old one if there is one, and the picture's map.
+/// The programs the atlas is filled with, besides plain copies.
+struct Programs<'a> {
+    map: &'a GlesTexProgram,
+    flow: &'a GlesPixelProgram,
+}
+
+/// Draws into `atlas` the picture, the old one if there is one, the flow round `look`'s bodies and
+/// the picture's map.
 fn fill(
     renderer: &mut GlesRenderer,
     atlas: &mut Atlas,
     picture: &Picture,
     old: Option<&Picture>,
-    map: &GlesTexProgram,
-    f: f32,
+    programs: &Programs<'_>,
+    look: &Look,
 ) -> Result<(), GlesError> {
+    let f = look.f;
     let size = atlas.size;
     let cells = Atlas::cells(size);
     let whole = Atlas::whole(size);
@@ -723,6 +841,16 @@ fn fill(
             &[],
         )?;
     }
+    let (list, len) = shader::Uniforms::values(&FlowUniforms::new(size, f, &look.bodies)).listed();
+    frame.render_pixel_shader_to(
+        programs.flow,
+        source,
+        Rectangle::new((0, 2 * size.h).into(), size),
+        (size.w, size.h).into(),
+        Some(&[Rectangle::from_size(size)]),
+        1.0,
+        &list[..len],
+    )?;
     let (list, len) = shader::Uniforms::values(&MapUniforms {
         frame: [size.w as f32, size.h as f32, f],
     })
@@ -730,12 +858,12 @@ fn fill(
     frame.render_texture_from_to(
         &picture.texture,
         source,
-        Rectangle::new((0, 2 * size.h).into(), cells),
+        Rectangle::new((0, 3 * size.h).into(), cells),
         &[Rectangle::from_size(cells)],
         &[],
         Transform::Normal,
         1.0,
-        Some(map),
+        Some(programs.map),
         &list[..len],
     )?;
     // The bar is drawn from it later on the same context, which keeps the order of its
@@ -764,13 +892,13 @@ mod tests {
     }
 
     #[test]
-    fn the_air_is_drawn_fifteen_times_a_second_and_runs_at_the_clocks_pace() {
+    fn the_air_is_drawn_ten_times_a_second_and_runs_at_the_clocks_pace() {
         let mut air = Air::starting_at(100.0);
         let seen = moved(&mut air, 10.0, 4.0, 60.0, true);
         let mut changes = seen.clone();
         changes.dedup();
         assert!(
-            (59..=61).contains(&changes.len()),
+            (39..=41).contains(&changes.len()),
             "{} changes",
             changes.len()
         );
@@ -812,7 +940,7 @@ mod tests {
     fn the_old_picture_and_the_map_sit_under_the_picture() {
         let size = Size::<i32, Physical>::from((1920, 40));
         assert_eq!(Atlas::cells(size), (480, 20).into());
-        assert_eq!(Atlas::whole(size), (1920, 100).into());
+        assert_eq!(Atlas::whole(size), (1920, 140).into());
         let odd = Size::<i32, Physical>::from((1537, 41));
         assert_eq!(Atlas::cells(odd), (385, 21).into());
     }
@@ -901,12 +1029,18 @@ mod tests {
         for name in [
             "DRIFT",
             "SPACING",
-            "BODY_HALF",
+            "STREAM_REACH",
             "AFTERGLOW_G",
             "MAP_X",
             "WAKE_LONG",
         ] {
             let declared = source.find(&format!("const float {name} = "));
+            assert!(declared.is_some_and(|at| at > precision), "{name}");
+        }
+        let flow = flow_source();
+        let precision = flow.find("precision highp float;").unwrap();
+        for name in ["BODY_HALF", "BODY_Y", "STREAM_REACH", "GRADIENT_MOST"] {
+            let declared = flow.find(&format!("const float {name} = "));
             assert!(declared.is_some_and(|at| at > precision), "{name}");
         }
     }

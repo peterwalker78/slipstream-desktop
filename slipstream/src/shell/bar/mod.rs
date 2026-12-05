@@ -443,11 +443,19 @@ impl Bar {
         })
     }
 
-    /// Whether the tube's air moves as `draw` says: while the desktop is fully shown, and never
-    /// with reduced motion or while the power mode is set to save power. Otherwise it stands
-    /// still.
+    /// Whether the tube's air moves as `draw` says: on the screen with the keyboard while the
+    /// desktop is fully shown, and never with reduced motion or while the power mode is set to
+    /// save power. Otherwise it stands still, and costs nothing.
     fn moves(&self, draw: &BarDraw) -> bool {
-        draw.style == BarStyle::Tube && draw.shown && !draw.reduced_motion && !draw.power_saver
+        let keyboard_here = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.content.keyboard_here);
+        draw.style == BarStyle::Tube
+            && keyboard_here
+            && draw.shown
+            && !draw.reduced_motion
+            && !draw.power_saver
     }
 
     /// Shakes the bar a little from `wall`, `share` of the way from barely to a little more, as a
@@ -1331,7 +1339,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tubes_air_moves_on_every_screen_and_shows_more_where_the_keyboard_is() {
+    fn the_tubes_air_moves_only_on_the_keyboards_screen_and_stands_still_elsewhere() {
         let mut here = Bar::default();
         let mut elsewhere = Bar::default();
         let lit = draw(1536, BarStyle::Tube);
@@ -1343,9 +1351,9 @@ mod tests {
             },
             &lit,
         );
-        assert!(here.moves(&lit) && elsewhere.moves(&lit));
+        assert!(here.moves(&lit) && !elsewhere.moves(&lit));
         let (here, elsewhere) = (here.look(&lit).unwrap(), elsewhere.look(&lit).unwrap());
-        assert!(here.moves && elsewhere.moves);
+        assert!(here.moves && !elsewhere.moves);
         assert!(here.strength > elsewhere.strength);
         // Fading to the wallpaper, it stands still too.
         assert!(!Bar::default().moves(&BarDraw {
