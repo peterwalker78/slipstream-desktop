@@ -75,8 +75,10 @@ const RING_ALPHA: f32 = 0.8;
 const DOCK_RIM: f32 = 0.16;
 /// The inside of a bay in the bar's material before its pane has landed in it: dark glass.
 const DOCK_BAY: Color32F = Color32F::new(0.02, 0.03, 0.05, 0.55);
-/// Focus ring width in logical pixels. It sits in the gap, outside the window.
+/// Focus ring width in logical pixels, and how much of it lies over the window's own edge: the
+/// rest sits in the gap outside it.
 const RING: i32 = 2;
+const RING_IN: i32 = 1;
 /// The ring round a window another app is showing you: wider than the focus ring, and set out
 /// from the window's edge, within the gap between tiles.
 const LOOK_RING: i32 = 3;

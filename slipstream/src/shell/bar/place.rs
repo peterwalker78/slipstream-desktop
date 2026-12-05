@@ -146,15 +146,23 @@ mod tests {
 
     #[test]
     fn windows_keep_the_same_gap_below_the_bar_in_every_style_and_scale() {
-        for style in [BarStyle::Plain, BarStyle::Tube, BarStyle::FloatingStrip] {
+        for style in [
+            BarStyle::Plain,
+            BarStyle::Tube,
+            BarStyle::FloatingStrip,
+            BarStyle::Islands,
+        ] {
             let place = Place::of(style);
             for scale in [1.0, 1.25, 1.5] {
                 let windows = place.below(SCREEN).inset(OUTER_GAP);
                 let top = ((windows.y - SCREEN.y) as f64 * scale).round() as i64;
-                assert_eq!(
-                    top - visible_foot(place, scale),
-                    (OUTER_GAP as f64 * scale).round() as i64,
-                    "{style:?} at {scale}"
+                // An edge that falls on half a device pixel rounds one way or the other, so the
+                // gap can be a device pixel off what it would be exactly, never more.
+                let gap = top - visible_foot(place, scale);
+                let exact = OUTER_GAP as f64 * scale;
+                assert!(
+                    (gap as f64 - exact).abs() <= 1.0,
+                    "{style:?} at {scale}: {gap} for {exact}"
                 );
                 assert_eq!(windows.y - SCREEN.y - place.foot(), OUTER_GAP);
             }

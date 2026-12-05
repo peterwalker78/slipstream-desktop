@@ -229,7 +229,7 @@ pub fn bounds(pose: &Pose, camera: &Camera, margin: f64) -> Option<Rectangle<f64
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Look {
     pub alpha: f32,
-    /// The focus ring just outside the pane: colour and strength.
+    /// The focus ring straddling the pane's edge: colour and strength.
     pub ring: Option<([f32; 3], f32)>,
     /// How much darker it is, 0 to 1: panes further back in a deck sit in shadow.
     pub shade: f32,
@@ -668,7 +668,9 @@ uniform vec3 edge;
 uniform float reach;
 uniform float matte;
 
-const float RING_GAP = 0.5;
+// The ring straddles the pane's edge, as a settled window's does: `RING_IN` of it over the
+// picture and the rest outside.
+const float RING_IN = 1.0;
 const float RING_WIDTH = 2.5;
 
 vec4 seen_at(vec2 screen) {
@@ -680,13 +682,16 @@ vec4 seen_at(vec2 screen) {
     vec2 beyond = max(-own, own - pane);
     float outside = max(beyond.x, beyond.y);
     if (outside > 0.0) {
-        if (ring.a > 0.0 && outside > RING_GAP && outside < RING_GAP + RING_WIDTH) {
+        if (ring.a > 0.0 && outside < RING_WIDTH - RING_IN) {
             return vec4(ring.rgb, 1.0) * ring.a;
         }
         return vec4(0.0);
     }
     vec4 colour = texture2D(tex, own / pane);
     colour.rgb *= 1.0 - shade;
+    if (ring.a > 0.0 && outside > -RING_IN) {
+        colour = mix(colour, vec4(ring.rgb, 1.0), ring.a);
+    }
     // Light off the glass, strongest at the top left corner.
     float d = 0.5 * (own.x / pane.x + own.y / pane.y);
     colour.rgb += vec3(0.07) * (1.0 - matte) * (1.0 - smoothstep(0.0, 0.45, d)) * colour.a;

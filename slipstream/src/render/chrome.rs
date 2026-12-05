@@ -186,11 +186,14 @@ impl Chrome {
         alpha: f32,
     ) -> Vec<SolidColorRenderElement> {
         let Rectangle { loc, size } = around;
+        // The ring straddles the window's edge: `RING_IN` of it over the window, the rest out.
+        let out = RING - RING_IN;
+        let (x, y, w, h) = (loc.x - out, loc.y - out, size.w + 2 * out, size.h + 2 * out);
         let edges = [
-            (loc.x - RING, loc.y - RING, size.w + 2 * RING, RING),
-            (loc.x - RING, loc.y + size.h, size.w + 2 * RING, RING),
-            (loc.x - RING, loc.y, RING, size.h),
-            (loc.x + size.w, loc.y, RING, size.h),
+            (x, y, w, RING),
+            (x, y + h - RING, w, RING),
+            (x, y + RING, RING, h - 2 * RING),
+            (x + w - RING, y + RING, RING, h - 2 * RING),
         ];
         self.ring
             .iter_mut()

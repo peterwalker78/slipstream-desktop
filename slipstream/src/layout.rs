@@ -198,7 +198,7 @@ impl<T> Shape<T> {
 }
 
 /// The gaps, in logical pixels: around the tiling area, and between neighbours.
-pub const OUTER_GAP: i32 = 12;
+pub const OUTER_GAP: i32 = 10;
 pub const INNER_GAP: i32 = 10;
 
 #[derive(Debug, Clone)]
