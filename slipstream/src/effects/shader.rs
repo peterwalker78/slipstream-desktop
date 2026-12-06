@@ -17,7 +17,6 @@ use std::{
 
 use smithay::{
     backend::renderer::{
-        Texture,
         element::{Element, Id, Kind, RenderElement},
         gles::{
             GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
@@ -423,18 +422,6 @@ impl Kept {
     ) -> Shaded {
         let values = self.note(area, uniforms);
         self.shaded(area, 1.0, values, Look::Pixel(program))
-    }
-
-    /// `texture` drawn over `area` through `program` with `uniforms`, at `alpha`.
-    pub fn texture(
-        &mut self,
-        (program, texture): (GlesTexProgram, GlesTexture),
-        area: Rectangle<i32, Logical>,
-        alpha: f32,
-        uniforms: &impl Uniforms,
-    ) -> Shaded {
-        let whole = Rectangle::from_size(texture.size().to_f64());
-        self.texture_part((program, texture, whole), area, alpha, uniforms)
     }
 
     /// The `part` of `texture` drawn over `area` through `program` with `uniforms`, at `alpha`.

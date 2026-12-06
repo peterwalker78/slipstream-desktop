@@ -224,8 +224,9 @@ impl Marker {
     }
 
     /// The marker with its edges at `edges` in the bar's units, at `alpha`, on the tube's face
-    /// with its afterglow along `trail` if it has one. `None` without a strip, or if the shader
-    /// didn't compile.
+    /// with its afterglow along `trail` if it has one, and `moved` with the tube's picture by a
+    /// glitch. `None` without a strip, if the shader didn't compile, or if the glitch has moved
+    /// it off the bar altogether.
     pub fn element(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -233,6 +234,7 @@ impl Marker {
         trail: Option<Trail>,
         alpha: f32,
         shaken: Point<i32, Logical>,
+        moved: Option<Moved>,
     ) -> Option<Shaded> {
         let strip = self.strip.as_ref()?;
         let program = shader::program::<Program, _>(
@@ -242,13 +244,50 @@ impl Marker {
             },
             "the workspace marker's",
         )?;
-        Some(self.kept.texture(
-            (program, strip.texture.clone()),
-            Rectangle::new(strip.place.area.loc + shaken, strip.place.area.size),
+        let place = &strip.place;
+        let mut area = Rectangle::new(place.area.loc + shaken, place.area.size);
+        let mut part = Rectangle::from_size((place.size[0] as f64, place.size[1] as f64).into());
+        let mut uniforms = uniforms(place, edges, trail);
+        if let Some(Moved { by, within }) = moved {
+            // Texels to a logical pixel, across and down.
+            let texels = (
+                f64::from(place.size[0]) / f64::from(place.area.size.w),
+                f64::from(place.size[1]) / f64::from(place.area.size.h),
+            );
+            area.loc += by;
+            // The scanlines stay on the glass while the marker moves over it.
+            uniforms.tube[1] += (f64::from(by.y) * texels.1).round() as f32;
+            // It is cut off at the bar's edges, as the picture under it is.
+            let shown = area.intersection(within)?;
+            part = Rectangle::new(
+                (
+                    f64::from(shown.loc.x - area.loc.x) * texels.0,
+                    f64::from(shown.loc.y - area.loc.y) * texels.1,
+                )
+                    .into(),
+                (
+                    f64::from(shown.size.w) * texels.0,
+                    f64::from(shown.size.h) * texels.1,
+                )
+                    .into(),
+            );
+            area = shown;
+        }
+        Some(self.kept.texture_part(
+            (program, strip.texture.clone(), part),
+            area,
             alpha,
-            &uniforms(&strip.place, edges, trail),
+            &uniforms,
         ))
     }
+}
+
+/// How a glitch on the tube moves the marker with the picture under it, in logical pixels, and the
+/// bar it is cut off at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moved {
+    pub by: Point<i32, Logical>,
+    pub within: Rectangle<i32, Logical>,
 }
 
 /// The pill with its edges at `edges` in the bar's units, over the strip at `place`, with its

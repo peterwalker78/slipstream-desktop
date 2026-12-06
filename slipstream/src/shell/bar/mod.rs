@@ -375,18 +375,8 @@ impl Bar {
                 .elements(self.at, &self.attention, draw.scale, strength, fill);
             dim.into_iter().map(Over::Dim).for_each(&mut over);
         }
-        if let Some(marker) = self.marker
-            && let Some(pill) = self.pill.element(
-                renderer,
-                marker.edges(draw.wall),
-                tube.then(|| marker.trail(draw.wall)),
-                draw.alpha,
-                self.shaken(draw.wall, draw.reduced_motion),
-            )
-        {
-            over(Over::Shaded(pill));
-        }
-        // On the tube or through the glass, or as painted if neither can be drawn.
+        // On the tube or through the glass, or as painted if neither can be drawn; before the
+        // marker, which moves with the tube's picture when a glitch moves it.
         let shaded = match drawn {
             Drawn::Tube(kind) => self
                 .look(draw, kind)
@@ -396,6 +386,20 @@ impl Bar {
                 .and_then(|look| self.glass.element(renderer, &look)),
             Drawn::Painted => None,
         };
+        if let Some(marker) = self.marker {
+            let edges = marker.edges(draw.wall);
+            let moved = tube.then(|| self.marker_moved(draw, edges));
+            if let Some(pill) = self.pill.element(
+                renderer,
+                edges,
+                tube.then(|| marker.trail(draw.wall)),
+                draw.alpha,
+                self.shaken(draw.wall, draw.reduced_motion),
+                moved,
+            ) {
+                over(Over::Shaded(pill));
+            }
+        }
         if let Some(shaded) = shaded {
             return Some(Picture::Shaded(shaded));
         }
@@ -477,6 +481,28 @@ impl Bar {
             .collect();
         self.shown = Some(shown);
         Some(painted)
+    }
+
+    /// How the glitch the tube was last drawn with moves the marker, its edges at `edges` in the
+    /// bar's units, with the picture under it, and the bar it is cut off at.
+    fn marker_moved(&self, draw: &BarDraw, (left, right): (f32, f32)) -> marker::Moved {
+        let f = ((HEIGHT as f64 * draw.scale).round() / TALL as f64) as f32;
+        let (dx, dy) = self
+            .tube
+            .moved(((left + right) / 2.0, marker::TOP + marker::TALL / 2.0));
+        let logical = |units: f32| (f64::from(units * f) / draw.scale).round() as i32;
+        let shaken = self.shaken(draw.wall, draw.reduced_motion);
+        marker::Moved {
+            by: (logical(dx), logical(dy)).into(),
+            within: Rectangle::new(
+                (
+                    self.at.loc.x as i32 + shaken.x,
+                    self.at.loc.y as i32 + shaken.y,
+                )
+                    .into(),
+                (self.at.size.w as i32, HEIGHT).into(),
+            ),
+        }
     }
 
     /// What the tube is drawn with as `draw` says, its kind `kind`.

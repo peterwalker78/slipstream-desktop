@@ -43,6 +43,8 @@ use smithay::{
     utils::{Logical, Physical, Rectangle, Size, Transform},
 };
 
+use std::f32::consts::{PI, TAU};
+
 use crate::effects::shader::{self, Shaded, Values};
 
 /// How often the air is drawn, a second.
@@ -304,6 +306,10 @@ uniform vec4 signal;
 // On the glitching tube, a degauss after a change of workspace: how long ago it began, seconds
 // (long ago for none), and where across the bar the marker landed, in its units.
 uniform vec2 degauss;
+// On the glitching tube, how the glitch under way moves the whole picture: how far up the
+// vertical hold's slip has lifted it, in the bar's units, how much wider the swell makes it, as a
+// share, and how far apart the slip has pulled its colours, from 0 to 1.
+uniform vec3 shift;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
@@ -433,28 +439,20 @@ void main() {
         coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
         uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
     }
-    // When the vertical hold slips, the picture drifts up, slowly at first and faster, hesitating
-    // and fluttering a little, the dark gap between one frame and the next creeping up into it;
-    // then the hold catches it and it snaps back, overshooting a little before it settles.
+    // When the vertical hold slips, the picture is lifted, wrapping round with the dark gap
+    // between one frame and the next showing where one ends and the next begins.
     float gap_between = 0.0;
-    if (glitch == SLIP) {
+    if (shift.x != 0.0) {
         float whole = frame.y + SLIP_GAP * f;
-        float drifting = min(through / SLIP_CATCH, 1.0);
-        float caught = max(through - SLIP_CATCH, 0.0) / (1.0 - SLIP_CATCH);
-        float drift = drifting * drifting
-            * (0.88 + 0.12 * sin(TWO_PI * (3.0 * drifting + signal.z * 0.37)));
-        float flutter = SLIP_FLUTTER * f * drifting * sin(t * 70.0);
-        float back = exp(-6.0 * caught) * cos(10.0 * caught);
-        float y = mod(px.y + SLIP_REACH * drift * back * whole + flutter, whole);
+        float y = mod(px.y + shift.x * f, whole);
         gap_between = step(frame.y, y);
         uv.y = min(y, frame.y - 0.5) / frame.w;
     }
     // When the high voltage sags, the picture swells wider from the middle with a thump and
     // settles back.
-    float thump = 0.0;
-    if (glitch == SWELL) {
-        thump = smoothstep(0.0, 0.12, through) * (1.0 - through) * (1.0 - through);
-        uv.x = 0.5 + (uv.x - 0.5) / (1.0 + SWELL_GROW * thump);
+    float thump = shift.y / SWELL_GROW;
+    if (shift.y > 0.0) {
+        uv.x = 0.5 + (uv.x - 0.5) / (1.0 + shift.y);
     }
 
     // The picture, and the old one fading behind it, the phosphor's green last.
@@ -463,15 +461,17 @@ void main() {
     now = vec4(now.rgb, 1.0);
 #endif
     // On the glitching tube the three colours' beams land a little apart towards the bar's ends,
-    // as a tube's convergence drifts, red outwards and blue inwards, and further while it wobbles.
+    // as a tube's convergence drifts, red outwards and blue inwards, further while it wobbles, and
+    // right across the bar as the slip pulls them apart.
     if (glitching) {
         float out_from = (p.x - 0.5 * wide) / (0.5 * wide);
-        float apart = CONVERGE * out_from * abs(out_from) * (1.0 + 1.5 * sync) * f / frame.x;
+        float apart = (CONVERGE * out_from * abs(out_from) * (1.0 + 1.5 * sync)
+            + SLIP_SPLIT * shift.z) * f / frame.x;
         now.r = texture2D(tex, uv - vec2(apart, 0.0)).r;
         now.b = texture2D(tex, uv + vec2(apart, 0.0)).b;
     }
     // The glass stays where it is while the picture slips through it.
-    if (glitch == SLIP) {
+    if (shift.x != 0.0) {
         now.a = texture2D(tex, v_coords).a;
     }
     vec3 phosphor = now.rgb;
@@ -644,10 +644,8 @@ fn source() -> String {
             ("ROLL_LIGHT", &ROLL_LIGHT),
             ("ROLL_FROM", &ROLL_FROM),
             ("ROLL_TO", &ROLL_TO),
-            ("SLIP_REACH", &SLIP_REACH),
-            ("SLIP_CATCH", &SLIP_CATCH),
             ("SLIP_GAP", &SLIP_GAP),
-            ("SLIP_FLUTTER", &SLIP_FLUTTER),
+            ("SLIP_SPLIT", &SLIP_SPLIT),
             ("ECHO_REACH", &ECHO_REACH),
             ("ECHO_LIGHT", &ECHO_LIGHT),
             ("HUE_TURN", &HUE_TURN),
@@ -692,6 +690,7 @@ struct Uniforms {
     air: [f32; 4],
     signal: [f32; 4],
     degauss: [f32; 2],
+    shift: [f32; 3],
     ring: [f32; 3],
 }
 
@@ -702,6 +701,7 @@ impl shader::Uniforms for Uniforms {
             .with("air", self.air)
             .with("signal", self.signal)
             .with("degauss", self.degauss)
+            .with("shift", self.shift)
             .with("ring", self.ring)
     }
 }
@@ -844,6 +844,18 @@ pub struct Tube {
     /// when it began, on the animation clock.
     degauss: Degauss,
     kept: shader::Kept,
+    /// The glitch it was last drawn with, for what is drawn over it to follow.
+    glitched: Glitched,
+}
+
+/// The glitch a tube was last drawn with: its signal at the air's time `t`, how it moved the whole
+/// picture, and the picture's width in the bar's units.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Glitched {
+    signal: [f32; 4],
+    t: f32,
+    shift: [f32; 3],
+    wide: f32,
 }
 
 /// A degauss, asked for and then running.
@@ -884,13 +896,16 @@ const ROLL_FROM: f32 = -15.0;
 const ROLL_TO: f32 = 55.0;
 /// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units.
 const SYNC_REACH: f32 = 3.5;
-/// The vertical hold's slip: how far up the picture drifts at most, as a share of a frame, how
-/// far through the slip the hold catches it, the dark gap between one frame and the next, and
-/// how far the picture flutters while it drifts, both in the bar's units.
-const SLIP_REACH: f32 = 0.6;
-const SLIP_CATCH: f32 = 0.75;
+/// The vertical hold's slip: how far up the picture creeps, as a share of its height; how far
+/// through the slip it gets there, its colours start pulling apart, and the hold catches it; the
+/// dark gap between one frame and the next, how far the picture flutters while it creeps and how
+/// far apart the red and blue beams are pulled, all in the bar's units.
+const SLIP_REACH: f32 = 0.5;
+const SLIP_HELD: f32 = 0.72;
+const SLIP_CATCH: f32 = 0.86;
 const SLIP_GAP: f32 = 6.0;
-const SLIP_FLUTTER: f32 = 0.8;
+const SLIP_FLUTTER: f32 = 0.6;
+const SLIP_SPLIT: f32 = 3.0;
 /// The echo of a reflected signal: how far behind the picture it lands, in the bar's units, and
 /// how bright it is.
 const ECHO_REACH: f32 = 7.0;
@@ -929,8 +944,8 @@ enum Glitch {
     Wobble = 1,
     /// A soft glow rolls down through the bar as the picture's refresh passes.
     Roll,
-    /// The vertical hold slips: the picture drifts up part of a frame, the dark gap between
-    /// frames creeping into it, until the hold catches it and it snaps back.
+    /// The vertical hold slips: the picture creeps up half its height, the dark gap between
+    /// frames creeping into it, its colours pull apart, and the hold catches it and it snaps back.
     Slip,
     /// A reflected signal arrives a moment late: a faint echo of the picture beside it.
     Echo,
@@ -961,7 +976,7 @@ impl Glitch {
         match self {
             Self::Wobble => 0.8,
             Self::Roll => f64::from(ROLL_TO - ROLL_FROM) / ROLL_SPEED,
-            Self::Slip => 1.8,
+            Self::Slip => 3.0,
             Self::Echo => 1.4,
             Self::Colour => 1.0,
             Self::Swell => 0.5,
@@ -1027,6 +1042,32 @@ fn shown_signal(kind: Kind, moves: bool, t: f64) -> [f32; 4] {
     }
 }
 
+/// How the glitch in `signal`, at the air's time `t`, moves the whole picture, as the shader's
+/// `shift`: how far up the slip has lifted it, in the bar's units, how much wider the swell makes
+/// it, as a share, and how far apart the slip has pulled its colours, from 0 to 1.
+fn shift([glitch, through, n, _]: [f32; 4], t: f64) -> [f32; 3] {
+    let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+    if glitch == f32::from(Glitch::Slip as u8) {
+        // It creeps up, slowly at first, faster, then slowing as it gets there, hesitating and
+        // fluttering a little; hangs there while its colours pull apart; then the hold catches
+        // it and it snaps back, the colours with it, overshooting a little before it settles.
+        let creeping = (through / SLIP_HELD).min(1.0);
+        let pulling = ((through - SLIP_HELD) / (SLIP_CATCH - SLIP_HELD)).clamp(0.0, 1.0);
+        let caught = ((through - SLIP_CATCH) / (1.0 - SLIP_CATCH)).max(0.0);
+        let hesitating = 0.92 + 0.08 * (TAU * (2.0 * creeping + 0.37 * n)).sin();
+        let flutter = SLIP_FLUTTER * creeping * (t * 70.0).sin() as f32;
+        let back = (-6.0 * caught).exp() * (10.0 * caught).cos();
+        let rise = (SLIP_REACH * super::TALL * smooth(creeping) * hesitating + flutter) * back;
+        let split = smooth(pulling) * (1.0 - smooth((caught / 0.3).min(1.0)));
+        [rise, 0.0, split]
+    } else if glitch == f32::from(Glitch::Swell as u8) {
+        let thump = smooth((through / 0.12).min(1.0)) * (1.0 - through) * (1.0 - through);
+        [0.0, SWELL_GROW * thump, 0.0]
+    } else {
+        [0.0; 3]
+    }
+}
+
 /// Whether the glitching tube is part-way through a glitch at the air's time `t`, so it is drawn
 /// at the display's own rate rather than ten times a second.
 fn signal_busy(t: f64) -> bool {
@@ -1058,6 +1099,26 @@ impl Tube {
     /// as a change of workspace does.
     pub fn degauss_now(&mut self, at: f32) {
         self.degauss = Degauss::Asked(at);
+    }
+
+    /// How far the glitch the tube was last drawn with moved the point `x` along its picture and
+    /// `y` down it, in the bar's units, for what is drawn over the picture to move with it: up as
+    /// the slip lifts it, outwards as the swell widens it, and sideways as the wobble sways it
+    /// there, as the shader does, leaving out only the rows that jitter on their own.
+    pub fn moved(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let Glitched {
+            signal,
+            t,
+            shift: [rise, grow, _],
+            wide,
+        } = self.glitched;
+        let mut dx = (x - wide / 2.0) * grow;
+        if signal[0] == f32::from(Glitch::Wobble as u8) {
+            let sync = (PI * signal[1]).sin().powi(2);
+            let wave = 0.65 * (y * 0.45 + t * 23.0).sin() + 0.35 * (y * 0.13 - t * 9.0).sin();
+            dx += sync * wave * SYNC_REACH;
+        }
+        (dx, -rise)
     }
 
     /// Whether a degauss waits for the next frame.
@@ -1112,6 +1173,7 @@ impl Tube {
     /// The bar as `look` says. `None` without a picture, or if either shader didn't compile or
     /// the texture couldn't be made or drawn, so the bar is drawn as painted instead.
     pub fn element(&mut self, renderer: &mut GlesRenderer, look: &Look) -> Option<Shaded> {
+        self.glitched = Glitched::default();
         let picture = self.picture.as_ref()?;
         let program = shader::program::<Program, _>(
             renderer,
@@ -1181,6 +1243,7 @@ impl Tube {
             self.kept.changed();
         }
         let whole = Atlas::whole(atlas.size);
+        let signal = shown_signal(look.kind, look.moves, at);
         let age = if self.old.is_some() {
             age as f32
         } else {
@@ -1199,11 +1262,18 @@ impl Tube {
                 age,
                 f32::from(u8::from(look.kind == Kind::Glitch)),
             ],
-            signal: shown_signal(look.kind, look.moves, at),
+            signal,
             degauss: degauss
                 .filter(|_| look.kind == Kind::Glitch)
                 .unwrap_or([NO_DEGAUSS, 0.0]),
+            shift: shift(signal, at),
             ring: rgb(look.ring),
+        };
+        self.glitched = Glitched {
+            signal,
+            t: at as f32,
+            shift: uniforms.shift,
+            wide: atlas.size.w as f32 / look.f,
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
         Some(self.kept.texture_part(
@@ -1419,6 +1489,73 @@ mod tests {
             t += 0.05;
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn the_slip_creeps_up_half_the_bar_pulls_its_colours_apart_and_snaps_back() {
+        let slip = f32::from(Glitch::Slip as u8);
+        let long = Glitch::Slip.long();
+        let at = |through: f32| shift([slip, through, 3.0, 0.0], 30.0 + f64::from(through) * long);
+        let half = SLIP_REACH * super::super::TALL;
+        let mut highest = 0.0_f32;
+        let mut was = 0.0;
+        let frames = (long * 60.0) as usize;
+        for n in 0..frames {
+            let through = n as f32 / frames as f32;
+            let [rise, grow, split] = at(through);
+            assert_eq!(grow, 0.0);
+            highest = highest.max(rise);
+            if through < SLIP_CATCH {
+                // Creeping and hanging there, it never jumps from one frame to the next.
+                assert!((rise - was).abs() < 1.0, "{rise} after {was} at {through}");
+                if through < SLIP_HELD {
+                    assert_eq!(split, 0.0, "no split while it creeps");
+                }
+            }
+            was = rise;
+        }
+        assert!(
+            highest > 0.8 * half && highest < 1.1 * half,
+            "{highest} of {half}"
+        );
+        assert!(
+            at(SLIP_CATCH)[2] > 0.95,
+            "pulled apart as the hold catches it"
+        );
+        let [rise, _, split] = at(0.999);
+        assert!(rise.abs() < 0.2 && split == 0.0, "settled: {rise} {split}");
+        // Creeping is slow: half way up takes well over a second.
+        let halfway = (0..frames)
+            .find(|&n| at(n as f32 / frames as f32)[0] > half / 2.0)
+            .unwrap();
+        assert!(halfway as f64 / 60.0 > 1.0, "{halfway} frames");
+    }
+
+    #[test]
+    fn what_is_drawn_over_the_picture_moves_with_it() {
+        let mut tube = Tube::default();
+        assert_eq!(tube.moved((100.0, 20.0)), (0.0, 0.0));
+        tube.glitched = Glitched {
+            signal: [f32::from(Glitch::Slip as u8), 0.5, 3.0, 0.0],
+            t: 30.0,
+            shift: [12.0, 0.0, 0.5],
+            wide: 1500.0,
+        };
+        assert_eq!(tube.moved((100.0, 20.0)), (0.0, -12.0), "lifted");
+        tube.glitched.shift = [0.0, 0.01, 0.0];
+        let (left, _) = tube.moved((100.0, 20.0));
+        let (right, _) = tube.moved((1400.0, 20.0));
+        assert!(
+            left < -6.0 && right > 6.0,
+            "swollen outwards: {left} {right}"
+        );
+        tube.glitched.shift = [0.0; 3];
+        tube.glitched.signal[0] = f32::from(Glitch::Wobble as u8);
+        let (sway, rise) = tube.moved((100.0, 20.0));
+        assert!(
+            sway != 0.0 && sway.abs() <= SYNC_REACH && rise == 0.0,
+            "{sway}"
+        );
     }
 
     #[test]
