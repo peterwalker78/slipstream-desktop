@@ -298,8 +298,8 @@ uniform vec4 frame;
 // The air's clock in seconds, how strongly it shows, how long ago the picture changed, seconds,
 // and which kind of tube it is: 0 with air, 1 with static and glitches.
 uniform vec4 air;
-// On the glitching tube: where the rolling glow is down the bar, in its units, how hard the
-// horizontal sync is wobbling, 0 for not at all, which wobble it is, and which step of the static.
+// On the glitching tube: the glitch under way, 0 for none, how far through it is, from 0 to 1, the
+// cycle it is in, and which step of the static.
 uniform vec4 signal;
 // On the glitching tube, a degauss after a change of workspace: how long ago it began, seconds
 // (long ago for none), and where across the bar the marker landed, in its units.
@@ -307,6 +307,17 @@ uniform vec2 degauss;
 uniform vec3 ring;
 
 const float TWO_PI = 6.2831853;
+const float PI = 3.1415927;
+
+// The glitches, by their numbers on the other side.
+const float WOBBLE = 1.0;
+const float ROLL = 2.0;
+const float SLIP = 3.0;
+const float ECHO = 4.0;
+const float COLOUR = 5.0;
+const float SWELL = 6.0;
+const float INTERFERENCE = 7.0;
+const float DROPOUT = 8.0;
 
 // A number from 0 to 1 that looks random, for `p`, worked out without the sine of a large number:
 // a GPU works that out coarsely, and the grain then falls into diagonal stripes.
@@ -399,9 +410,15 @@ void main() {
     float t = air.x;
     vec2 uv = v_coords;
     bool glitching = air.w > 0.5;
+    // The glitch under way, how far through it is, and how strongly it shows: rising and falling
+    // smoothly over its length. Only the glitch under way is worked out.
+    float glitch = glitching ? signal.x : 0.0;
+    float through = signal.y;
+    float rise = sin(PI * through);
+    float swells = rise * rise;
     // When the horizontal sync wobbles, the picture sways sideways in a smooth wave down the bar,
     // up to `SYNC_REACH` units, and a few rows jitter on their own.
-    float sync = glitching ? signal.y : 0.0;
+    float sync = glitch == WOBBLE ? swells : 0.0;
     if (sync > 0.0) {
         float wave = 0.65 * sin(p.y * 0.45 + t * 23.0) + 0.35 * sin(p.y * 0.13 - t * 9.0);
         float row = floor(px.y / 2.0);
@@ -415,6 +432,22 @@ void main() {
         float k = degauss.x / DEGAUSS_LONG;
         coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
         uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
+    }
+    // When the vertical hold slips, the picture rolls up one whole frame and catches again, and
+    // the dark gap between that frame and the next passes up through the bar.
+    float gap_between = 0.0;
+    if (glitch == SLIP) {
+        float whole = frame.y + SLIP_GAP * f;
+        float y = mod(px.y + smoothstep(0.0, 1.0, through) * whole, whole);
+        gap_between = step(frame.y, y);
+        uv.y = min(y, frame.y - 0.5) / frame.w;
+    }
+    // When the high voltage sags, the picture swells wider from the middle with a thump and
+    // settles back.
+    float thump = 0.0;
+    if (glitch == SWELL) {
+        thump = smoothstep(0.0, 0.12, through) * (1.0 - through) * (1.0 - through);
+        uv.x = 0.5 + (uv.x - 0.5) / (1.0 + SWELL_GROW * thump);
     }
 
     // The picture, and the old one fading behind it, the phosphor's green last.
@@ -430,6 +463,10 @@ void main() {
         now.r = texture2D(tex, uv - vec2(apart, 0.0)).r;
         now.b = texture2D(tex, uv + vec2(apart, 0.0)).b;
     }
+    // The glass stays where it is while the picture slips through it.
+    if (glitch == SLIP) {
+        now.a = texture2D(tex, v_coords).a;
+    }
     vec3 phosphor = now.rgb;
     // Only in the moment after the picture changes is there an old one to read.
     if (air.z < AFTERGLOW_LONG) {
@@ -437,12 +474,38 @@ void main() {
         vec3 kept = exp(-air.z / vec3(AFTERGLOW_R, AFTERGLOW_G, AFTERGLOW_B));
         phosphor = max(now.rgb, old * kept);
     }
+    // A reflected signal, arriving a moment late, shows a faint echo of the picture behind it,
+    // drifting a little further behind as it fades.
+    if (glitch == ECHO) {
+        float behind = ECHO_REACH * (0.7 + 0.3 * through) * f / frame.x;
+        vec3 echo = texture2D(tex, uv - vec2(behind, 0.0)).rgb;
+        phosphor = max(phosphor, echo * ECHO_LIGHT * swells);
+    }
+    // When the colour's phase slips, every hue turns one way or the other and the picture takes
+    // a green or magenta cast, as a set does when it loses the colour burst.
+    vec3 wrong = vec3(1.0);
+    if (glitch == COLOUR) {
+        float way = mod(signal.z, 2.0) > 0.5 ? 1.0 : -1.0;
+        float turn = way * HUE_TURN * swells;
+        float y = dot(phosphor, vec3(0.299, 0.587, 0.114));
+        float i = dot(phosphor, vec3(0.596, -0.274, -0.322));
+        float q = dot(phosphor, vec3(0.211, -0.523, 0.312));
+        float c = cos(turn);
+        float s = sin(turn);
+        vec2 iq = vec2(i * c - q * s, i * s + q * c);
+        phosphor = max(y + vec3(dot(iq, vec2(0.956, 0.621)), dot(iq, vec2(-0.272, -0.647)),
+            dot(iq, vec2(-1.106, 1.703))), 0.0);
+        wrong = mix(vec3(1.0), way > 0.0 ? vec3(0.7, 1.25, 0.75) : vec3(1.2, 0.7, 1.2), CAST * swells);
+        phosphor *= wrong;
+    }
+    phosphor *= (1.0 + SWELL_LIGHT * thump) * (1.0 - gap_between);
     float l = luma(phosphor);
 
-    // The map's cell for this pixel: the glow round lit things, and how near text is.
+    // The map's cell for this pixel: the glow round lit things, and how near text is. It goes
+    // where the picture goes when a glitch moves it.
     vec2 cells = ceil(frame.xy / vec2(MAP_X, MAP_Y));
-    vec2 cell = clamp(px / vec2(MAP_X, MAP_Y), vec2(0.5), cells - 0.5);
-    vec4 map = texture2D(tex, vec2(cell.x, 3.0 * frame.y + cell.y) / frame.xw);
+    vec2 cell = clamp(uv * frame.xw / vec2(MAP_X, MAP_Y), vec2(0.5), cells - 0.5);
+    vec4 map = texture2D(tex, vec2(cell.x, 3.0 * frame.y + cell.y) / frame.xw) * (1.0 - gap_between);
 
     // Scanlines: every other screen row a dark gap, closing up where the beam is bright.
     float gap = mod(floor(px.y), 2.0) > 0.5 ? 0.5 + 0.5 * min(1.0, l * 1.8) : 1.0;
@@ -501,18 +564,35 @@ void main() {
         phosphor = mix(phosphor, phosphor * (0.35 + 1.3 * hue), 0.8 * amount);
         light += hue * DEGAUSS_GLOW * amount * (1.0 - l);
     }
-    // The glitching tube's signal: a soft glow rolling down through the bar as the picture's
-    // refresh passes, faint static that gathers towards the glass's edges and ends, and the
-    // barest flicker, a little more while the sync wobbles.
+    // The glitching tube's signal: faint static that gathers towards the glass's edges and ends,
+    // the barest flicker, a little more while the sync wobbles, and the glitches that show as
+    // light: the snow of a dropout, the glow of the refresh rolling through, interference.
     if (glitching) {
-        float roll = (p.y - signal.x) / ROLL_WIDTH;
-        float glow = exp(-roll * roll);
-        phosphor *= 1.0 + 0.6 * glow * ROLL_LIGHT / max(l, 0.05) * l;
-        light += vec3(0.85, 1.0, 1.0) * glow * ROLL_LIGHT * (1.0 - l);
         float edge = max(1.0 - ends, across * across * across * across);
-        float snow = noise(floor(px) + signal.w * vec2(7.0, 13.0)) - 0.5;
-        light += vec3(snow * STATIC * (0.25 + 0.75 * edge) * air.y * (1.0 - l));
+        float lost = glitch == DROPOUT ? swells : 0.0;
+        // While the signal is lost the snow changes every frame, not every step of the static.
+        float grain = signal.w + (lost > 0.0 ? floor(t * 40.0) : 0.0);
+        float snow = noise(floor(px) + grain * vec2(7.0, 13.0)) - 0.5;
+        phosphor *= 1.0 - DROPOUT_DIM * lost;
+        light += vec3(snow * (STATIC * (0.25 + 0.75 * edge) * (1.0 - l) + DROPOUT_SNOW * lost) * air.y);
         phosphor *= 1.0 - (FLICKER + 2.0 * FLICKER * sync) * noise(vec2(signal.w, 5.0));
+        if (glitch == ROLL) {
+            float roll = (p.y - mix(ROLL_FROM, ROLL_TO, through)) / ROLL_WIDTH;
+            float glow = exp(-roll * roll);
+            phosphor *= 1.0 + 0.6 * glow * ROLL_LIGHT / max(l, 0.05) * l;
+            light += vec3(0.85, 1.0, 1.0) * glow * ROLL_LIGHT * (1.0 - l);
+        }
+        // Interference: fine bars leaning one way and then the other in bands down the bar,
+        // drifting across it, stronger where a broad slow beat passes.
+        if (glitch == INTERFERENCE) {
+            float lean = mod(floor(p.y / HERRING_BAND), 2.0) > 0.5 ? 1.0 : -1.0;
+            float bars = 0.5 + 0.5 * cos(TWO_PI * fract((p.x + lean * 1.5 * p.y) / HERRING - 6.0 * through));
+            float beat = 0.5 + 0.5 * cos(TWO_PI * fract(p.x / 260.0 - 1.5 * through));
+            float amount = swells * (0.4 + 0.6 * beat) * bars;
+            phosphor *= 1.0 - INTERFERENCE_DIM * amount;
+            light += vec3(INTERFERENCE_LIGHT * amount * (1.0 - l));
+        }
+        light *= wrong * (1.0 - gap_between);
     }
     vec3 tint_glass = ring * 0.055 * (1.0 - l);
     vec3 face_light = (phosphor + (tint_glass + light) * now.a) * grille * gap * face * vignette;
@@ -555,6 +635,21 @@ fn source() -> String {
             ("CONVERGE", &CONVERGE),
             ("ROLL_WIDTH", &ROLL_WIDTH),
             ("ROLL_LIGHT", &ROLL_LIGHT),
+            ("ROLL_FROM", &ROLL_FROM),
+            ("ROLL_TO", &ROLL_TO),
+            ("SLIP_GAP", &SLIP_GAP),
+            ("ECHO_REACH", &ECHO_REACH),
+            ("ECHO_LIGHT", &ECHO_LIGHT),
+            ("HUE_TURN", &HUE_TURN),
+            ("CAST", &CAST),
+            ("SWELL_GROW", &SWELL_GROW),
+            ("SWELL_LIGHT", &SWELL_LIGHT),
+            ("HERRING", &HERRING),
+            ("HERRING_BAND", &HERRING_BAND),
+            ("INTERFERENCE_DIM", &INTERFERENCE_DIM),
+            ("INTERFERENCE_LIGHT", &INTERFERENCE_LIGHT),
+            ("DROPOUT_DIM", &DROPOUT_DIM),
+            ("DROPOUT_SNOW", &DROPOUT_SNOW),
             ("STATIC", &STATIC),
             ("FLICKER", &FLICKER),
             ("DEGAUSS_LONG", &(DEGAUSS_LONG as f32)),
@@ -764,25 +859,46 @@ const STATIC: f32 = 0.06;
 const FLICKER: f32 = 0.025;
 /// How far apart the red and blue beams land at the bar's ends, in its units.
 const CONVERGE: f32 = 1.0;
-/// The glow of the picture's refresh rolling down through the bar: once every `ROLL_EVERY`
-/// seconds, at `ROLL_SPEED` units a second, `ROLL_WIDTH` units soft, lifting the glass by
-/// `ROLL_LIGHT`.
-const ROLL_EVERY: f64 = 7.5;
+/// One glitch in each `GLITCH_CYCLE` seconds, at a moment of it worked out from its number, so
+/// they come seven or eight seconds apart on average, never on a beat, and at least
+/// `GLITCH_GAP_LEAST` apart.
+const GLITCH_CYCLE: f64 = 7.5;
+const GLITCH_GAP_LEAST: f64 = 1.0;
+/// The glow of the picture's refresh rolling down through the bar at `ROLL_SPEED` units a second,
+/// `ROLL_WIDTH` units soft, lifting the glass by `ROLL_LIGHT`, from `ROLL_FROM` above the bar's
+/// top to `ROLL_TO` below its foot, in its units.
 const ROLL_SPEED: f64 = 55.0;
 const ROLL_WIDTH: f32 = 5.0;
 const ROLL_LIGHT: f32 = 0.06;
-/// Where the glow starts and stops, above the bar's top and below its foot, in its units.
-const ROLL_FROM: f64 = -15.0;
-const ROLL_TO: f64 = 55.0;
-/// The horizontal sync's wobble: at most one in each `SYNC_CYCLE` seconds, at a moment of it
-/// worked out from its number, and only in `SYNC_SHARE` of them, so they come every nine seconds
-/// or so, never on a beat; each lasts between `SYNC_SHORTEST` and `SYNC_LONGEST`, and sways the
-/// picture up to `SYNC_REACH` units.
-const SYNC_CYCLE: f64 = 9.0;
-const SYNC_SHARE: f32 = 0.7;
-const SYNC_SHORTEST: f64 = 0.6;
-const SYNC_LONGEST: f64 = 1.0;
-const SYNC_REACH: f32 = 2.5;
+const ROLL_FROM: f32 = -15.0;
+const ROLL_TO: f32 = 55.0;
+/// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units.
+const SYNC_REACH: f32 = 3.5;
+/// The vertical hold's slip: the dark gap between one frame and the next that passes through,
+/// in the bar's units.
+const SLIP_GAP: f32 = 6.0;
+/// The echo of a reflected signal: how far behind the picture it lands, in the bar's units, and
+/// how bright it is.
+const ECHO_REACH: f32 = 7.0;
+const ECHO_LIGHT: f32 = 0.45;
+/// The colour's phase slipping: how far every hue turns, radians, and how strongly the picture
+/// takes the wrong colour's cast.
+const HUE_TURN: f32 = 1.7;
+const CAST: f32 = 0.45;
+/// The high voltage sagging under a load: how much wider the picture swells, and how much
+/// brighter it flares.
+const SWELL_GROW: f32 = 0.015;
+const SWELL_LIGHT: f32 = 0.3;
+/// Interference from a nearby transmitter: fine bars `HERRING` units apart, leaning one way and
+/// the other in bands `HERRING_BAND` units tall, darkening the picture by up to
+/// `INTERFERENCE_DIM` and lighting the glass by up to `INTERFERENCE_LIGHT`.
+const HERRING: f32 = 5.0;
+const HERRING_BAND: f32 = 5.0;
+const INTERFERENCE_DIM: f32 = 0.35;
+const INTERFERENCE_LIGHT: f32 = 0.16;
+/// The signal dropping out: how much the picture dims, and how strong the snow in its place is.
+const DROPOUT_DIM: f32 = 0.75;
+const DROPOUT_SNOW: f32 = 0.55;
 /// A degauss when the workspace changes: how long it lasts, seconds, how far its shudder shakes
 /// the picture, in the bar's units, and how much colour it throws onto the dark glass.
 const DEGAUSS_LONG: f64 = 0.9;
@@ -791,26 +907,96 @@ const DEGAUSS_GLOW: f32 = 0.06;
 /// How long ago the degauss is said to have begun when there is none.
 const NO_DEGAUSS: f32 = 1.0e4;
 
-/// The glitching tube's signal at the air's time `t`: where the rolling glow is down the bar in
-/// its units (far below it when it isn't passing), how hard the sync wobbles, which wobble it is,
-/// and which step of the static.
-fn signal(t: f64) -> [f32; 4] {
-    use crate::effects::fx::tube_hash;
-    let roll = ROLL_FROM + t % ROLL_EVERY * ROLL_SPEED;
-    let roll = if roll <= ROLL_TO { roll } else { 1.0e4 };
-    let n = (t / SYNC_CYCLE).floor();
-    let cycle = n as u64;
-    let step = ((t * STEPS).floor() as u64 % 997) as f32;
-    let mut sync = 0.0;
-    if tube_hash(cycle, 11) <= SYNC_SHARE {
-        let long = SYNC_SHORTEST + (SYNC_LONGEST - SYNC_SHORTEST) * tube_hash(cycle, 12) as f64;
-        let start = n * SYNC_CYCLE + (SYNC_CYCLE - long) * tube_hash(cycle, 13) as f64;
-        let since = (t - start) / long;
-        if (0.0..1.0).contains(&since) {
-            sync = (std::f64::consts::PI * since).sin().powi(2) as f32;
+/// The glitches a monitor's picture suffers, each as the shader knows it by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Glitch {
+    /// The horizontal sync wobbles: the picture sways sideways in a smooth wave down the bar,
+    /// and a few rows jitter on their own.
+    Wobble = 1,
+    /// A soft glow rolls down through the bar as the picture's refresh passes.
+    Roll,
+    /// The vertical hold slips: the picture rolls up one whole frame and catches again, the dark
+    /// gap between frames passing through.
+    Slip,
+    /// A reflected signal arrives a moment late: a faint echo of the picture beside it.
+    Echo,
+    /// The colour's phase slips: every hue turns, and the picture takes a green or magenta cast.
+    Colour,
+    /// The high voltage sags: the picture swells wider and flares, then settles.
+    Swell,
+    /// Interference: fine leaning bars drift across the picture.
+    Interference,
+    /// The signal drops out for a moment: the picture dims and snow fills it.
+    Dropout,
+}
+
+impl Glitch {
+    const ALL: [Self; 8] = [
+        Self::Wobble,
+        Self::Roll,
+        Self::Slip,
+        Self::Echo,
+        Self::Colour,
+        Self::Swell,
+        Self::Interference,
+        Self::Dropout,
+    ];
+
+    /// How long it lasts, seconds.
+    fn long(self) -> f64 {
+        match self {
+            Self::Wobble => 0.8,
+            Self::Roll => f64::from(ROLL_TO - ROLL_FROM) / ROLL_SPEED,
+            Self::Slip => 0.6,
+            Self::Echo => 1.4,
+            Self::Colour => 1.0,
+            Self::Swell => 0.5,
+            Self::Interference => 1.6,
+            Self::Dropout => 0.3,
         }
     }
-    [roll as f32, sync, n as f32, step]
+
+    /// The glitches of round `round` of the cycles, each in a cycle of its own, in an order
+    /// shuffled from the round's number, so every one is seen before any comes again.
+    fn round(round: u64) -> [Self; 8] {
+        use crate::effects::fx::tube_hash;
+        let mut bag = Self::ALL;
+        for i in (1..bag.len()).rev() {
+            let j = (tube_hash(round, 20 + i as u64) * (i + 1) as f32) as usize;
+            bag.swap(i, j.min(i));
+        }
+        bag
+    }
+
+    /// The glitch of cycle `cycle`, never the one just before it, even across two rounds.
+    fn of(cycle: u64) -> Self {
+        let len = Self::ALL.len() as u64;
+        let (round, slot) = (cycle / len, (cycle % len) as usize);
+        let mut bag = Self::round(round);
+        if round > 0 && bag[0] == Self::round(round - 1)[bag.len() - 1] {
+            bag.swap(0, 1);
+        }
+        bag[slot]
+    }
+}
+
+/// The glitching tube's signal at the air's time `t`: the glitch under way, 0 for none, how far
+/// through it is, from 0 to 1, the cycle's number and which step of the static.
+fn signal(t: f64) -> [f32; 4] {
+    use crate::effects::fx::tube_hash;
+    let n = (t / GLITCH_CYCLE).floor();
+    let cycle = n as u64;
+    let step = ((t * STEPS).floor() as u64 % 997) as f32;
+    let glitch = Glitch::of(cycle);
+    let long = glitch.long();
+    let start = n * GLITCH_CYCLE
+        + (GLITCH_CYCLE - long - GLITCH_GAP_LEAST) * f64::from(tube_hash(cycle, 13));
+    let since = (t - start) / long;
+    if (0.0..1.0).contains(&since) {
+        [f32::from(glitch as u8), since as f32, n as f32, step]
+    } else {
+        [0.0, 0.0, n as f32, step]
+    }
 }
 
 /// The signal the tube of `kind` shows at the air's time `t`: none on the tube with air, and on
@@ -821,18 +1007,16 @@ fn shown_signal(kind: Kind, moves: bool, t: f64) -> [f32; 4] {
         Kind::Glitch if moves => signal(t),
         Kind::Glitch => {
             let [_, _, n, step] = signal(t);
-            [1.0e4, 0.0, n, step]
+            [0.0, 0.0, n, step]
         }
-        Kind::Air => [1.0e4, 0.0, 0.0, 0.0],
+        Kind::Air => [0.0; 4],
     }
 }
 
-/// Whether the glitching tube's signal is moving smoothly at the air's time `t`, the glow rolling
-/// through or the sync wobbling, so it is drawn at the display's own rate rather than ten times a
-/// second.
+/// Whether the glitching tube is part-way through a glitch at the air's time `t`, so it is drawn
+/// at the display's own rate rather than ten times a second.
 fn signal_busy(t: f64) -> bool {
-    let [roll, sync, _, _] = signal(t);
-    roll < 1.0e3 || sync > 0.0
+    signal(t)[0] > 0.0
 }
 
 /// What the tube is drawn with, besides its picture.
@@ -1148,52 +1332,63 @@ mod tests {
     }
 
     #[test]
-    fn the_sync_wobbles_now_and_then_never_on_a_beat_and_the_glow_rolls_through_regularly() {
-        let (mut started, mut longest, mut run, mut was) = (Vec::new(), 0.0_f64, 0.0, 0.0);
-        let mut rolls = 0;
-        let mut rolling = false;
-        let step = 0.01;
+    fn a_glitch_comes_now_and_then_never_on_a_beat_and_never_the_same_twice_running() {
+        let (mut runs, mut was) = (Vec::<(f64, f64, f32)>::new(), 0.0_f32);
+        let step = 0.005;
         let mut t = 0.0;
         while t < WRAP {
-            let [roll, sync, _, _] = signal(t);
-            assert!((0.0..=1.0).contains(&sync));
-            if sync > 0.0 {
-                run += step;
-                if was == 0.0 {
-                    started.push(t);
-                }
-            } else if was > 0.0 {
-                longest = longest.max(run);
-                run = 0.0;
+            let [glitch, through, _, _] = signal(t);
+            assert!((0.0..1.0).contains(&through));
+            assert_eq!(signal_busy(t), glitch > 0.0);
+            if glitch > 0.0 && was != glitch {
+                runs.push((t, t, glitch));
             }
-            was = sync;
-            let passing = roll < 1.0e3;
-            if passing && !rolling {
-                rolls += 1;
+            if glitch > 0.0 {
+                runs.last_mut().unwrap().1 = t;
             }
-            rolling = passing;
-            assert_eq!(signal_busy(t), passing || sync > 0.0);
+            was = glitch;
             t += step;
         }
-        let gaps: Vec<f64> = started.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert_eq!(runs.len(), (WRAP / GLITCH_CYCLE) as usize, "one a cycle");
+        let starts: Vec<f64> = runs.iter().map(|run| run.0).collect();
+        let gaps: Vec<f64> = starts.windows(2).map(|pair| pair[1] - pair[0]).collect();
         let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
-        assert!(
-            (9.0..=16.0).contains(&mean),
-            "a wobble every {mean} s on average"
-        );
+        assert!((6.5..=8.5).contains(&mean), "a glitch every {mean} s");
         assert!(
             gaps.iter().any(|gap| (gap - gaps[0]).abs() > 0.5),
             "not on a beat"
         );
-        assert!(longest <= SYNC_LONGEST + 0.02, "{longest}");
-        assert_eq!(
-            rolls,
-            (WRAP / ROLL_EVERY) as usize,
-            "the glow rolls through every cycle"
+        for pair in runs.windows(2) {
+            assert!(pair[1].0 - pair[0].1 >= GLITCH_GAP_LEAST - 0.01, "{pair:?}");
+            assert_ne!(pair[0].2, pair[1].2, "the same twice running: {pair:?}");
+        }
+        for run in &runs {
+            let glitch = Glitch::ALL[run.2 as usize - 1];
+            assert!(
+                (run.1 - run.0 - glitch.long()).abs() < 0.02,
+                "{glitch:?} {run:?}"
+            );
+        }
+        // Every one is seen in each whole round of them.
+        for round in runs.chunks_exact(Glitch::ALL.len()) {
+            let mut seen: Vec<f32> = round.iter().map(|run| run.2).collect();
+            seen.sort_by(f32::total_cmp);
+            seen.dedup();
+            assert_eq!(seen.len(), Glitch::ALL.len(), "{round:?}");
+        }
+        assert!(
+            Glitch::ALL
+                .iter()
+                .enumerate()
+                .all(|(n, &g)| g as usize == n + 1)
         );
-        // The air's clock wraps on whole cycles of both, so neither is cut short there.
-        assert_eq!(WRAP % SYNC_CYCLE, 0.0);
-        assert_eq!(WRAP % ROLL_EVERY, 0.0);
+        // The air's clock wraps on whole cycles, so none is cut short there.
+        assert_eq!(WRAP % GLITCH_CYCLE, 0.0);
+        assert!(
+            Glitch::ALL
+                .iter()
+                .all(|g| g.long() + GLITCH_GAP_LEAST < GLITCH_CYCLE)
+        );
     }
 
     #[test]
@@ -1202,8 +1397,8 @@ mod tests {
         let mut checked = 0;
         while t < WRAP {
             if signal_busy(t) {
-                let [roll, sync, _, _] = shown_signal(Kind::Glitch, false, t);
-                assert!(roll > 1.0e3 && sync == 0.0, "quiet at {t}");
+                let [glitch, through, _, _] = shown_signal(Kind::Glitch, false, t);
+                assert!(glitch == 0.0 && through == 0.0, "quiet at {t}");
                 assert_eq!(shown_signal(Kind::Glitch, true, t), signal(t));
                 checked += 1;
             }
