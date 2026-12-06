@@ -433,16 +433,17 @@ void main() {
         coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
         uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
     }
-    // When the vertical hold slips, the picture lurches up by a different part of a frame
-    // `SLIP_JOLTS` times, jerking sideways a little with each, and the dark gap between one frame
-    // and the next shows where it has torn, until the hold catches it again.
+    // When the vertical hold slips, the picture surges up part of a frame, unevenly and
+    // shuddering every frame, the dark gap between one frame and the next tearing through it,
+    // then drops back as the hold catches it.
     float gap_between = 0.0;
     if (glitch == SLIP) {
         float whole = frame.y + SLIP_GAP * f;
-        float jolt = floor(through * SLIP_JOLTS);
-        float lurch = mix(0.15, 0.6, noise(vec2(signal.z, jolt)));
-        uv.x += (noise(vec2(jolt, signal.z + 3.0)) - 0.5) * SLIP_SHAKE * f / frame.x;
-        float y = mod(px.y + lurch * whole, whole);
+        float held = sqrt(rise);
+        float surge = SLIP_REACH * held * (0.8 + 0.2 * sin(TWO_PI * (2.5 * through + signal.z * 0.37)));
+        float shudder = held * (noise(vec2(floor(t * 60.0), signal.z)) - 0.5);
+        uv.x += shudder * SLIP_SHAKE * f / frame.x;
+        float y = mod(px.y + surge * whole + 2.0 * shudder * SLIP_SHAKE * f, whole);
         gap_between = step(frame.y, y);
         uv.y = min(y, frame.y - 0.5) / frame.w;
     }
@@ -641,7 +642,7 @@ fn source() -> String {
             ("ROLL_LIGHT", &ROLL_LIGHT),
             ("ROLL_FROM", &ROLL_FROM),
             ("ROLL_TO", &ROLL_TO),
-            ("SLIP_JOLTS", &SLIP_JOLTS),
+            ("SLIP_REACH", &SLIP_REACH),
             ("SLIP_GAP", &SLIP_GAP),
             ("SLIP_SHAKE", &SLIP_SHAKE),
             ("ECHO_REACH", &ECHO_REACH),
@@ -880,11 +881,12 @@ const ROLL_FROM: f32 = -15.0;
 const ROLL_TO: f32 = 55.0;
 /// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units.
 const SYNC_REACH: f32 = 3.5;
-/// The vertical hold's slip: how many times the picture lurches, the dark gap between one frame
-/// and the next, in the bar's units, and how far sideways each lurch jerks it at most.
-const SLIP_JOLTS: f32 = 4.0;
+/// The vertical hold's slip: how far up the picture surges at most, as a share of a frame, the
+/// dark gap between one frame and the next, in the bar's units, and how far its shudder shakes
+/// it sideways at most, in the bar's units (twice that up and down).
+const SLIP_REACH: f32 = 0.55;
 const SLIP_GAP: f32 = 6.0;
-const SLIP_SHAKE: f32 = 3.0;
+const SLIP_SHAKE: f32 = 2.0;
 /// The echo of a reflected signal: how far behind the picture it lands, in the bar's units, and
 /// how bright it is.
 const ECHO_REACH: f32 = 7.0;
@@ -923,8 +925,8 @@ enum Glitch {
     Wobble = 1,
     /// A soft glow rolls down through the bar as the picture's refresh passes.
     Roll,
-    /// The vertical hold slips: the picture lurches up a few times, torn by the dark gap between
-    /// frames, until the hold catches it.
+    /// The vertical hold slips: the picture surges up part of a frame, shuddering and torn by the
+    /// dark gap between frames, until the hold catches it.
     Slip,
     /// A reflected signal arrives a moment late: a faint echo of the picture beside it.
     Echo,
@@ -955,7 +957,7 @@ impl Glitch {
         match self {
             Self::Wobble => 0.8,
             Self::Roll => f64::from(ROLL_TO - ROLL_FROM) / ROLL_SPEED,
-            Self::Slip => 0.45,
+            Self::Slip => 0.5,
             Self::Echo => 1.4,
             Self::Colour => 1.0,
             Self::Swell => 0.5,
