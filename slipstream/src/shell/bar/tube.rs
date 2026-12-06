@@ -433,17 +433,19 @@ void main() {
         coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
         uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
     }
-    // When the vertical hold slips, the picture surges up part of a frame, unevenly and
-    // shuddering every frame, the dark gap between one frame and the next tearing through it,
-    // then drops back as the hold catches it.
+    // When the vertical hold slips, the picture drifts up, slowly at first and faster, hesitating
+    // and fluttering a little, the dark gap between one frame and the next creeping up into it;
+    // then the hold catches it and it snaps back, overshooting a little before it settles.
     float gap_between = 0.0;
     if (glitch == SLIP) {
         float whole = frame.y + SLIP_GAP * f;
-        float held = sqrt(rise);
-        float surge = SLIP_REACH * held * (0.8 + 0.2 * sin(TWO_PI * (2.5 * through + signal.z * 0.37)));
-        float shudder = held * (noise(vec2(floor(t * 60.0), signal.z)) - 0.5);
-        uv.x += shudder * SLIP_SHAKE * f / frame.x;
-        float y = mod(px.y + surge * whole + 2.0 * shudder * SLIP_SHAKE * f, whole);
+        float drifting = min(through / SLIP_CATCH, 1.0);
+        float caught = max(through - SLIP_CATCH, 0.0) / (1.0 - SLIP_CATCH);
+        float drift = drifting * drifting
+            * (0.88 + 0.12 * sin(TWO_PI * (3.0 * drifting + signal.z * 0.37)));
+        float flutter = SLIP_FLUTTER * f * drifting * sin(t * 70.0);
+        float back = exp(-6.0 * caught) * cos(10.0 * caught);
+        float y = mod(px.y + SLIP_REACH * drift * back * whole + flutter, whole);
         gap_between = step(frame.y, y);
         uv.y = min(y, frame.y - 0.5) / frame.w;
     }
@@ -643,8 +645,9 @@ fn source() -> String {
             ("ROLL_FROM", &ROLL_FROM),
             ("ROLL_TO", &ROLL_TO),
             ("SLIP_REACH", &SLIP_REACH),
+            ("SLIP_CATCH", &SLIP_CATCH),
             ("SLIP_GAP", &SLIP_GAP),
-            ("SLIP_SHAKE", &SLIP_SHAKE),
+            ("SLIP_FLUTTER", &SLIP_FLUTTER),
             ("ECHO_REACH", &ECHO_REACH),
             ("ECHO_LIGHT", &ECHO_LIGHT),
             ("HUE_TURN", &HUE_TURN),
@@ -881,12 +884,13 @@ const ROLL_FROM: f32 = -15.0;
 const ROLL_TO: f32 = 55.0;
 /// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units.
 const SYNC_REACH: f32 = 3.5;
-/// The vertical hold's slip: how far up the picture surges at most, as a share of a frame, the
-/// dark gap between one frame and the next, in the bar's units, and how far its shudder shakes
-/// it sideways at most, in the bar's units (twice that up and down).
-const SLIP_REACH: f32 = 0.55;
+/// The vertical hold's slip: how far up the picture drifts at most, as a share of a frame, how
+/// far through the slip the hold catches it, the dark gap between one frame and the next, and
+/// how far the picture flutters while it drifts, both in the bar's units.
+const SLIP_REACH: f32 = 0.6;
+const SLIP_CATCH: f32 = 0.75;
 const SLIP_GAP: f32 = 6.0;
-const SLIP_SHAKE: f32 = 2.0;
+const SLIP_FLUTTER: f32 = 0.8;
 /// The echo of a reflected signal: how far behind the picture it lands, in the bar's units, and
 /// how bright it is.
 const ECHO_REACH: f32 = 7.0;
@@ -925,8 +929,8 @@ enum Glitch {
     Wobble = 1,
     /// A soft glow rolls down through the bar as the picture's refresh passes.
     Roll,
-    /// The vertical hold slips: the picture surges up part of a frame, shuddering and torn by the
-    /// dark gap between frames, until the hold catches it.
+    /// The vertical hold slips: the picture drifts up part of a frame, the dark gap between
+    /// frames creeping into it, until the hold catches it and it snaps back.
     Slip,
     /// A reflected signal arrives a moment late: a faint echo of the picture beside it.
     Echo,
@@ -957,7 +961,7 @@ impl Glitch {
         match self {
             Self::Wobble => 0.8,
             Self::Roll => f64::from(ROLL_TO - ROLL_FROM) / ROLL_SPEED,
-            Self::Slip => 0.5,
+            Self::Slip => 1.8,
             Self::Echo => 1.4,
             Self::Colour => 1.0,
             Self::Swell => 0.5,
