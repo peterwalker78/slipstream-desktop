@@ -330,8 +330,17 @@ impl Slipstream {
             .seat
             .get_keyboard()
             .is_some_and(|keyboard| keyboard.modifier_state().alt);
-        self.switcher =
-            crate::switcher::Switcher::start(windows, forward, now, self.clock.reduced_motion);
+        // Off on a workspace of its own, the window that has focus may not be among them: then
+        // the first is already a different window, and the switcher starts on it.
+        let first_is_current =
+            windows.first().is_some() && windows.first() == self.focused_window().as_ref();
+        self.switcher = crate::switcher::Switcher::start(
+            windows,
+            forward,
+            first_is_current,
+            now,
+            self.clock.reduced_motion,
+        );
         // The windows lift into a deck of glass panes once Alt has been held a moment; with
         // reduced motion the switcher's flat card stands in.
         self.deck = self
@@ -365,8 +374,17 @@ impl Slipstream {
         };
         // A deck that was showing flies its panes home; a quick flip never showed one.
         let now = self.wall();
+        // With Esc nothing changes, so the window that had focus is the one to land on top.
+        let stays = (end == crate::switcher::End::Escape)
+            .then(|| self.focused_window())
+            .flatten();
         match self.deck.as_mut() {
-            Some(deck) if deck.visible(now) && self.lock.is_none() => deck.release(now),
+            Some(deck) if deck.visible(now) && self.lock.is_none() => {
+                if let Some(i) = stays.and_then(|w| deck.windows.iter().position(|d| *d == w)) {
+                    deck.land_on_top(i);
+                }
+                deck.release(now);
+            }
             _ => self.deck = None,
         }
         if self.lock.is_some() {

@@ -96,13 +96,22 @@ pub struct Switcher<W> {
 
 impl<W: Clone + PartialEq> Switcher<W> {
     /// The first Tab (or, going `forward` false, Shift+Tab) over `windows`, most recently used
-    /// first: the selection starts on the next one along, or the last. Nothing to switch between
-    /// with fewer than two.
-    pub fn start(windows: Vec<W>, forward: bool, now: f64, reduced_motion: bool) -> Option<Self> {
-        if windows.len() < 2 {
+    /// first: the selection starts on the next one along, or the last. When the first is the
+    /// window in use (`first_is_current`) there is nothing to switch between with fewer than
+    /// two; otherwise (the one in use is elsewhere, or there is none) the first is a window to
+    /// go to like any other, and the selection starts on it.
+    pub fn start(
+        windows: Vec<W>,
+        forward: bool,
+        first_is_current: bool,
+        now: f64,
+        reduced_motion: bool,
+    ) -> Option<Self> {
+        let skip = usize::from(first_is_current);
+        if windows.len() <= skip {
             return None;
         }
-        let selected = if forward { 1 } else { windows.len() - 1 };
+        let selected = if forward { skip } else { windows.len() - 1 };
         Some(Self {
             windows,
             selected,
@@ -423,7 +432,7 @@ mod tests {
     use super::*;
 
     fn three() -> Switcher<&'static str> {
-        Switcher::start(vec!["a", "b", "c"], true, 10.0, false).unwrap()
+        Switcher::start(vec!["a", "b", "c"], true, true, 10.0, false).unwrap()
     }
 
     #[test]
@@ -437,9 +446,23 @@ mod tests {
             "the flip still lands on the previous window"
         );
         assert!(
-            Switcher::start(vec!["a"], true, 0.0, false).is_none(),
+            Switcher::start(vec!["a"], true, true, 0.0, false).is_none(),
             "nothing to switch to"
         );
+    }
+
+    #[test]
+    fn from_a_workspace_of_its_own_the_first_window_is_one_to_go_to() {
+        // An empty workspace with two minimised windows: a quick flip brings back the most
+        // recent one, and with only one there it can still be brought back.
+        let switcher = Switcher::start(vec!["a", "b"], true, false, 0.0, false).unwrap();
+        assert_eq!(
+            switcher.finish(End::Release, |_| false),
+            Some(Commit::Focus("a"))
+        );
+        let one = Switcher::start(vec!["a"], true, false, 0.0, false).unwrap();
+        assert_eq!(one.selected_index(), 0);
+        assert!(Switcher::start(Vec::<&str>::new(), true, false, 0.0, false).is_none());
     }
 
     #[test]
@@ -466,7 +489,7 @@ mod tests {
             switcher.finish(End::Release, |w| *w == "b"),
             Some(Commit::Focus("c"))
         );
-        let backwards = Switcher::start(vec!["a", "b", "c"], false, 0.0, false).unwrap();
+        let backwards = Switcher::start(vec!["a", "b", "c"], false, true, 0.0, false).unwrap();
         assert_eq!(
             *backwards.selected(),
             "c",

@@ -99,6 +99,14 @@ impl<W: Clone + PartialEq> Deck<W> {
         }
     }
 
+    /// The window that ends up in front when the deck goes, `i`: the one chosen, or with Esc
+    /// the one that had focus all along, which then flies home first and lands on top.
+    pub fn land_on_top(&mut self, i: usize) {
+        if i < self.windows.len() {
+            self.chosen = i;
+        }
+    }
+
     /// Alt let go at `now`: every pane heads back from where it is.
     pub fn release(&mut self, now: f64) {
         if self.released.is_none() {
@@ -159,10 +167,9 @@ impl<W: Clone + PartialEq> Deck<W> {
         let alpha = (DEPTH - at).clamp(0.0, 1.0);
         let shade = (at * 0.12).clamp(0.0, 0.6) as f32;
         if let Some((released, poses)) = &self.released {
-            let delay = if i == self.chosen { 0.0 } else { FOLLOW };
-            let t = HYPR.at((now - released - delay) / RELEASE);
+            let t = HYPR.at((now - released - self.follows(i)) / RELEASE);
             let from = poses.get(i).copied().flatten().unwrap_or(dealt);
-            let back = 1.0 - Easing::OutCubic.at((now - released - delay) / RELEASE);
+            let back = 1.0 - self.homing(i, now);
             // A pane too far back to be seen comes into view as it flies home.
             let alpha = alpha + (1.0 - alpha) * (1.0 - back);
             return (from.mix(&live, t), alpha as f32, shade * back as f32);
@@ -186,8 +193,13 @@ impl<W: Clone + PartialEq> Deck<W> {
         let Some((released, _)) = &self.released else {
             return 0.0;
         };
-        let delay = if i == self.chosen { 0.0 } else { FOLLOW };
-        Easing::OutCubic.at((now - released - delay) / RELEASE)
+        Easing::OutCubic.at((now - released - self.follows(i)) / RELEASE)
+    }
+
+    /// How long after Alt is let go pane `i` sets off home: the chosen one at once, the rest
+    /// a moment later.
+    fn follows(&self, i: usize) -> f64 {
+        if i == self.chosen { 0.0 } else { FOLLOW }
     }
 
     /// Which window is at the front: the chosen one.

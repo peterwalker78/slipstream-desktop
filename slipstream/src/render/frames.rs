@@ -86,11 +86,16 @@ impl Slipstream {
         // Alt+Tab's deck draws its windows as panes, not as themselves, so this screen doesn't
         // count as showing them; they are on screen all the same, and must keep drawing: let go,
         // the chosen one shows itself focused, and the one left shows itself not, as they fly.
-        let in_deck: Vec<Window> = self
-            .deck
-            .as_ref()
-            .map(|deck| deck.windows.clone())
-            .unwrap_or_default();
+        // Only on the screen the deck is drawn on, once it shows: the rest pace them as usual.
+        let wall = self.wall();
+        let in_deck: &[Window] = match self.deck.as_ref() {
+            Some(deck)
+                if deck.visible(wall) && self.screens.focused_output().as_ref() == Some(output) =>
+            {
+                &deck.windows
+            }
+            _ => &[],
+        };
         let mut sent: Vec<&Window> = Vec::new();
         for window in self.space.elements().chain(off_space.iter()) {
             if sent.contains(&window) {
