@@ -220,8 +220,9 @@ pub struct Slipstream {
     pub centre_when_sized: Vec<(Window, Option<Window>)>,
     /// The size each floating window on screen had when it was last placed.
     pub floating_sizes: Vec<(Window, (i32, i32))>,
-    /// Floating windows tiled while they fill the screen, and where they float again after.
-    pub refloat: Vec<(Window, crate::floating::Float<Window>)>,
+    /// Floating windows tiled while they fill the screen, where they float again after, and
+    /// whether each floated by itself rather than with its whole workspace.
+    pub refloat: Vec<(Window, crate::floating::Float<Window>, bool)>,
     /// The screen zoom, for the session.
     pub zoom: crate::zoom::Zoom,
     /// Super+D: the workspace it left, and the empty one it went to.
@@ -885,7 +886,7 @@ impl Slipstream {
             .filter(|window| docked.as_ref() != Some(*window));
         docked.iter().chain(rest).find_map(|window| {
             // A window too see-through to be seen can't be aimed at: clicks go to what's under it.
-            if unseen(window) {
+            if unseen(window) || self.off_its_screen(window, pos) {
                 return None;
             }
             if let Some((_, drawn)) = self.drawn.fitted.iter().find(|(w, _)| w == window) {
@@ -1058,6 +1059,22 @@ impl Slipstream {
     }
 
     /// The whole of the screen workspace `index` is on.
+    /// Whether `pos` is on another screen than floating `window`'s, on a part of it hanging over
+    /// its screen's edge. That part isn't drawn there, so it can't be aimed at there either.
+    pub fn off_its_screen(&self, window: &Window, pos: Point<f64, Logical>) -> bool {
+        self.bullet.is_none()
+            && self.workspaces.is_floating(window)
+            && self
+                .workspaces
+                .find(window)
+                .and_then(|index| self.screen_rect_for_workspace(index))
+                .is_some_and(|screen| {
+                    let (x, y) = (screen.x as f64, screen.y as f64);
+                    let (w, h) = (screen.w as f64, screen.h as f64);
+                    !(pos.x >= x && pos.x < x + w && pos.y >= y && pos.y < y + h)
+                })
+    }
+
     pub fn screen_rect_for_workspace(&self, index: usize) -> Option<Rect> {
         self.screen_rect(self.screens.screen_for_workspace(index))
     }

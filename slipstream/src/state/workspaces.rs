@@ -186,7 +186,7 @@ impl Slipstream {
             self.screens.screen_for_workspace(from) == self.screens.screen_for_workspace(index);
         // A floating window floats on where it goes, in the same part of the screen, unless it
         // floated only because its workspace did and where it goes tiles. A tiled window going
-        // to a floating workspace floats there, at the size it was.
+        // to a floating workspace floats there, loosened off the tile it was.
         let float = self.workspaces.get(from).floating.get(window).cloned();
         let floats = self.floats_on(window, index);
         let size = self.drawn_rect(window).map_or_else(
@@ -197,6 +197,11 @@ impl Slipstream {
         match float {
             Some(float) if floats => self.workspaces.get_mut(index).floating.put(float),
             _ if floats => {
+                // Come from a tile, it is loosened off it as Super+Shift+V does, with room
+                // for its title bar.
+                let (w, h) = size;
+                let tile = crate::layout::Rect { x: 0, y: 0, w, h };
+                let (_, size) = crate::floating::loosened(tile, self.head_if_floating(window));
                 let floating = &mut self.workspaces.get_mut(index).floating;
                 floating.add(window.clone(), size, None, area);
                 floating.ask(window, size);
@@ -332,8 +337,9 @@ impl Slipstream {
             .is_some_and(|keyboard| keyboard.modifier_state().alt);
         // Off on a workspace of its own, the window that has focus may not be among them: then
         // the first is already a different window, and the switcher starts on it.
-        let first_is_current =
-            windows.first().is_some() && windows.first() == self.focused_window().as_ref();
+        let first_is_current = windows
+            .first()
+            .is_some_and(|first| self.focused_window().as_ref() == Some(first));
         self.switcher = crate::switcher::Switcher::start(
             windows,
             forward,

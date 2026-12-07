@@ -73,9 +73,8 @@ pub struct Arrange<W> {
     /// The window the arrangements are centred on, and its workspace.
     pub window: W,
     pub workspace: usize,
-    /// What Esc puts back on the workspace: its gravity, its maximised window, and whether it
-    /// floated.
-    pub before: (crate::gravity::Gravity<W>, Option<W>, bool),
+    /// What Esc puts back on the workspace.
+    pub before: crate::workspace::Settled<W>,
     reduced_motion: bool,
     shown: Option<Look>,
     painted: Option<Painted>,
@@ -89,7 +88,7 @@ impl<W> Arrange<W> {
         selected: Rung,
         window: W,
         workspace: usize,
-        before: (crate::gravity::Gravity<W>, Option<W>, bool),
+        before: crate::workspace::Settled<W>,
         now: f64,
         reduced_motion: bool,
     ) -> Self {
@@ -360,14 +359,13 @@ pub fn picture<W: PartialEq>(rects: &[(W, Rect)], area: Rect, centre: Option<&W>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gravity::Gravity;
 
     fn arrange() -> Arrange<&'static str> {
         Arrange::start(
             Rung::Centre,
             "a",
             0,
-            (Gravity::default(), None, false),
+            crate::workspace::Settled::default(),
             0.0,
             false,
         )

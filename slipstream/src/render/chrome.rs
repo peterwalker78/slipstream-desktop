@@ -74,9 +74,26 @@ pub(super) struct TitleLook {
     pub scale: f64,
 }
 
+impl TitleLook {
+    /// `window`'s title bar, `width` logical pixels wide. Painted no wider than `TITLE_WIDEST`,
+    /// and stretched past it: an app sets its own width, and shouldn't set how big a picture
+    /// is painted for it every time its title changes.
+    pub fn new(window: &Window, width: i32, focused: bool, close_lit: bool, scale: f64) -> Self {
+        Self {
+            title: crate::state::window_title(window),
+            width: width.clamp(1, TITLE_WIDEST),
+            focused,
+            close_lit,
+            scale,
+        }
+    }
+}
+
 /// The close button's side, and the title's inset from the bar's left end, in logical pixels.
 pub(crate) const TITLE_BUTTON: i32 = crate::floating::TITLE_H;
 const TITLE_INSET: f32 = 12.0;
+/// The widest a title bar is painted, in logical pixels: wider than any screen.
+const TITLE_WIDEST: i32 = 8192;
 
 /// A title bar: the window's title on the bar's glass, and its close button at the right end.
 fn paint_title(look: &TitleLook) -> Option<paint::Painted> {
@@ -135,7 +152,6 @@ impl Chrome {
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        self.titles.retain(|(kept, ..)| kept.alive());
         let fresh = !self
             .titles
             .iter()
@@ -147,6 +163,11 @@ impl Chrome {
         }
         let (_, _, painted) = self.titles.iter().find(|(kept, ..)| kept == window)?;
         painted.element_sized(renderer, at, size, alpha)
+    }
+
+    /// Lets the title bars of closed windows go: once a frame, not once a bar.
+    pub(super) fn forget_closed_titles(&mut self) {
+        self.titles.retain(|(kept, ..)| kept.alive());
     }
 }
 

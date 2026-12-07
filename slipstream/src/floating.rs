@@ -11,7 +11,10 @@
 
 use smithay::{
     desktop::Window,
-    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel,
+    reexports::wayland_protocols::xdg::{
+        decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
+        shell::server::xdg_toplevel,
+    },
     wayland::{compositor::with_states, shell::xdg::SurfaceCachedState},
 };
 
@@ -26,6 +29,19 @@ pub const MOVE_STEP: i32 = 50;
 pub const LOOSEN: i32 = 50;
 /// The least a floated tile shrinks to, so a small one stays a window.
 const LOOSEN_MIN: i32 = 120;
+
+/// Where a window floated from tile `rect` goes, and its size: loosened off the tile, with its
+/// title bar `head` high inside where the tile was, so a full-height tile doesn't float off the
+/// bottom of the screen.
+pub fn loosened(rect: Rect, head: i32) -> ((i32, i32), (i32, i32)) {
+    (
+        (rect.x + LOOSEN, rect.y + LOOSEN + head),
+        (
+            (rect.w - LOOSEN).max(LOOSEN_MIN),
+            (rect.h - LOOSEN - head).max(LOOSEN_MIN),
+        ),
+    )
+}
 /// How far down and right a new window opens from one already where it would have gone, so
 /// windows opened one after another on a floating workspace don't hide each other.
 pub const CASCADE: i32 = 32;
@@ -92,6 +108,12 @@ pub fn reachable(area: Rect, rect: Rect) -> Rect {
         .min(area.y + area.h - (KEEP / 2).min(rect.h))
         .max(area.y);
     Rect { x, y, ..rect }
+}
+
+/// `float` fills `area` inside `gap`, with room for a title bar `head` high above it.
+fn fill<T>(float: &mut Float<T>, area: Rect, gap: i32, head: i32) {
+    float.at = fraction(area, (area.x + gap, area.y + gap + head));
+    float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
 }
 
 /// The smallest rectangle holding both.
@@ -335,9 +357,18 @@ impl<T: Clone + PartialEq> Floating<T> {
             return false;
         }
         float.before = Some((float.at, float.asked.unwrap_or(size)));
-        float.at = fraction(area, (area.x + gap, area.y + gap + head));
-        float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
+        fill(float, area, gap, head);
         true
+    }
+
+    /// Every maximised window fills `area` as it is now, inside `gap`, with room for its title
+    /// bar (`head_of`): the area changes as windows go into the rain and come out, and a
+    /// workspace moves between screens.
+    pub fn refill(&mut self, area: Rect, gap: i32, head_of: &dyn Fn(&T) -> i32) {
+        for float in self.list.iter_mut().filter(|float| float.before.is_some()) {
+            let head = head_of(&float.window);
+            fill(float, area, gap, head);
+        }
     }
 
     /// Whether `window` is maximised.
@@ -451,22 +482,16 @@ pub const TITLE_H: i32 = 30;
 pub fn wears_title_bar(window: &Window) -> bool {
     if let Some(toplevel) = window.toplevel() {
         let left_to_us = toplevel.with_committed_state(|state| {
-            state.and_then(|state| state.decoration_mode)
-                == Some(
-                    smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode::ServerSide,
-                )
-        });
-        // Or over KDE's protocol, as Ghostty asks.
-        let left_to_us = left_to_us
-            || smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-                states
-                    .data_map
-                    .get::<crate::handlers::KdeServerSide>()
-                    .is_some_and(|flag| flag.0.load(std::sync::atomic::Ordering::Relaxed))
-            });
-        let picture_in_picture = window_app_id(window).is_some_and(|id| id.ends_with("firefox"))
-            && window_title(window) == "Picture-in-Picture";
-        return left_to_us && !picture_in_picture;
+            state.and_then(|state| state.decoration_mode) == Some(DecorationMode::ServerSide)
+        })
+            // Or over KDE's protocol, as Ghostty asks.
+            || crate::handlers::kde_server_side(toplevel.wl_surface());
+        // Only then is its name looked at, which this asks on every frame it floats.
+        let picture_in_picture = || {
+            window_app_id(window).is_some_and(|id| id.ends_with("firefox"))
+                && window_title(window) == "Picture-in-Picture"
+        };
+        return left_to_us && !picture_in_picture();
     }
     if let Some(surface) = window.x11_surface() {
         use smithay::xwayland::xwm::WmWindowType::*;
@@ -627,16 +652,35 @@ impl Slipstream {
     }
 
     /// How high the title bar Slipstream draws on `window` is, or 0 for none: only a floating
-    /// window wears one (`wears_title_bar`), and never while it fills the screen.
+    /// window wears one (`head_if_floating`).
     pub fn title_head(&self, window: &Window) -> i32 {
-        if self.workspaces.is_floating(window)
-            && !self.is_fullscreen(window)
-            && wears_title_bar(window)
-        {
+        if self.workspaces.is_floating(window) {
+            self.head_if_floating(window)
+        } else {
+            0
+        }
+    }
+
+    /// How high a title bar `window` wears whenever it floats, or 0: one that leaves its title
+    /// bar to the desktop (`wears_title_bar`), and never while it fills the screen. For room to
+    /// be made for it before it floats, as well as while it does.
+    pub fn head_if_floating(&self, window: &Window) -> i32 {
+        if !self.is_fullscreen(window) && wears_title_bar(window) {
             TITLE_H
         } else {
             0
         }
+    }
+
+    /// Whether `window`, focused, wears the focus ring: every window but one floating on a
+    /// floating workspace, where the window in front is the one in use. One tiled there by hand
+    /// still wears it, as it would anywhere.
+    pub fn wears_ring(&self, window: &Window) -> bool {
+        !self.workspaces.is_floating(window)
+            || !self
+                .workspaces
+                .find(window)
+                .is_some_and(|index| self.workspaces.get(index).floats)
     }
 
     /// Workspace `index` floats every window on it from now on, new ones too, or tiles them
@@ -656,17 +700,19 @@ impl Slipstream {
             if let Some(full) = self.fullscreen_at(index) {
                 self.set_fullscreen(&full, false);
             }
-            let ws = self.workspaces.get_mut(index);
-            let tiles = ws.rects_within(area, &min_size);
-            let heads: Vec<(Window, i32)> = ws
+            let heads: Vec<(Window, i32)> = self
+                .workspaces
+                .get(index)
                 .layout
                 .windows()
                 .into_iter()
                 .map(|window| {
-                    let head = if wears_title_bar(&window) { TITLE_H } else { 0 };
+                    let head = self.head_if_floating(&window);
                     (window, head)
                 })
                 .collect();
+            let ws = self.workspaces.get_mut(index);
+            let tiles = ws.rects_within(area, &min_size);
             let head = |window: &Window| {
                 heads
                     .iter()
@@ -734,20 +780,10 @@ impl Slipstream {
             let drawn = self.drawn_rect(&window);
             // Its title bar fits inside where the tile was, so a full-height tile doesn't
             // float off the bottom of the screen.
-            let head = if !self.is_fullscreen(&window) && wears_title_bar(&window) {
-                TITLE_H
-            } else {
-                0
-            };
+            let head = self.head_if_floating(&window);
             self.take_off_workspace(&window);
             let (at, size) = match drawn {
-                Some(rect) => (
-                    (rect.x + LOOSEN, rect.y + LOOSEN + head),
-                    (
-                        (rect.w - LOOSEN).max(LOOSEN_MIN),
-                        (rect.h - LOOSEN - head).max(LOOSEN_MIN),
-                    ),
-                ),
+                Some(rect) => loosened(rect, head),
                 None => (centred(area, own_size(&window)), own_size(&window)),
             };
             let floating = &mut self.workspaces.get_mut(index).floating;
@@ -1082,5 +1118,22 @@ mod tests {
         assert!(!floating.toggle_maximised(&"a", size, AREA, 10, TITLE_H));
         assert_eq!(floating.get(&"a").unwrap().asked, Some((200, 100)));
         assert_eq!(floating.rects(AREA, &sizes)[0].1, before);
+    }
+
+    #[test]
+    fn a_maximised_window_fills_the_area_as_it_changes() {
+        let mut floating = Floating::default();
+        floating.add("a", (200, 100), None, AREA);
+        floating.toggle_maximised(&"a", (200, 100), AREA, 10, 0);
+        let narrower = Rect {
+            w: AREA.w - 300,
+            ..AREA
+        };
+        floating.refill(narrower, 10, &|_| 0);
+        let rect = floating.rects(narrower, &|_| (1, 1))[0].1;
+        assert_eq!((rect.x, rect.w), (narrower.x + 10, narrower.w - 20));
+        // And still goes back to the size it was.
+        assert!(!floating.toggle_maximised(&"a", (rect.w, rect.h), narrower, 10, 0));
+        assert_eq!(floating.get(&"a").unwrap().asked, Some((200, 100)));
     }
 }

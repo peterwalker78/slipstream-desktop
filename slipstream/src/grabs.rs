@@ -11,7 +11,7 @@
 
 use smithay::{
     backend::input::InputTime,
-    desktop::Window,
+    desktop::{Window, WindowSurfaceType},
     input::pointer::{
         AxisFrame, ButtonEvent, CursorIcon, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
         GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
@@ -48,11 +48,13 @@ pub enum Drag {
         over: Option<Window>,
         cancelled: bool,
     },
-    /// A floating window being moved, from where it and the pointer started.
+    /// A floating window being moved, from where it and the pointer started, and whether the
+    /// pointer has gone far enough yet for it to be a move rather than a click.
     Move {
         window: Window,
         from: Point<i32, Logical>,
         pointer: Point<f64, Logical>,
+        moving: bool,
     },
     /// A floating window being resized by `edges`, from its place and the pointer's at the start.
     Resize {
@@ -88,6 +90,9 @@ pub enum FramePart {
 const FRAME_EDGE: f64 = 6.0;
 /// How soon a second press on a title bar makes a double click, in seconds.
 const DOUBLE_CLICK: f64 = 0.4;
+/// How far the pointer goes, in logical pixels, before a press on a title bar moves the window:
+/// a click that wobbles a little is still a click, and a maximised window stays maximised.
+const MOVE_AFTER: f64 = 4.0;
 
 fn edge_cursor(edge: xdg_toplevel::ResizeEdge) -> CursorIcon {
     use xdg_toplevel::ResizeEdge::*;
@@ -101,13 +106,22 @@ fn edge_cursor(edge: xdg_toplevel::ResizeEdge) -> CursorIcon {
 
 impl Slipstream {
     /// The framed window whose title bar, close button or edge is under `pos`, topmost first: a
-    /// window in front covers the frames behind it.
+    /// window in front covers the frames behind it, and a menu or an app's panel or launcher in
+    /// front of them all covers every frame.
     pub fn frame_at(&self, pos: Point<f64, Logical>) -> Option<(Window, FramePart)> {
         use xdg_toplevel::ResizeEdge;
-        if self.pointer_blocked() {
+        if self.pointer_blocked()
+            || self
+                .layer_surface_under(pos, &crate::layers::FRONT)
+                .is_some()
+            || self.popup_at(pos)
+        {
             return None;
         }
         for window in self.space.elements().rev() {
+            if self.off_its_screen(window, pos) {
+                continue;
+            }
             let Some(rect) = self.drawn_rect(window) else {
                 continue;
             };
@@ -149,6 +163,18 @@ impl Slipstream {
             return Some((window.clone(), FramePart::Edge(edge)));
         }
         None
+    }
+
+    /// Whether one of a window's menus or other popups is under `pos`.
+    fn popup_at(&self, pos: Point<f64, Logical>) -> bool {
+        self.space.elements().any(|window| {
+            self.space.element_location(window).is_some_and(|at| {
+                let local = pos - (at - window.geometry().loc).to_f64();
+                window
+                    .surface_under(local, WindowSurfaceType::POPUP)
+                    .is_some()
+            })
+        })
     }
 
     /// The gap under `pos` that the pointer can take hold of, with its workspace: only on the
@@ -320,6 +346,7 @@ impl Slipstream {
             window,
             from: geo.loc,
             pointer: pos,
+            moving: false,
         });
         self.set_cursor_override(Some(CursorIcon::Grabbing));
         pointer.set_grab(self, FloatGrab { start }, serial, Focus::Clear);
@@ -357,13 +384,18 @@ impl Slipstream {
 
     /// The pointer is at `at` while a floating window is moved or resized.
     fn drag_floating(&mut self, at: Point<f64, Logical>) {
-        let (window, place, size) = match &self.drag {
+        let (window, place, size) = match &mut self.drag {
             Some(Drag::Move {
                 window,
                 from,
                 pointer,
+                moving,
             }) => {
                 let delta = at - *pointer;
+                *moving |= delta.x.hypot(delta.y) >= MOVE_AFTER;
+                if !*moving {
+                    return;
+                }
                 let place = (
                     from.x + delta.x.round() as i32,
                     from.y + delta.y.round() as i32,

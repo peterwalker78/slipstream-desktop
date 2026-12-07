@@ -10,6 +10,11 @@ use smithay::input::keyboard::LedState;
 use smithay::input::pointer::{CursorImageStatus, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
+use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::{
+    Mode as KdeMode, OrgKdeKwinServerDecoration,
+};
+use smithay::reexports::wayland_server::WEnum;
+use smithay::wayland::shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Serial;
@@ -237,68 +242,79 @@ impl XdgDecorationHandler for Slipstream {
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        self.new_decoration(toplevel.clone());
+        XdgDecorationHandler::new_decoration(self, toplevel.clone());
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
         }
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.request_mode(toplevel, DecorationMode::ServerSide);
+        XdgDecorationHandler::request_mode(self, toplevel, DecorationMode::ServerSide);
     }
 }
 
 /// An app that asked for a title bar from the desktop over KDE's protocol (Ghostty with
 /// `window-decoration = server`), kept on its surface for `floating::wears_title_bar`.
 #[derive(Default)]
-pub struct KdeServerSide(pub std::sync::atomic::AtomicBool);
+struct KdeServerSide(std::cell::Cell<bool>);
+
+/// Whether `surface` asked over KDE's protocol for the desktop to draw its title bar.
+pub fn kde_server_side(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<KdeServerSide>()
+            .is_some_and(|asked| asked.0.get())
+    })
+}
 
 /// KDE's older decoration protocol: whatever mode an app asks for it gets, and one that asks the
 /// desktop to decorate it wears Slipstream's title bar while it floats, like an xdg-decoration
 /// app. Tiled, it has none, as every tile.
-impl smithay::wayland::shell::kde::decoration::KdeDecorationHandler for Slipstream {
-    fn kde_decoration_state(
-        &self,
-    ) -> &smithay::wayland::shell::kde::decoration::KdeDecorationState {
+impl KdeDecorationHandler for Slipstream {
+    fn kde_decoration_state(&self) -> &KdeDecorationState {
         &self.protocols.kde_decoration_state
     }
 
     fn request_mode(
         &mut self,
         surface: &WlSurface,
-        decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
-        mode: smithay::reexports::wayland_server::WEnum<
-            smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode,
-        >,
+        decoration: &OrgKdeKwinServerDecoration,
+        mode: WEnum<KdeMode>,
     ) {
-        use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode;
-        let smithay::reexports::wayland_server::WEnum::Value(mode) = mode else {
+        let WEnum::Value(mode) = mode else {
             return;
         };
         decoration.mode(mode);
-        set_kde_server_side(surface, mode == Mode::Server);
-        self.retile();
+        self.set_kde_server_side(surface, mode == KdeMode::Server);
     }
 
-    fn release(
-        &mut self,
-        _decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
-        surface: &WlSurface,
-    ) {
-        set_kde_server_side(surface, false);
-        self.retile();
+    fn release(&mut self, _decoration: &OrgKdeKwinServerDecoration, surface: &WlSurface) {
+        self.set_kde_server_side(surface, false);
     }
 }
 
-fn set_kde_server_side(surface: &WlSurface, on: bool) {
-    smithay::wayland::compositor::with_states(surface, |states| {
-        states
-            .data_map
-            .insert_if_missing_threadsafe(KdeServerSide::default);
-        if let Some(flag) = states.data_map.get::<KdeServerSide>() {
-            flag.0.store(on, std::sync::atomic::Ordering::Relaxed);
+impl Slipstream {
+    /// Notes what `surface` asked for, and makes room for a title bar or takes it away, but only
+    /// when that changes something on screen: a floating window's answer changing. Asking again
+    /// and again costs an app's own requests, never a retile each.
+    fn set_kde_server_side(&mut self, surface: &WlSurface, on: bool) {
+        let was = with_states(surface, |states| {
+            states.data_map.insert_if_missing(KdeServerSide::default);
+            states
+                .data_map
+                .get::<KdeServerSide>()
+                .is_some_and(|asked| asked.0.replace(on))
+        });
+        let floating = self
+            .space
+            .elements()
+            .find(|window| window.wl_surface().as_deref() == Some(surface))
+            .is_some_and(|window| self.workspaces.is_floating(window));
+        if was != on && floating {
+            self.retile();
         }
-    });
+    }
 }
 
 //

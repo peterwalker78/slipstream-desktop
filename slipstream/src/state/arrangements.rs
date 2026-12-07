@@ -67,7 +67,7 @@ impl Slipstream {
         } else {
             self.arrangement
         };
-        let before = (ws.gravity.clone(), ws.maximised.clone(), ws.floats);
+        let before = ws.settled(&crate::floating::own_size);
         self.arrange = Some(crate::arrange::Arrange::start(
             to,
             window.clone(),
@@ -152,11 +152,14 @@ impl Slipstream {
         let Some(arrange) = self.arrange.take() else {
             return;
         };
-        let (gravity, maximised, floats) = arrange.before;
-        self.set_workspace_floating(arrange.workspace, floats);
-        let ws = self.workspaces.get_mut(arrange.workspace);
-        ws.gravity = gravity;
-        ws.maximised = maximised;
+        let area = self
+            .area_for_workspace(arrange.workspace)
+            .or_else(|| self.output_area());
+        if let Some(area) = area {
+            self.workspaces
+                .get_mut(arrange.workspace)
+                .restore(arrange.before, area);
+        }
         let rung = self.arrangement_of(&arrange.window, arrange.workspace);
         if arrange.window.alive() {
             self.tag(arrange.window, rung);
@@ -209,13 +212,7 @@ impl Slipstream {
             return Vec::new();
         };
         let stays = |window: &Window| crate::floating::opens_floating(window);
-        let head = |window: &Window| {
-            if crate::floating::wears_title_bar(window) {
-                crate::floating::TITLE_H
-            } else {
-                0
-            }
-        };
+        let head = |window: &Window| self.head_if_floating(window);
         let ws = self.workspaces.get(index);
         // The workspace as it would tile, and as it would float, whichever it does now.
         let mut tiled = ws.clone();

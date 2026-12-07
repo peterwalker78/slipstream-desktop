@@ -26,11 +26,18 @@ pub(super) fn deck_elements_for(
             screen.1 * 0.5,
         ])
     };
+    // A floating window's title bar is part of its pane: how high it is, for each window.
+    let heads: Vec<i32> = deck
+        .windows
+        .iter()
+        .map(|window| state.title_head(window))
+        .collect();
     // Where each window is drawn now, which is where its pane lifts from and lands.
     let live: Vec<Pose> = deck
         .windows
         .iter()
-        .map(|window| {
+        .zip(&heads)
+        .map(|(window, &head)| {
             // The docked pane lifts from where it hangs.
             if rain_output
                 && state.is_docked(window)
@@ -71,8 +78,7 @@ pub(super) fn deck_elements_for(
             } else {
                 (own.w as f64, own.h as f64)
             };
-            // A floating window's title bar is part of its pane.
-            let head = state.title_head(window) as f64;
+            let head = f64::from(head);
             Pose::flat([
                 x + dx - output_geo.loc.x as f64,
                 y - head - output_geo.loc.y as f64,
@@ -88,11 +94,10 @@ pub(super) fn deck_elements_for(
             continue;
         }
         let own = window.geometry().size;
-        let head = state.title_head(window);
         let (pose, alpha, shade) = deck.pose(
             i,
             live[i],
-            (own.w.max(1) as f64, (own.h + head).max(1) as f64),
+            (own.w.max(1) as f64, (own.h + heads[i]).max(1) as f64),
             screen,
             wall,
         );
@@ -120,21 +125,17 @@ pub(super) fn deck_elements_for(
     };
     // Panes level with the screen go in the order their windows are stacked in, the chosen one
     // on top, so the windows they land as are already in that order and nothing swaps.
-    let stack: Vec<&Window> = state.space.elements().rev().collect();
-    let stacked = |i: usize| {
-        if i == deck.front() {
-            0
-        } else {
-            1 + stack
-                .iter()
-                .position(|window| **window == deck.windows[i])
-                .unwrap_or(stack.len())
+    let mut stacked = vec![usize::MAX; deck.windows.len()];
+    for (rank, window) in state.space.elements().rev().enumerate() {
+        if let Some(i) = deck.windows.iter().position(|w| w == window) {
+            stacked[i] = rank + 1;
         }
-    };
+    }
+    stacked[deck.front()] = 0;
     panes.sort_by(|a, b| {
         depth(a)
             .total_cmp(&depth(b))
-            .then_with(|| stacked(a.0).cmp(&stacked(b.0)))
+            .then_with(|| stacked[a.0].cmp(&stacked[b.0]))
     });
     let mut elements = Vec::new();
     let mut hits = Vec::new();
@@ -144,15 +145,16 @@ pub(super) fn deck_elements_for(
         // workspace, where windows wear none. Landed, it is drawn just as the window will be.
         let home = deck.homing(*i, wall) as f32;
         let chosen = *i == deck.front();
+        let window = &deck.windows[*i];
         let ring = if releasing {
-            let ringed = !state
-                .workspaces
-                .find(&deck.windows[*i])
-                .is_some_and(|index| state.workspaces.get(index).floats);
-            let to = if ringed { RING_ALPHA } else { 0.0 };
-            chosen.then_some((state.ring_rgb, 0.9 + (to - 0.9) * home))
+            let to = if state.wears_ring(window) {
+                RING_ALPHA
+            } else {
+                0.0
+            };
+            chosen.then_some((state.ring_rgb, DECK_RING + (to - DECK_RING) * home))
         } else {
-            chosen.then_some((state.ring_rgb, 0.9))
+            chosen.then_some((state.ring_rgb, DECK_RING))
         };
         let look = Look {
             alpha: alpha * ui_alpha,
@@ -163,18 +165,11 @@ pub(super) fn deck_elements_for(
         };
         // A floating window's title bar, drawn into the pane as the window will wear it once
         // home: lit as the focused one's if it's the chosen one.
-        let window = &deck.windows[*i];
-        let head = state.title_head(window);
+        let head = heads[*i];
         let own = window.geometry().size;
         let bar = (head > 0)
             .then(|| {
-                let look = TitleLook {
-                    title: crate::state::window_title(window),
-                    width: own.w,
-                    focused: *i == deck.front(),
-                    close_lit: false,
-                    scale,
-                };
+                let look = TitleLook::new(window, own.w, chosen, false, scale);
                 chrome.title_bar(
                     renderer,
                     window,
@@ -273,6 +268,9 @@ fn paint_deck_label(label: &str, scale: f64) -> Option<paint::Painted> {
         p.text(label, m + DECK_LABEL_PAD, m + DECK_LABEL_H / 2.0, &style);
     })
 }
+
+/// How strongly the chosen pane's ring shows in the deck.
+const DECK_RING: f32 = 0.9;
 
 /// The deck's name tag's height and the room at its ends, in design pixels.
 const DECK_LABEL_H: f32 = 56.0;

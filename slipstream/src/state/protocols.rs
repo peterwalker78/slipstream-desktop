@@ -2,6 +2,8 @@
 //! along with the globals that need no state of their own.
 
 use super::*;
+use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode;
+use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 
 pub struct Protocols {
     pub compositor_state: CompositorState,
@@ -9,7 +11,7 @@ pub struct Protocols {
     pub xdg_decoration_state: XdgDecorationState,
     /// KDE's older way to ask for a title bar from the desktop, which Ghostty speaks instead of
     /// xdg-decoration. Apps are told to draw their own unless they ask (`handlers`).
-    pub kde_decoration_state: smithay::wayland::shell::kde::decoration::KdeDecorationState,
+    pub kde_decoration_state: KdeDecorationState,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub fractional_scale_state: FractionalScaleManagerState,
@@ -57,10 +59,7 @@ impl Protocols {
         // Client by default: GTK takes a Server default as a wish for server-side decorations
         // and drops its header bars.
         let kde_decoration_state =
-            smithay::wayland::shell::kde::decoration::KdeDecorationState::new::<Slipstream>(
-                dh,
-                smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode::Client,
-            );
+            KdeDecorationState::new::<Slipstream>(dh, KdeDefaultMode::Client);
         let shm_state = ShmState::new::<Slipstream>(dh, vec![]);
 
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Slipstream>(dh);

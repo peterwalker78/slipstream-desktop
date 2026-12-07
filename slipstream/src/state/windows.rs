@@ -61,6 +61,7 @@ impl Slipstream {
                     .map_or(0, |(_, head)| *head)
             };
             let ws = self.workspaces.get_mut(*workspace);
+            ws.floating.refill(area, ws.layout.outer_gap, &head);
             rects.extend(ws.rects_within(area, &min_size));
             floats.extend(
                 ws.floating
@@ -459,7 +460,14 @@ impl Slipstream {
             self.pending_focus = None;
         }
         self.fullscreen.retain(|held| held != window);
-        self.refloat.retain(|(held, _)| held != window);
+        self.refloat.retain(|(held, ..)| held != window);
+        if self
+            .title_pressed
+            .as_ref()
+            .is_some_and(|(pressed, _)| pressed == window)
+        {
+            self.title_pressed = None;
+        }
         self.floating_sizes.retain(|(held, _)| held != window);
         self.centre_when_sized.retain(|(held, _)| held != window);
         self.focus_history.retain(|w| w != window);
@@ -703,8 +711,9 @@ impl Slipstream {
                 && let Some(float) = self.workspaces.get_mut(index).floating.remove(window)
                 && let Some(area) = self.area_for_workspace(index)
             {
+                let by_itself = !self.workspaces.get(index).floats;
                 self.workspaces.insert(index, window.clone(), None, area);
-                self.refloat.push((window.clone(), float));
+                self.refloat.push((window.clone(), float, by_itself));
             }
             // Only one window can fill a screen, so one already filling this workspace's is
             // taken out of it properly rather than left believing it is still fullscreen.
@@ -724,9 +733,12 @@ impl Slipstream {
             }
         } else if self.fullscreen.contains(window) {
             self.fullscreen.retain(|held| held != window);
-            if let Some(at) = self.refloat.iter().position(|(held, _)| held == window) {
-                let (_, float) = self.refloat.remove(at);
-                if let Some(index) = self.workspaces.find(window) {
+            if let Some(at) = self.refloat.iter().position(|(held, ..)| held == window) {
+                let (_, float, by_itself) = self.refloat.remove(at);
+                // One that floated with its workspace tiles if the workspace has since.
+                if let Some(index) = self.workspaces.find(window)
+                    && (by_itself || self.workspaces.get(index).floats)
+                {
                     self.take_off_workspace(window);
                     self.workspaces.get_mut(index).floating.put(float);
                 }

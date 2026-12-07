@@ -20,6 +20,31 @@ pub const LOOSE: i32 = 12;
 /// The least a window is made by coming loose, either way.
 const LOOSE_MIN: i32 = 120;
 
+/// A workspace's arrangement, as `Workspace::settled` keeps it. The default is an empty
+/// workspace's.
+#[derive(Debug, Clone)]
+pub struct Settled<T> {
+    gravity: Gravity<T>,
+    maximised: Option<T>,
+    floats: bool,
+    tiled: Option<Shape<T>>,
+    floating: Floating<T>,
+    tiled_before: Option<Shape<T>>,
+}
+
+impl<T> Default for Settled<T> {
+    fn default() -> Self {
+        Self {
+            gravity: Gravity::default(),
+            maximised: None,
+            floats: false,
+            tiled: None,
+            floating: Floating::default(),
+            tiled_before: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Workspace<T> {
     /// The settings file's id for it, which survives renaming and reordering.
@@ -42,7 +67,7 @@ pub struct Workspace<T> {
     pub floats: bool,
     /// The tiling tree as it was when the workspace started floating, so tiling again puts each
     /// window back where it was.
-    pub tiled_before: Option<Shape<T>>,
+    tiled_before: Option<Shape<T>>,
     /// Made on the spot rather than read from the settings' list: the workspace a screen is given
     /// when it asks for one of its own, and the one Super+D goes to. It lives at the end of the
     /// list, is never written to `settings.toml`, and goes away again once it is empty and
@@ -143,6 +168,56 @@ impl<T: Clone + PartialEq> Workspace<T> {
                 .add_at(window.clone(), (tile.x + LOOSE, tile.y + top), size, area);
             self.floating.ask(&window, size);
         }
+    }
+
+    /// How the workspace is arranged now, for `restore` to put back: what Esc on the Super+T
+    /// strip undoes. Each floating window is kept at the size it is (`size_of`), even one that
+    /// chose its own: tiled meanwhile, it would keep its tile's size.
+    pub fn settled(&self, size_of: &dyn Fn(&T) -> (i32, i32)) -> Settled<T> {
+        let mut floating = self.floating.clone();
+        for window in floating.windows() {
+            if floating
+                .get(&window)
+                .is_some_and(|float| float.asked.is_none())
+            {
+                floating.ask(&window, size_of(&window));
+            }
+        }
+        Settled {
+            gravity: self.gravity.clone(),
+            maximised: self.maximised.clone(),
+            floats: self.floats,
+            tiled: self.layout.shape(),
+            floating,
+            tiled_before: self.tiled_before.clone(),
+        }
+    }
+
+    /// The workspace as it was `settled`: each window where it was, floating or tiled, at the
+    /// size it was. A window that closed since is left out, and one that came since tiles.
+    pub fn restore(&mut self, settled: Settled<T>, area: Rect) {
+        let now = self.windows();
+        let here = |window: &T| now.contains(window).then(|| window.clone());
+        for window in self.layout.windows() {
+            self.layout.remove(&window);
+        }
+        if let Some(shape) = settled.tiled.and_then(|shape| shape.map(&here)) {
+            self.layout.rebuild(&shape);
+        }
+        self.floating = settled.floating;
+        for window in self.floating.windows() {
+            if !now.contains(&window) {
+                self.floating.remove(&window);
+            }
+        }
+        let placed = self.windows();
+        for window in now.into_iter().filter(|window| !placed.contains(window)) {
+            self.layout.insert(window, None, area);
+        }
+        self.gravity = settled.gravity;
+        self.maximised = settled.maximised.filter(|window| placed.contains(window));
+        self.floats = settled.floats;
+        self.tiled_before = settled.tiled_before;
     }
 
     /// Back to tiling: every floating window that `stays` doesn't keep floating (a dialog does)
@@ -848,6 +923,61 @@ mod tests {
         windows.sort();
         assert_eq!(windows, vec!["a", "b"]);
         assert!(workspace.floating.is_empty());
+    }
+
+    #[test]
+    fn a_floating_workspace_tiled_and_put_back_keeps_every_window_where_it_was() {
+        let mut ws = workspaces();
+        for window in ["a", "b", "c"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        let tiled = workspace.rects(AREA);
+        workspace.float_all(&tiled, AREA, &|_| 0);
+        // Placed by hand, one tiled again, one maximised.
+        workspace.floating.move_to(&"a", (400, 300), AREA);
+        workspace.floating.remove(&"b");
+        workspace.layout.insert("b", None, AREA);
+        workspace
+            .floating
+            .toggle_maximised(&"c", (300, 200), AREA, 10, 0);
+        // And one at the size it chose, which tiling would change.
+        workspace.floating.add("d", (200, 100), None, AREA);
+        let floated = workspace.floating.rects_headed(AREA, &|_| (1, 1), &|_| 0);
+        let settled = workspace.settled(&|_| (1, 1));
+        workspace.tile_all(&|_| false, AREA);
+        workspace.restore(settled, AREA);
+        assert!(workspace.floats);
+        assert_eq!(workspace.layout.windows(), vec!["b"]);
+        assert_eq!(
+            workspace.floating.rects_headed(AREA, &|_| (1, 1), &|_| 0),
+            floated
+        );
+        assert_eq!(workspace.floating.get(&"d").unwrap().asked, Some((1, 1)));
+        // Maximised still, so it goes back to the size it was.
+        assert!(!workspace.floating.toggle_maximised(
+            &"c",
+            (AREA.w - 20, AREA.h - 20),
+            AREA,
+            10,
+            0
+        ));
+    }
+
+    #[test]
+    fn a_window_that_closes_or_comes_while_the_strip_is_up_is_not_lost_or_kept() {
+        let mut ws = workspaces();
+        for window in ["a", "b"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        let settled = workspace.settled(&|_| (1, 1));
+        workspace.layout.remove(&"a");
+        workspace.layout.insert("new", None, AREA);
+        workspace.restore(settled, AREA);
+        let mut windows = workspace.windows();
+        windows.sort();
+        assert_eq!(windows, vec!["b", "new"]);
     }
 
     #[test]

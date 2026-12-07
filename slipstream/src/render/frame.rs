@@ -370,6 +370,7 @@ pub fn output_elements(
     }
     chrome.overview.begin();
     chrome.panes.begin();
+    chrome.forget_closed_titles();
     chrome.overview.set_accent(state.bullet_rgb);
     if v.first && state.bullet.is_some() {
         state.drawn.overview_hits.clear();
@@ -1299,8 +1300,8 @@ fn draw_window(
         docked_marks(state, renderer, v, chrome, world, &drawn);
     }
     // In bullet time the selection ring takes over from the focus ring. An opening pane carries
-    // its own. On a floating workspace there is none: the window in front is the one in use.
-    let ringed = !home.is_some_and(|index| state.workspaces.get(index).floats);
+    // its own. A window floating on a floating workspace wears none (`wears_ring`).
+    let ringed = state.wears_ring(&drawn.window);
     if ringed && v.focused.as_ref() == Some(&drawn.window) && arriving.is_none() {
         let alpha = drawn.alpha * (1.0 - v.zoomed_out.min(1.0) as f32);
         let colour = overview::ring(state.ring_rgb);
@@ -1408,13 +1409,13 @@ fn draw_window(
             (global.x + framed.size.w - button, global.y).into(),
             (button, up).into(),
         );
-        let look = TitleLook {
-            title: crate::state::window_title(&window),
-            width: w.round() as i32,
-            focused: v.focused.as_ref() == Some(&window),
-            close_lit: v.zoomed_out <= 0.0 && close.contains(pointer),
-            scale: world_scale.x,
-        };
+        let look = TitleLook::new(
+            &window,
+            w.round() as i32,
+            v.focused.as_ref() == Some(&window),
+            v.zoomed_out <= 0.0 && close.contains(pointer),
+            world_scale.x,
+        );
         let size =
             Size::<i32, Logical>::from((framed.size.w.round() as i32, up.round().max(1.0) as i32));
         let at = Point::<f64, Logical>::from((
