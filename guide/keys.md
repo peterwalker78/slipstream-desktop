@@ -11,9 +11,9 @@ These are the Windows style's keys, which Slipstream starts with. Settings → S
 | Super, tapped on its own, or Super+S | App explorer |
 | Super+Enter, Super+E, Super+I | Terminal, files, Settings |
 | Super+B | A new window of your default browser |
-| Alt+Tab, Alt+Shift+Tab | Switch windows, dealt as a deck of glass |
+| Alt+Tab, Alt+Shift+Tab | Switch between the windows on this workspace, dealt as a deck of glass |
 | Alt+F4 | Close the window |
-| Super+arrows | Move focus. Up from the top row goes into a docked window; from a floating or docked window they lead back to the tiles |
+| Super+arrows | Move focus. Up from the top row goes into a docked window; from a floating window they go to the next floating window that way, then back to the tiles; from a docked one, back to the tiles |
 | Super+Alt+arrows | Move the window: it swaps places with the one that way, the two passing through each other. Under gravity, moving into the centre takes it. A floating window moves a step |
 | Super+[ and ], with Shift for height | Resize, tiled or floating; under gravity, lighter and heavier |
 | Super+R, Super+Shift+R | Turn the whole layout a quarter, clockwise or back |
@@ -25,7 +25,7 @@ These are the Windows style's keys, which Slipstream starts with. Settings → S
 | Super+Shift+V, Super+Ctrl+V | Float the window or tile it; switch between floating and tiled windows |
 | Super+D | Show the desktop, and back |
 | Super+Tab | Bullet time |
-| Super+T | Tiling or gravity; keep Super held to choose the arrangement |
+| Super+T | Tiling, floating or gravity; keep Super held to choose the arrangement |
 | Super+1–9, Super+Ctrl+← → | Go to a workspace |
 | Super+Shift+1–9, Super+Shift+← → | Move the window to a workspace |
 | Super+P, Super+Shift+P | Next screen, move the window there |
@@ -55,7 +55,7 @@ Super is ⌘. Apps keep their own shortcuts, so copy and paste are still Ctrl+C 
 | Super+W, Super+Q | Close the window; quit the app, every window of it |
 | Super+M, Super+H | Minimise to a stream |
 | Super+Alt+M | Hide every window on the workspace, and back |
-| Super+Ctrl+F | Fill the tiling area, and back |
+| Super+Ctrl+F | Fill the tiling area, and back; a floating window fills the screen |
 | Super+Ctrl+↑ | Bullet time |
 | Super+Ctrl+← → | Previous, next workspace |
 | Super+Alt+1–9 | Move the window to a workspace |
@@ -80,8 +80,8 @@ Super is not tapped for the explorer, and Ctrl+Space stays with input methods. T
 | Super+Shift+arrows | Move the window: it swaps places with the one that way |
 | Super+- and =, with Shift for height | Resize |
 | Super+T, Super+Shift+T | Float the window or tile it; switch between floating and tiled windows |
-| Super+F | Fill the tiling area, and back |
-| Super+L | Tiling or gravity; keep Super held to choose the arrangement |
+| Super+F | Fill the tiling area, and back; a floating window fills the screen |
+| Super+L | Tiling, floating or gravity; keep Super held to choose the arrangement |
 | Super+J, Super+Shift+J | Turn the whole layout a quarter, clockwise or back |
 | Super+O, Super+Shift+O | Dock the window to the bar; bring it back down |
 | Super+Tab, Super+Shift+Tab | Next, previous workspace (in place of Super+Ctrl+← →) |

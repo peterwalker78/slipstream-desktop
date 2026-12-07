@@ -89,7 +89,7 @@ Prefer falling green code? Settings → Appearance → Effects swaps the light f
 </tr>
 </table>
 
-The wallpaper in the clip at the top is one of twenty, and most of them aren't animations at all: they're worked out live as you watch, so they never run quite the same way twice. Whichever you choose runs behind your windows all along, and takes the screen when you step away. Press F7 while it's showing to take a screenshot of it.
+The wallpaper in the clip at the top is one of twenty, and most of them aren't animations at all: they're worked out live as you watch, so they never run quite the same way twice. Whichever you choose runs behind your windows, unless you'd rather have a picture of your own there, and takes the screen when you step away. Press F7 while it's showing to take a screenshot of it.
 
 [**All twenty →**](guide/wallpapers.md)
 
@@ -102,10 +102,22 @@ The wallpaper in the clip at the top is one of twenty, and most of them aren't a
 </tr>
 </table>
 
-- **Plugins beside the clock.** Little apps, your own or other people's, add a card to a panel that drops from the bar (Super+Y), and can add a tile to quick settings, an answer in the explorer or an action on keys you choose. Anything that prints a line of JSON can be one. [Writing a plugin →](guide/plugins.md)
+- **Plugins beside the clock.** Little apps, your own or other people's, add a card to a panel under the clock (Super+Y), and can add a tile to quick settings, an answer in the explorer or an action on keys you choose. Anything that prints a line of JSON can be one. [Writing a plugin →](guide/plugins.md)
 - **Nothing runs until you've looked.** Each plugin runs in a sandbox that reaches only what it lists, and Settings says in plain words what that is, and how safe, before you turn it on. If its files change later, it switches itself off until you've had another look and turned it back on.
 - **One plugin comes with Slipstream.** Focus is a timer for spells of work that keeps an honest log of where they went. Switch it on in Settings, or read it as [a worked example](guide/plugins.md#focus-a-worked-example) of writing your own.
 - **Your colours, everywhere.** Pick one of ten sets of three colours that go together, or any colour on a rainbow and the other two are chosen to match it. The whole desktop follows, Settings included.
+
+**Seven looks for the bar,** in Settings → Appearance, all in your colours:
+
+<table>
+<tr><td><b>Focus bar</b><br><sub>quietens while you type</sub></td><td><img src="assets/readme/bar-focus.webp" alt="The focus bar: a dark band with the workspaces on the left, the clock in the middle and the status icons on the right." width="720"></td></tr>
+<tr><td><b>Standard</b><br><sub>the same, always lit</sub></td><td><img src="assets/readme/bar-standard.webp" alt="The standard bar: the same dark band, which stays lit while you type." width="720"></td></tr>
+<tr><td><b>Stream tube</b><br><sub>an old picture tube, with threads of light coming towards you</sub></td><td><img src="assets/readme/bar-stream-tube.webp" alt="The stream tube: the bar on the face of an old picture tube, with scanlines and faint threads of light flowing out from behind the clock." width="720"></td></tr>
+<tr><td><b>Glitch tube</b><br><sub>the same tube, degaussing as you change workspace</sub></td><td><img src="assets/readme/bar-glitch-tube.webp" alt="The glitch tube: the workspace changes, a burst of colour swirls out where the marker lands and the picture shudders, then settles." width="720"></td></tr>
+<tr><td><b>Wind tunnel</b><br><sub>frosted glass, smoke and lasers, rushing as you move</sub></td><td><img src="assets/readme/bar-wind-tunnel.webp" alt="The wind tunnel: frosted glass with laser light across it, and smoke rushing past as the workspace changes." width="720"></td></tr>
+<tr><td><b>Floating strip</b><br><sub>clear of the edges, lined up with your windows</sub></td><td><img src="assets/readme/bar-floating-strip.webp" alt="The floating strip: the bar as a rounded strip floating clear of the screen's edges." width="720"></td></tr>
+<tr><td><b>Islands</b><br><sub>your wallpaper between what's on it</sub></td><td><img src="assets/readme/bar-islands.webp" alt="Islands: three rounded islands, round the workspaces, the clock and the status icons, with the wallpaper between them." width="720"></td></tr>
+</table>
 
 ## A workshop, not a slot machine
 
@@ -149,7 +161,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-d
 
 **You'll need** an x86_64 machine with Debian 13's libraries or newer (Ubuntu 24.04 and Linux Mint 22 aren't there yet), and graphics with working Mesa drivers. NVIDIA's driver hasn't been tried. Screen sharing needs xdg-desktop-portal-wlr 0.8 or newer.
 
-**Status: release candidate (1.0.0-rc.3).** Every release is installed and started on Debian, Ubuntu, Fedora, Arch and openSUSE. Not yet: ARM machines, Ubuntu 24.04 and the distributions built on it, and packages in distributions' own repositories. The [changelog](CHANGELOG.md) says what's new in each release.
+**Status: release candidate (1.0.0-rc.4).** Every release is installed and started on Debian, Ubuntu, Fedora, Arch and openSUSE. Not yet: ARM machines, Ubuntu 24.04 and the distributions built on it, and packages in distributions' own repositories. The [changelog](CHANGELOG.md) says what's new in each release.
 
 [**What you need, every other way to install it, which distributions it runs on, and building from source →**](guide/install.md)
 

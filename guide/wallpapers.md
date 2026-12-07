@@ -4,7 +4,7 @@ All twenty, and how they behave.
 
 [← back to the README](../README.md)
 
-There's no separate screensaver to wait for. A living wallpaper runs behind your windows all the time, and when you step away, the windows and the bar fade out through a glass transition and leave it the whole screen. Touch a key and everything comes back the same way. That key only wakes the desktop, so nothing gets typed blind.
+There's no separate screensaver to wait for. A living wallpaper runs behind your windows all the time, unless you've set a picture of your own there (Settings → Wallpaper → Your own picture), and when you step away, the windows and the bar fade out through a glass transition and leave it the whole screen. Touch a key and everything comes back the same way. That key only wakes the desktop, so nothing gets typed blind.
 
 There are **twenty**, and most of them aren't animations at all. They're worked out live, growing out of the logo as you watch, so they never run quite the same way twice: galaxies that collide and pull each other apart, frost creeping in from the corners, a slime mould spreading in amber veins, a flock of starlings scattering from a falcon. A few favourites:
 
