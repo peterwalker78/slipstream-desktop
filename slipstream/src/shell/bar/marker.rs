@@ -285,7 +285,7 @@ impl Marker {
 /// How a glitch on the tube moves the marker with the picture under it, in logical pixels, and the
 /// bar it is cut off at.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Moved {
+pub(super) struct Moved {
     pub by: Point<i32, Logical>,
     pub within: Rectangle<i32, Logical>,
 }

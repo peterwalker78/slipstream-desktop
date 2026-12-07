@@ -50,9 +50,10 @@ use crate::effects::shader::{self, Shaded, Values};
 /// How often the air is drawn, a second.
 pub const STEPS: f64 = 10.0;
 /// The air's own clock starts again from zero after this many seconds, which every period of its
-/// motion divides, so nothing jumps when it does; short enough that the shader's numbers stay
-/// exact.
-const WRAP: f64 = 450.0;
+/// motion divides, so nothing jumps when it does, and a whole number of the glitching tube's
+/// rounds of eight, so every glitch is still seen before any comes again; short enough that the
+/// shader's numbers stay exact.
+const WRAP: f64 = 900.0;
 /// The longest step the air takes between two frames, so a stall doesn't throw it forward.
 const STEP_MOST: f64 = 0.25;
 
@@ -426,7 +427,8 @@ void main() {
     // up to `SYNC_REACH` units, and a few rows jitter on their own.
     float sync = glitch == WOBBLE ? swells : 0.0;
     if (sync > 0.0) {
-        float wave = 0.65 * sin(p.y * 0.45 + t * 23.0) + 0.35 * sin(p.y * 0.13 - t * 9.0);
+        float wave = SYNC_WAVE_MAIN * sin(p.y * SYNC_WAVE_MAIN_ROWS + t * SYNC_WAVE_MAIN_SPEED)
+            + (1.0 - SYNC_WAVE_MAIN) * sin(p.y * SYNC_WAVE_SIDE_ROWS - t * SYNC_WAVE_SIDE_SPEED);
         float row = floor(px.y / 2.0);
         float jitter = step(0.92, noise(vec2(row, signal.z + floor(t * 30.0))))
             * (noise(vec2(row + 7.0, signal.z)) - 0.5) * 3.0;
@@ -436,8 +438,8 @@ void main() {
     float coil = 0.0;
     if (glitching && degauss.x < DEGAUSS_LONG) {
         float k = degauss.x / DEGAUSS_LONG;
-        coil = smoothstep(0.0, 0.05, degauss.x) * (1.0 - k) * (1.0 - k);
-        uv.x += coil * sin(degauss.x * 55.0) * DEGAUSS_SHAKE * f / frame.x;
+        coil = smoothstep(0.0, DEGAUSS_ONSET, degauss.x) * (1.0 - k) * (1.0 - k);
+        uv.x += coil * sin(degauss.x * DEGAUSS_RATE) * DEGAUSS_SHAKE * f / frame.x;
     }
     // When the vertical hold slips, the picture is lifted, wrapping round with the dark gap
     // between one frame and the next showing where one ends and the next begins.
@@ -639,6 +641,13 @@ fn source() -> String {
             ("AFTERGLOW_B", &AFTERGLOW[2]),
             ("AFTERGLOW_LONG", &(AFTERGLOW_LONG as f32)),
             ("SYNC_REACH", &SYNC_REACH),
+            ("SYNC_WAVE_MAIN", &SYNC_WAVE_MAIN),
+            ("SYNC_WAVE_MAIN_ROWS", &SYNC_WAVE_MAIN_ROWS),
+            ("SYNC_WAVE_MAIN_SPEED", &SYNC_WAVE_MAIN_SPEED),
+            ("SYNC_WAVE_SIDE_ROWS", &SYNC_WAVE_SIDE_ROWS),
+            ("SYNC_WAVE_SIDE_SPEED", &SYNC_WAVE_SIDE_SPEED),
+            ("DEGAUSS_RATE", &DEGAUSS_RATE),
+            ("DEGAUSS_ONSET", &DEGAUSS_ONSET),
             ("CONVERGE", &CONVERGE),
             ("ROLL_WIDTH", &ROLL_WIDTH),
             ("ROLL_LIGHT", &ROLL_LIGHT),
@@ -856,6 +865,8 @@ struct Glitched {
     t: f32,
     shift: [f32; 3],
     wide: f32,
+    /// A degauss's seconds so far, while one runs.
+    degauss: Option<f32>,
 }
 
 /// A degauss, asked for and then running.
@@ -894,8 +905,18 @@ const ROLL_WIDTH: f32 = 5.0;
 const ROLL_LIGHT: f32 = 0.06;
 const ROLL_FROM: f32 = -15.0;
 const ROLL_TO: f32 = 55.0;
-/// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units.
+/// The horizontal sync's wobble sways the picture up to `SYNC_REACH` units, in a wave down the bar
+/// made of two: a main one, `SYNC_WAVE_MAIN` of the reach, so many radians a unit down the bar and
+/// a second along, and a slower one the other way with the rest.
 const SYNC_REACH: f32 = 3.5;
+const SYNC_WAVE_MAIN: f32 = 0.65;
+const SYNC_WAVE_MAIN_ROWS: f32 = 0.45;
+const SYNC_WAVE_MAIN_SPEED: f32 = 23.0;
+const SYNC_WAVE_SIDE_ROWS: f32 = 0.13;
+const SYNC_WAVE_SIDE_SPEED: f32 = 9.0;
+/// How fast a degauss's shudder shakes, radians a second, and how long it takes to hit, seconds.
+const DEGAUSS_RATE: f32 = 55.0;
+const DEGAUSS_ONSET: f32 = 0.05;
 /// The vertical hold's slip: how far up the picture creeps, as a share of its height; how far
 /// through the slip it gets there, its colours start pulling apart, and the hold catches it; the
 /// dark gap between one frame and the next, how far the picture flutters while it creeps and how
@@ -906,6 +927,17 @@ const SLIP_CATCH: f32 = 0.86;
 const SLIP_GAP: f32 = 6.0;
 const SLIP_FLUTTER: f32 = 0.6;
 const SLIP_SPLIT: f32 = 3.0;
+/// How the slip creeps: it hesitates by up to this share of its height, so many times on the way
+/// up, at a point that moves along by this much of a turn each cycle; flutters this fast, radians
+/// a second; and once caught it settles this quickly, overshooting at this rate, its colours
+/// rejoining over this share of the way back.
+const SLIP_HESITATE: f32 = 0.08;
+const SLIP_HESITATIONS: f32 = 2.0;
+const SLIP_HESITATE_SHIFT: f32 = 0.37;
+const SLIP_FLUTTER_RATE: f64 = 70.0;
+const SLIP_SETTLE: f32 = 6.0;
+const SLIP_OVERSHOOT: f32 = 10.0;
+const SLIP_REJOIN: f32 = 0.3;
 /// The echo of a reflected signal: how far behind the picture it lands, in the bar's units, and
 /// how bright it is.
 const ECHO_REACH: f32 = 7.0;
@@ -918,6 +950,8 @@ const CAST: f32 = 0.45;
 /// brighter it flares.
 const SWELL_GROW: f32 = 0.015;
 const SWELL_LIGHT: f32 = 0.3;
+/// How far through a swell it has thumped out to its widest.
+const SWELL_HIT: f32 = 0.12;
 /// Interference from a nearby transmitter: fine bars `HERRING` units apart, leaning one way and
 /// the other in bands `HERRING_BAND` units tall, darkening the picture by up to
 /// `INTERFERENCE_DIM` and lighting the glass by up to `INTERFERENCE_LIGHT`.
@@ -1054,14 +1088,15 @@ fn shift([glitch, through, n, _]: [f32; 4], t: f64) -> [f32; 3] {
         let creeping = (through / SLIP_HELD).min(1.0);
         let pulling = ((through - SLIP_HELD) / (SLIP_CATCH - SLIP_HELD)).clamp(0.0, 1.0);
         let caught = ((through - SLIP_CATCH) / (1.0 - SLIP_CATCH)).max(0.0);
-        let hesitating = 0.92 + 0.08 * (TAU * (2.0 * creeping + 0.37 * n)).sin();
-        let flutter = SLIP_FLUTTER * creeping * (t * 70.0).sin() as f32;
-        let back = (-6.0 * caught).exp() * (10.0 * caught).cos();
+        let hesitating = 1.0 - SLIP_HESITATE
+            + SLIP_HESITATE * (TAU * (SLIP_HESITATIONS * creeping + SLIP_HESITATE_SHIFT * n)).sin();
+        let flutter = SLIP_FLUTTER * creeping * (t * SLIP_FLUTTER_RATE).sin() as f32;
+        let back = (-SLIP_SETTLE * caught).exp() * (SLIP_OVERSHOOT * caught).cos();
         let rise = (SLIP_REACH * super::TALL * smooth(creeping) * hesitating + flutter) * back;
-        let split = smooth(pulling) * (1.0 - smooth((caught / 0.3).min(1.0)));
+        let split = smooth(pulling) * (1.0 - smooth((caught / SLIP_REJOIN).min(1.0)));
         [rise, 0.0, split]
     } else if glitch == f32::from(Glitch::Swell as u8) {
-        let thump = smooth((through / 0.12).min(1.0)) * (1.0 - through) * (1.0 - through);
+        let thump = smooth((through / SWELL_HIT).min(1.0)) * (1.0 - through) * (1.0 - through);
         [0.0, SWELL_GROW * thump, 0.0]
     } else {
         [0.0; 3]
@@ -1104,19 +1139,30 @@ impl Tube {
     /// How far the glitch the tube was last drawn with moved the point `x` along its picture and
     /// `y` down it, in the bar's units, for what is drawn over the picture to move with it: up as
     /// the slip lifts it, outwards as the swell widens it, and sideways as the wobble sways it
-    /// there, as the shader does, leaving out only the rows that jitter on their own.
+    /// there, and to and fro as a degauss shudders it, as the shader does, leaving out only the
+    /// rows that jitter on their own.
     pub fn moved(&self, (x, y): (f32, f32)) -> (f32, f32) {
         let Glitched {
             signal,
             t,
             shift: [rise, grow, _],
             wide,
+            degauss,
         } = self.glitched;
         let mut dx = (x - wide / 2.0) * grow;
         if signal[0] == f32::from(Glitch::Wobble as u8) {
             let sync = (PI * signal[1]).sin().powi(2);
-            let wave = 0.65 * (y * 0.45 + t * 23.0).sin() + 0.35 * (y * 0.13 - t * 9.0).sin();
+            let wave = SYNC_WAVE_MAIN * (y * SYNC_WAVE_MAIN_ROWS + t * SYNC_WAVE_MAIN_SPEED).sin()
+                + (1.0 - SYNC_WAVE_MAIN)
+                    * (y * SYNC_WAVE_SIDE_ROWS - t * SYNC_WAVE_SIDE_SPEED).sin();
             dx += sync * wave * SYNC_REACH;
+        }
+        if let Some(since) = degauss.filter(|&since| since < DEGAUSS_LONG as f32) {
+            let k = since / DEGAUSS_LONG as f32;
+            let smoothstep = |x: f32| x * x * (3.0 - 2.0 * x);
+            let coil = smoothstep((since / DEGAUSS_ONSET).clamp(0.0, 1.0)) * (1.0 - k) * (1.0 - k);
+            // The shader moves where the picture is read from, the other way to the picture.
+            dx -= coil * (since * DEGAUSS_RATE).sin() * DEGAUSS_SHAKE;
         }
         (dx, -rise)
     }
@@ -1274,6 +1320,7 @@ impl Tube {
             t: at as f32,
             shift: uniforms.shift,
             wide: atlas.size.w as f32 / look.f,
+            degauss: (uniforms.degauss[0] < NO_DEGAUSS).then_some(uniforms.degauss[0]),
         };
         let part = Rectangle::from_size((atlas.size.w as f64, atlas.size.h as f64).into());
         Some(self.kept.texture_part(
@@ -1467,7 +1514,7 @@ mod tests {
                 .all(|(n, &g)| g as usize == n + 1)
         );
         // The air's clock wraps on whole cycles, so none is cut short there.
-        assert_eq!(WRAP % GLITCH_CYCLE, 0.0);
+        assert_eq!(WRAP % (GLITCH_CYCLE * Glitch::ALL.len() as f64), 0.0);
         assert!(
             Glitch::ALL
                 .iter()
@@ -1540,6 +1587,7 @@ mod tests {
             t: 30.0,
             shift: [12.0, 0.0, 0.5],
             wide: 1500.0,
+            degauss: None,
         };
         assert_eq!(tube.moved((100.0, 20.0)), (0.0, -12.0), "lifted");
         tube.glitched.shift = [0.0, 0.01, 0.0];
@@ -1556,6 +1604,13 @@ mod tests {
             sway != 0.0 && sway.abs() <= SYNC_REACH && rise == 0.0,
             "{sway}"
         );
+        // A degauss shudders it to and fro, and is over once its field has died.
+        tube.glitched.signal[0] = 0.0;
+        tube.glitched.degauss = Some(0.1);
+        let (shake, _) = tube.moved((100.0, 20.0));
+        assert!(shake != 0.0 && shake.abs() <= DEGAUSS_SHAKE, "{shake}");
+        tube.glitched.degauss = Some(DEGAUSS_LONG as f32);
+        assert_eq!(tube.moved((100.0, 20.0)), (0.0, 0.0));
     }
 
     #[test]
