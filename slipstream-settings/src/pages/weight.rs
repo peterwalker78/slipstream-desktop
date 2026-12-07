@@ -3,7 +3,7 @@
 //! the score. The figures are measured for each release, so the score is fixed for a version.
 
 use gtk::cairo;
-use slipstream_config::weight::{self, OTHERS, SLIPSTREAM, SLIPSTREAM_REDUCED};
+use slipstream_config::weight::{self, OTHERS, SLIPSTREAM, SLIPSTREAM_STILL};
 
 use super::*;
 
@@ -28,9 +28,9 @@ fn code_mb() -> f64 {
 
 pub(super) fn section(page: &gtk::Box) {
     let card = group(page, "Featherweight score");
-    // Every other desktop is measured with a still wallpaper, so Slipstream is scored the same
-    // way, and what its living wallpaper adds is said beside it.
-    let score = SLIPSTREAM_REDUCED.score();
+    // Every other desktop is measured with a still wallpaper, so Slipstream is scored with a
+    // still picture of its own, and what its living wallpaper adds is said beside it.
+    let score = SLIPSTREAM_STILL.score();
     let place = weight::place(score);
     let of = OTHERS.len() + 1;
     let living = SLIPSTREAM.score();
@@ -55,10 +55,10 @@ pub(super) fn section(page: &gtk::Box) {
             "How light Slipstream is in real use, next to {} other desktops: the space it takes, \
              the memory it uses once you're logged in, and how much of one processor core it \
              keeps busy while you're away. Lower is lighter. Like the others, it's measured with a \
-             still wallpaper. The living wallpaper, on by default, adds about {:.0}% of one core: \
+             still picture behind the windows. The living wallpaper, on by default, adds about {:.0}% of one core: \
              with it moving, Slipstream scores {living:.0}, {}.",
             OTHERS.len(),
-            (SLIPSTREAM.processor - SLIPSTREAM_REDUCED.processor).max(0.0),
+            (SLIPSTREAM.processor - SLIPSTREAM_STILL.processor).max(0.0),
             placed(weight::place(living))
         ),
         "row-sub",
@@ -138,12 +138,12 @@ pub(super) fn section(page: &gtk::Box) {
         ));
     fact(
         &facts,
-        &format!("{:.1}%", SLIPSTREAM_REDUCED.processor),
+        &format!("{:.1}%", SLIPSTREAM_STILL.processor),
         "Of one core, while you're away",
     )
     .1
     .set_tooltip_text(Some(&format!(
-        "How much of one processor core Slipstream keeps busy with a still wallpaper; {:.1}% \
+        "How much of one processor core Slipstream keeps busy with a still picture; {:.1}% \
          with the living wallpaper moving.",
         SLIPSTREAM.processor
     )));

@@ -46,22 +46,21 @@ const fn desktop(
 
 /// Slipstream as it comes, with the living wallpaper moving, which the other desktops don't have:
 /// the difference from the still figure is what the living wallpaper costs.
-pub const SLIPSTREAM: Desktop = desktop("Slipstream", 104, 294.0, 140.0, 8.3);
-/// Slipstream with its wallpaper held still (reduced motion), as every other desktop here is
-/// measured: the like-for-like comparison, and the score Settings leads with.
-pub const SLIPSTREAM_REDUCED: Desktop =
-    desktop("Slipstream, reduced motion", 104, 294.0, 140.0, 1.3);
+pub const SLIPSTREAM: Desktop = desktop("Slipstream", 103, 293.0, 147.0, 6.3);
+/// Slipstream with a still picture behind the windows, as every other desktop here is measured:
+/// the like-for-like comparison, and the score Settings leads with.
+pub const SLIPSTREAM_STILL: Desktop = desktop("Slipstream, still picture", 103, 293.0, 146.0, 0.8);
 
 /// The desktops Slipstream is weighed against, each complete: with a bar, launcher,
 /// notifications, lock screen and portals where it doesn't have its own.
 pub const OTHERS: [Desktop; 7] = [
-    desktop("sway", 134, 409.0, 78.0, 0.7),
-    desktop("Xfce", 122, 313.0, 219.0, 0.2),
-    desktop("Hyprland", 158, 576.0, 207.0, 0.2),
-    desktop("niri", 265, 805.0, 175.0, 0.2),
-    desktop("GNOME", 505, 1912.0, 556.0, 0.3),
-    desktop("KDE Plasma", 494, 2693.0, 776.0, 0.6),
-    desktop("COSMIC", 239, 2687.0, 923.0, 0.6),
+    desktop("sway", 134, 418.0, 84.0, 0.6),
+    desktop("Xfce", 124, 325.0, 222.0, 0.1),
+    desktop("Hyprland", 162, 592.0, 216.0, 0.1),
+    desktop("niri", 269, 825.0, 184.0, 0.1),
+    desktop("GNOME", 508, 1914.0, 558.0, 0.8),
+    desktop("KDE Plasma", 498, 2725.0, 897.0, 1.1),
+    desktop("COSMIC", 241, 2876.0, 940.0, 0.3),
 ];
 
 /// One figure's share of the score: the values that score 0 and 100.
@@ -109,16 +108,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slipstream_scores_about_44_and_about_35_with_reduced_motion() {
+    fn slipstream_scores_about_43_and_about_33_with_a_still_picture() {
         assert!(
-            (SLIPSTREAM.score() - 43.6).abs() < 0.5,
+            (SLIPSTREAM.score() - 42.6).abs() < 0.5,
             "{}",
             SLIPSTREAM.score()
         );
         assert!(
-            (SLIPSTREAM_REDUCED.score() - 34.7).abs() < 0.5,
+            (SLIPSTREAM_STILL.score() - 32.6).abs() < 0.5,
             "{}",
-            SLIPSTREAM_REDUCED.score()
+            SLIPSTREAM_STILL.score()
         );
     }
 
@@ -137,12 +136,12 @@ mod tests {
                 "niri",
                 "Slipstream",
                 "GNOME",
-                "KDE Plasma",
                 "COSMIC",
+                "KDE Plasma",
             ]
         );
         assert_eq!(place(SLIPSTREAM.score()), 5);
-        assert_eq!(place(SLIPSTREAM_REDUCED.score()), 4);
+        assert_eq!(place(SLIPSTREAM_STILL.score()), 4);
     }
 
     #[test]
