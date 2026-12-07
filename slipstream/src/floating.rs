@@ -73,6 +73,38 @@ pub fn clamped(area: Rect, rect: Rect) -> Rect {
     Rect { x, y, ..rect }
 }
 
+/// How much of a floating window stays on screen when it's dragged over an edge, across and
+/// down, so there is always enough of it, title bar included, to take hold of and bring back.
+pub const KEEP: i32 = 96;
+
+/// `rect` (a window and the title bar on top of it, together) moved only as far as it must to
+/// stay within reach in `area`: it may hang over the left, right and bottom edges, keeping `KEEP`
+/// of its width and its top `KEEP / 2` on screen, but its top edge, where it's taken hold of,
+/// never goes above the area.
+pub fn reachable(area: Rect, rect: Rect) -> Rect {
+    let keep = KEEP.min(rect.w);
+    let x = rect
+        .x
+        .min(area.x + area.w - keep)
+        .max(area.x + keep - rect.w);
+    let y = rect
+        .y
+        .min(area.y + area.h - (KEEP / 2).min(rect.h))
+        .max(area.y);
+    Rect { x, y, ..rect }
+}
+
+/// The smallest rectangle holding both.
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        w: (a.x + a.w).max(b.x + b.w) - x,
+        h: (a.y + a.h).max(b.y + b.h) - y,
+    }
+}
+
 fn fraction(area: Rect, (x, y): (i32, i32)) -> (f64, f64) {
     (
         (x - area.x) as f64 / area.w.max(1) as f64,
@@ -217,7 +249,8 @@ impl<T: Clone + PartialEq> Floating<T> {
     }
 
     /// As `rects`, with room kept above each window for the title bar Slipstream draws on it,
-    /// `head_of` high, so that stays inside `area` too.
+    /// `head_of` high. A window may hang over the edges of `area` where it was dragged, but
+    /// always stays within reach (`reachable`), its title bar on screen.
     pub fn rects_headed(
         &self,
         area: Rect,
@@ -235,7 +268,7 @@ impl<T: Clone + PartialEq> Floating<T> {
                     w: w.max(1),
                     h: h.max(1) + head,
                 };
-                let framed = clamped(area, rect);
+                let framed = reachable(area, rect);
                 let inside = Rect {
                     y: framed.y + head,
                     h: framed.h - head,
@@ -246,27 +279,33 @@ impl<T: Clone + PartialEq> Floating<T> {
             .collect()
     }
 
-    /// Moves `window` by `(dx, dy)` inside `area`, `size` being how big it is.
+    /// Moves `window` by `(dx, dy)` inside `area`, `size` being how big it is. One already
+    /// dragged over an edge isn't pulled back in, nor pushed further out.
     pub fn move_by(&mut self, window: &T, (dx, dy): (i32, i32), size: (i32, i32), area: Rect) {
         let Some(float) = self.list.iter_mut().find(|float| float.window == *window) else {
             return;
         };
-        let x = area.x + (float.at.0 * area.w as f64).round() as i32 + dx;
-        let y = area.y + (float.at.1 * area.h as f64).round() as i32 + dy;
+        let x = area.x + (float.at.0 * area.w as f64).round() as i32;
+        let y = area.y + (float.at.1 * area.h as f64).round() as i32;
+        let now = Rect {
+            x,
+            y,
+            w: size.0,
+            h: size.1,
+        };
         let rect = clamped(
-            area,
+            union(area, now),
             Rect {
-                x,
-                y,
-                w: size.0,
-                h: size.1,
+                x: x + dx,
+                y: y + dy,
+                ..now
             },
         );
         float.at = fraction(area, (rect.x, rect.y));
     }
 
-    /// Moves `window`'s top left corner to `at`, as a pointer drag does. Where it's drawn is still
-    /// kept inside the area.
+    /// Moves `window`'s top left corner to `at`, as a pointer drag does. Where it's drawn is kept
+    /// within reach (`reachable`), so it may hang over an edge.
     pub fn move_to(&mut self, window: &T, at: (i32, i32), area: Rect) {
         if let Some(float) = self.list.iter_mut().find(|float| float.window == *window) {
             float.at = fraction(area, at);
@@ -937,6 +976,50 @@ mod tests {
                 w: 200,
                 h: 100
             }
+        );
+    }
+
+    #[test]
+    fn a_dragged_window_hangs_over_an_edge_but_stays_within_reach() {
+        let mut floating = Floating::default();
+        let sizes = |_: &&str| (200, 100);
+        floating.add_at("a", (100, 100), (200, 100), AREA);
+        // Half off the left: it stays there.
+        floating.move_to(&"a", (AREA.x - 100, AREA.y + 100), AREA);
+        let rect = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!(rect.x, AREA.x - 100);
+        // Thrown far off the left, right and bottom, a strip of it stays on screen.
+        floating.move_to(&"a", (AREA.x - 1000, AREA.y + 100), AREA);
+        let rect = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!(rect.x + rect.w, AREA.x + KEEP);
+        floating.move_to(&"a", (AREA.x + AREA.w + 1000, AREA.y + 100), AREA);
+        let rect = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!(rect.x, AREA.x + AREA.w - KEEP);
+        floating.move_to(&"a", (AREA.x + 100, AREA.y + AREA.h + 1000), AREA);
+        let rect = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!(rect.y - TITLE_H, AREA.y + AREA.h - KEEP / 2);
+        // Its title bar never goes above the top.
+        floating.move_to(&"a", (AREA.x + 100, AREA.y - 500), AREA);
+        let rect = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!(rect.y, AREA.y + TITLE_H);
+    }
+
+    #[test]
+    fn the_keys_move_a_window_hanging_over_an_edge_without_a_jump() {
+        let mut floating = Floating::default();
+        let sizes = |_: &&str| (200, 100);
+        floating.add_at("a", (100, 100), (200, 100), AREA);
+        floating.move_to(&"a", (AREA.x - 100, AREA.y + 100), AREA);
+        floating.move_by(&"a", (0, MOVE_STEP), (200, 100), AREA);
+        let rect = floating.rects(AREA, &sizes)[0].1;
+        assert_eq!((rect.x, rect.y), (AREA.x - 100, AREA.y + 100 + MOVE_STEP));
+        // Not pushed further out, but brought back in.
+        floating.move_by(&"a", (-MOVE_STEP, 0), (200, 100), AREA);
+        assert_eq!(floating.rects(AREA, &sizes)[0].1.x, AREA.x - 100);
+        floating.move_by(&"a", (MOVE_STEP, 0), (200, 100), AREA);
+        assert_eq!(
+            floating.rects(AREA, &sizes)[0].1.x,
+            AREA.x - 100 + MOVE_STEP
         );
     }
 

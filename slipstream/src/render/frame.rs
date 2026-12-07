@@ -1417,9 +1417,19 @@ fn draw_window(
         };
         let size =
             Size::<i32, Logical>::from((framed.size.w.round() as i32, up.round().max(1.0) as i32));
+        let at = Point::<f64, Logical>::from((
+            framed.loc.x,
+            // The window's top is drawn on this row, still or moving (the pivot it's stretched
+            // about while it moves).
+            bar_top(
+                shown.loc.to_physical(world_scale).to_i32_round::<i32>().y,
+                size.h,
+                world_scale.y,
+            ),
+        ));
         world.elements.extend(
             chrome
-                .title_bar(renderer, &window, look, (framed.loc, size), drawn.alpha)
+                .title_bar(renderer, &window, look, (at, size), drawn.alpha)
                 .map(OutputElement::Memory),
         );
     }
@@ -1472,6 +1482,24 @@ fn draw_window(
 /// own size while at rest. At rest a window is drawn at its own size. While its tile moves it's
 /// stretched to the tile's animated size, since the client redraws at the new size only a frame
 /// or two in.
+/// Where a title bar `height` logical pixels high goes, in logical pixels, for its bottom edge to
+/// land on the pixel row `window_top` the window under it starts on, at `scale`. The bar's top
+/// and the window's are each rounded to whole pixels, and at a fractional scale (a 30 px bar is
+/// 37.5 pixels at 125%) rounding them apart left a row between the two at some heights. Where no
+/// top lands it there exactly (half a pixel rounds away from zero, so the bottom skips a row
+/// where it crosses zero) it goes a row lower, under the window, which is drawn over it.
+fn bar_top(window_top: i32, height: i32, scale: f64) -> f64 {
+    let tall = height as f64 * scale;
+    // The bar is drawn `tall` down from a top on a whole pixel, its bottom rounded again.
+    let bottom = |top: i32| (top as f64 + tall).round() as i32;
+    let mut top = window_top - tall.round() as i32;
+    top += window_top - bottom(top);
+    if bottom(top) < window_top {
+        top += 1;
+    }
+    top as f64 / scale
+}
+
 fn drawn_rect(
     state: &Slipstream,
     v: &View,
@@ -1504,9 +1532,15 @@ fn drawn_rect(
         // the tiling could give it, or one squeezed by the code rain taking width from the right
         // — would otherwise overlap its neighbour or be drawn under the rain. It shrinks into the
         // tile instead, so it and its focus ring stay inside. A fullscreen window is not in the
-        // area at all.
+        // area at all, and a floating one may be dragged over its edges: it only shrinks into
+        // its own place.
         Some(area) if !state.is_fullscreen(window) => {
-            let scaled = fit_within(at_rest, tile, area);
+            let room = if state.workspaces.is_floating(window) {
+                tile
+            } else {
+                area
+            };
+            let scaled = fit_within(at_rest, tile, room);
             // Rounding at a fractional scale leaves a window a pixel or two over an edge.
             // Rescaling the whole window for that is far more visible than the overhang — it
             // flickers every time the client redraws at a size of its own — so only a real
@@ -2250,5 +2284,30 @@ fn curtain_elements(
                 Kind::Unspecified,
             )),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bar_top;
+
+    #[test]
+    fn a_title_bar_meets_its_window_at_every_scale_and_height() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+            for window_top in -200..200 {
+                let top = bar_top(window_top, crate::floating::TITLE_H, scale);
+                // As the bar's element places itself: its top on a whole pixel, its height
+                // rounded from there.
+                let pixel = (top * scale).round();
+                let bottom = (pixel + crate::floating::TITLE_H as f64 * scale).round() as i32;
+                // Never a row between them; at most one hidden under the window, where the
+                // rounding can't meet it exactly.
+                let under = bottom - window_top;
+                assert!(
+                    under == 0 || (under == 1 && window_top.abs() <= 1),
+                    "scale {scale}, window top {window_top}: {under}"
+                );
+            }
+        }
     }
 }

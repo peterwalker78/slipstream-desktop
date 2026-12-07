@@ -87,8 +87,12 @@ fn paint_title(look: &TitleLook) -> Option<paint::Painted> {
         (h * f).round().max(1.0) as u32,
         f,
     )?;
-    p.fill(0.0, 0.0, w, h, 0.0, panel::GLASS);
-    p.fill(0.0, h - 1.0, w, 1.0, 0.0, panel::DIVIDER);
+    // Filled to whole pixels, its divider the last row: at 125% the bar is 37.5 pixels, and a
+    // half-painted last row read as a dark line between it and the window, there or not as the
+    // window moved over it.
+    let bottom = (h * f).round().max(1.0) / f;
+    p.fill(0.0, 0.0, w, bottom, 0.0, panel::GLASS);
+    p.fill(0.0, bottom - 1.0 / f, w, 1.0 / f, 0.0, panel::DIVIDER);
     let ink = if look.focused {
         panel::INK
     } else {

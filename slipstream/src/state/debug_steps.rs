@@ -498,6 +498,8 @@ impl Slipstream {
             pointer.frame(state);
         };
         move_to(self, x1, y1);
+        // As a real press: a gap, or a floating window's title bar or edge, takes it first.
+        self.start_drag(at(x1, y1), 0x110, SERIAL_COUNTER.next_serial(), false);
         click(self, ButtonState::Pressed);
         for step in 1..=STEPS {
             let t = step as f64 / STEPS as f64;
