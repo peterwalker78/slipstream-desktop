@@ -386,14 +386,31 @@ impl Panes {
         screen: crate::tilt::Sizes,
         look: &Look,
     ) -> Option<TextureShaderElement> {
+        self.element_with_bar(renderer, window, pose, camera, screen, look, None)
+    }
+
+    /// `window` as a pane, as `element`, with `bar`, a title bar `head` logical pixels high laid
+    /// from its top left corner, above it in the picture: the pose then covers both.
+    #[allow(clippy::too_many_arguments)]
+    pub fn element_with_bar(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        window: &Window,
+        pose: &Pose,
+        camera: &Camera,
+        screen: crate::tilt::Sizes,
+        look: &Look,
+        bar: Option<(i32, OutputElement)>,
+    ) -> Option<TextureShaderElement> {
         let (scale, screen) = (screen.scale, screen.logical);
         if !self.ready(renderer) || look.alpha <= 0.0 {
             return None;
         }
-        let own = window.geometry();
+        let mut own = window.geometry();
         if own.size.w <= 0 || own.size.h <= 0 {
             return None;
         }
+        let head = bar.as_ref().map_or(0, |(head, _)| *head);
         // Room for the ring and the edge's glow.
         let shown = bounds(pose, camera, 8.0)?;
         let visible = Rectangle::<f64, Logical>::from_size(screen.to_f64());
@@ -402,7 +419,7 @@ impl Panes {
             (own.size.w as f64 * scale).round().max(1.0) as i32,
             (own.size.h as f64 * scale).round().max(1.0) as i32,
         ));
-        let location = (Point::<i32, Logical>::default() - own.loc)
+        let location = (Point::<i32, Logical>::from((0, head)) - own.loc)
             .to_f64()
             .to_physical(scale)
             .to_i32_round();
@@ -419,6 +436,17 @@ impl Panes {
         if surfaces.is_empty() {
             return None;
         }
+        let surfaces: Vec<OutputElement> = bar
+            .map(|(_, bar)| bar)
+            .into_iter()
+            .chain(surfaces)
+            .collect();
+        // From here the picture is the window and its bar together.
+        own.size.h += head;
+        let physical = Size::<i32, Physical>::from((
+            physical.w,
+            (own.size.h as f64 * scale).round().max(1.0) as i32,
+        ));
         let at = match self.textures.iter().position(|kept| kept.window == *window) {
             Some(at) => at,
             None => {

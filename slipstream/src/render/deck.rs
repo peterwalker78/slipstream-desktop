@@ -71,11 +71,13 @@ pub(super) fn deck_elements_for(
             } else {
                 (own.w as f64, own.h as f64)
             };
+            // A floating window's title bar is part of its pane.
+            let head = state.title_head(window) as f64;
             Pose::flat([
                 x + dx - output_geo.loc.x as f64,
-                y - output_geo.loc.y as f64,
+                y - head - output_geo.loc.y as f64,
                 w,
-                h,
+                h + head,
             ])
         })
         .collect();
@@ -86,10 +88,11 @@ pub(super) fn deck_elements_for(
             continue;
         }
         let own = window.geometry().size;
+        let head = state.title_head(window);
         let (pose, alpha, shade) = deck.pose(
             i,
             live[i],
-            (own.w.max(1) as f64, own.h.max(1) as f64),
+            (own.w.max(1) as f64, (own.h + head).max(1) as f64),
             screen,
             wall,
         );
@@ -110,9 +113,29 @@ pub(super) fn deck_elements_for(
     let depth = |(i, pose, ..): &(usize, Pose, f32, f32)| match docked {
         Some(docked) if docked == *i && releasing => f64::MIN,
         Some(docked) if docked == *i => pose.z - 1.0,
+        // Flying home, a pane overshoots the screen a little before it settles. It goes no
+        // nearer than the screen, so it can't be drawn over the chosen one on the way.
+        _ if releasing => pose.z.max(0.0),
         _ => pose.z,
     };
-    panes.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+    // Panes level with the screen go in the order their windows are stacked in, the chosen one
+    // on top, so the windows they land as are already in that order and nothing swaps.
+    let stack: Vec<&Window> = state.space.elements().rev().collect();
+    let stacked = |i: usize| {
+        if i == deck.front() {
+            0
+        } else {
+            1 + stack
+                .iter()
+                .position(|window| **window == deck.windows[i])
+                .unwrap_or(stack.len())
+        }
+    };
+    panes.sort_by(|a, b| {
+        depth(a)
+            .total_cmp(&depth(b))
+            .then_with(|| stacked(a.0).cmp(&stacked(b.0)))
+    });
     let mut elements = Vec::new();
     let mut hits = Vec::new();
     for (i, pose, alpha, shade) in &panes {
@@ -123,10 +146,34 @@ pub(super) fn deck_elements_for(
             shade: *shade,
             ..Default::default()
         };
+        // A floating window's title bar, drawn into the pane as the window will wear it once
+        // home: lit as the focused one's if it's the chosen one.
+        let window = &deck.windows[*i];
+        let head = state.title_head(window);
+        let own = window.geometry().size;
+        let bar = (head > 0)
+            .then(|| {
+                let look = TitleLook {
+                    title: crate::state::window_title(window),
+                    width: own.w,
+                    focused: *i == deck.front(),
+                    close_lit: false,
+                    scale,
+                };
+                chrome.title_bar(
+                    renderer,
+                    window,
+                    look,
+                    (Point::default(), (own.w, head).into()),
+                    1.0,
+                )
+            })
+            .flatten()
+            .map(|bar| (head, OutputElement::Memory(bar)));
         if let Some(element) =
             chrome
                 .panes
-                .element(renderer, &deck.windows[*i], pose, &eye, view.sizes(), &look)
+                .element_with_bar(renderer, window, pose, &eye, view.sizes(), &look, bar)
         {
             elements.push(OutputElement::Shaded(element));
         }
