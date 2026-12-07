@@ -17,7 +17,7 @@ These are the Windows style's keys, which Slipstream starts with. Settings → S
 | Super+Alt+arrows | Move the window: it swaps places with the one that way, the two passing through each other. Under gravity, moving into the centre takes it. A floating window moves a step |
 | Super+[ and ], with Shift for height | Resize, tiled or floating; under gravity, lighter and heavier |
 | Super+R, Super+Shift+R | Turn the whole layout a quarter, clockwise or back |
-| Super+F | Fill the tiling area, and back, in tiling or gravity |
+| Super+F | Fill the tiling area, and back, in tiling or gravity; a floating window fills the screen, and goes back where it was |
 | Super+M, Super+Shift+M | Minimise to a stream at the edge, bring back |
 | Super+W | Dock the window to the bar, in front of every workspace; again, its next size of three |
 | Super+Shift+W | Bring the docked window back down as a standard window |

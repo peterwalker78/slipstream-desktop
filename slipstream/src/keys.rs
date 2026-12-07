@@ -184,7 +184,7 @@ impl Action {
             Action::NextScreen => "keyboard to the next screen",
             Action::MoveToNextScreen => "send window to the next screen",
             Action::SwapScreens => "swap workspaces with the next screen",
-            Action::Maximise => "fill the tiling area, and back",
+            Action::Maximise => "fill the space, and back",
             Action::Screenshot { window: false } => "screenshot",
             Action::Screenshot { window: true } => "snip a region or a window",
             Action::ShowDesktop => "an empty workspace, and back",

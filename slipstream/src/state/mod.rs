@@ -235,6 +235,9 @@ pub struct Slipstream {
     pub lift: Option<crate::lift::Lift<Window>>,
     /// A dragged gap has moved since the tiles last followed it.
     pub drag_retile_due: bool,
+    /// The title bar last pressed, and when on wall time: a second press soon after on the
+    /// same one is a double click.
+    pub title_pressed: Option<(Window, f64)>,
     /// Slipstream's own cursor over a gap or during a drag, drawn instead of the app's.
     pub cursor_override: Option<smithay::input::pointer::CursorIcon>,
     pub workspaces: Workspaces<Window>,
@@ -598,6 +601,7 @@ impl Slipstream {
             drag: None,
             lift: None,
             drag_retile_due: false,
+            title_pressed: None,
             cursor_override: None,
             workspaces: Workspaces::new(
                 &workspace_entries(&settings),

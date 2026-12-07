@@ -786,12 +786,7 @@ impl Slipstream {
             return;
         };
         if self.workspaces.is_floating(&window) {
-            let float = self.key_label(crate::keys::Action::ToggleFloating);
-            let maximise = self.key_label(crate::keys::Action::Maximise);
-            self.show_toast(
-                "Floating windows keep their size",
-                &format!("{float} puts it back in the tiling, where {maximise} fills the space."),
-            );
+            self.toggle_floating_maximised(&window);
             return;
         }
         // In any arrangement, the window fills the area over the others until Super+F again.

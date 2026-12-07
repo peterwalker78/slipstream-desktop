@@ -24,9 +24,14 @@ use crate::{
 pub const MOVE_STEP: i32 = 50;
 /// How far a window moves off its tile when it's floated, so it's seen to come loose.
 pub const LOOSEN: i32 = 50;
+/// The least a floated tile shrinks to, so a small one stays a window.
+const LOOSEN_MIN: i32 = 120;
 /// How far down and right a new window opens from one already where it would have gone, so
 /// windows opened one after another on a floating workspace don't hide each other.
 pub const CASCADE: i32 = 32;
+
+/// Where a maximised floating window was, as a fraction of the area, and the size it had asked.
+type Unmaximised = ((f64, f64), Option<(i32, i32)>);
 
 /// One floating window.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +41,8 @@ pub struct Float<T> {
     pub at: (f64, f64),
     /// A size asked for by the keys, until the window is floated again; its own size otherwise.
     pub asked: Option<(i32, i32)>,
+    /// Maximised: where it was and the size it was asked for before, to go back to.
+    pub before: Option<Unmaximised>,
 }
 
 /// A workspace's floating windows, back to front.
@@ -156,6 +163,7 @@ impl<T: Clone + PartialEq> Floating<T> {
             window,
             at: fraction(area, (rect.x, rect.y)),
             asked: None,
+            before: None,
         });
     }
 
@@ -262,7 +270,31 @@ impl<T: Clone + PartialEq> Floating<T> {
     pub fn move_to(&mut self, window: &T, at: (i32, i32), area: Rect) {
         if let Some(float) = self.list.iter_mut().find(|float| float.window == *window) {
             float.at = fraction(area, at);
+            // Dragged, a maximised window is just where it's put now.
+            float.before = None;
         }
+    }
+
+    /// `window` fills `area` inside `gap`, with room for a title bar `head` high above it, or
+    /// goes back to where it was and the size it had. Whether it's maximised now.
+    pub fn toggle_maximised(&mut self, window: &T, area: Rect, gap: i32, head: i32) -> bool {
+        let Some(float) = self.list.iter_mut().find(|float| float.window == *window) else {
+            return false;
+        };
+        if let Some((at, asked)) = float.before.take() {
+            float.at = at;
+            float.asked = asked;
+            return false;
+        }
+        float.before = Some((float.at, float.asked));
+        float.at = fraction(area, (area.x + gap, area.y + gap + head));
+        float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
+        true
+    }
+
+    /// Whether `window` is maximised.
+    pub fn is_maximised(&self, window: &T) -> bool {
+        self.get(window).is_some_and(|float| float.before.is_some())
     }
 
     /// Asks `window` for `size`.
@@ -603,6 +635,24 @@ impl Slipstream {
         }
     }
 
+    /// A floating window fills the area, or goes back to where it was: a double click on its
+    /// title bar, or the maximise key.
+    pub fn toggle_floating_maximised(&mut self, window: &Window) {
+        let Some(index) = self.workspaces.find(window) else {
+            return;
+        };
+        let Some(area) = self.area_for_workspace(index) else {
+            return;
+        };
+        let head = self.title_head(window);
+        let ws = self.workspaces.get_mut(index);
+        let gap = ws.layout.outer_gap;
+        let maximised = ws.floating.toggle_maximised(window, area, gap, head);
+        self.retile();
+        self.focus_window(window);
+        tracing::info!(window = logged_app(window), maximised, "maximise floating");
+    }
+
     /// Super+Shift+V: the focused window floats, or goes back into the tiling.
     pub fn toggle_floating(&mut self) {
         let Some(window) = self.focused_window() else {
@@ -625,9 +675,22 @@ impl Slipstream {
             tracing::info!(app = logged_app(&window), "window tiled");
         } else {
             let drawn = self.drawn_rect(&window);
+            // Its title bar fits inside where the tile was, so a full-height tile doesn't
+            // float off the bottom of the screen.
+            let head = if !self.is_fullscreen(&window) && wears_title_bar(&window) {
+                TITLE_H
+            } else {
+                0
+            };
             self.take_off_workspace(&window);
             let (at, size) = match drawn {
-                Some(rect) => ((rect.x + LOOSEN, rect.y + LOOSEN), (rect.w, rect.h)),
+                Some(rect) => (
+                    (rect.x + LOOSEN, rect.y + LOOSEN + head),
+                    (
+                        (rect.w - LOOSEN).max(LOOSEN_MIN),
+                        (rect.h - LOOSEN - head).max(LOOSEN_MIN),
+                    ),
+                ),
                 None => (centred(area, own_size(&window)), own_size(&window)),
             };
             let floating = &mut self.workspaces.get_mut(index).floating;
@@ -899,5 +962,19 @@ mod tests {
         let rects = floating.rects(AREA, &sizes);
         assert_eq!(rects[1].1.x - rects[0].1.x, CASCADE);
         assert_eq!(rects[2].1.y - rects[1].1.y, CASCADE);
+    }
+
+    #[test]
+    fn a_maximised_window_fills_the_area_and_goes_back_where_it_was() {
+        let mut floating = Floating::default();
+        floating.add_at("a", (300, 200), (200, 100), AREA);
+        let sizes = |_: &&str| (200, 100);
+        let before = floating.rects(AREA, &sizes)[0].1;
+        assert!(floating.toggle_maximised(&"a", AREA, 10, TITLE_H));
+        let filled = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
+        assert_eq!((filled.x, filled.y), (AREA.x + 10, AREA.y + 10 + TITLE_H));
+        assert_eq!((filled.w, filled.h), (AREA.w - 20, AREA.h - 20 - TITLE_H));
+        assert!(!floating.toggle_maximised(&"a", AREA, 10, TITLE_H));
+        assert_eq!(floating.rects(AREA, &sizes)[0].1, before);
     }
 }

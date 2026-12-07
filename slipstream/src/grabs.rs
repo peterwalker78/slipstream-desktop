@@ -86,6 +86,8 @@ pub enum FramePart {
 
 /// How far outside a framed window its edges can be taken hold of, in logical pixels.
 const FRAME_EDGE: f64 = 6.0;
+/// How soon a second press on a title bar makes a double click, in seconds.
+const DOUBLE_CLICK: f64 = 0.4;
 
 fn edge_cursor(edge: xdg_toplevel::ResizeEdge) -> CursorIcon {
     use xdg_toplevel::ResizeEdge::*;
@@ -244,7 +246,20 @@ impl Slipstream {
         // resize it.
         if let Some((window, part)) = self.frame_at(pos) {
             return match part {
-                FramePart::Title => self.start_floating_move(window, pos, button, serial),
+                // A double click maximises it, or puts it back.
+                FramePart::Title => {
+                    let now = self.wall();
+                    let double = self
+                        .title_pressed
+                        .take()
+                        .is_some_and(|(pressed, at)| pressed == window && now - at < DOUBLE_CLICK);
+                    if double {
+                        self.toggle_floating_maximised(&window);
+                        return true;
+                    }
+                    self.title_pressed = Some((window.clone(), now));
+                    self.start_floating_move(window, pos, button, serial)
+                }
                 FramePart::Close => {
                     self.close_window(&window);
                     true
