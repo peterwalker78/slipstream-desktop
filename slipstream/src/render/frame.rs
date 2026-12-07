@@ -1420,9 +1420,12 @@ fn draw_window(
         let at = Point::<f64, Logical>::from((
             framed.loc.x,
             // The window's top is drawn on this row, still or moving (the pivot it's stretched
-            // about while it moves).
+            // about while it moves): its surface's corner, rounded to a pixel where it's put,
+            // then down by the margin the app leaves above its window for a shadow of its own
+            // (Chrome's). Rounding the window's top alone came out a row short of that at some
+            // heights, leaving a line of the shadow showing between the bar and the window.
             bar_top(
-                shown.loc.to_physical(world_scale).to_i32_round::<i32>().y,
+                location.y + (own.loc.y as f64 * world_scale.y).round() as i32,
                 size.h,
                 world_scale.y,
             ),
