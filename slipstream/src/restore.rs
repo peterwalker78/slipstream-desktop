@@ -274,19 +274,25 @@ impl<W: Clone + PartialEq> Plan<W> {
     /// A window has mapped. If a place of its app is still waiting, it takes one and this says
     /// where it belongs; otherwise it is an ordinary new window.
     ///
-    /// The place started as the window's own process, `pid`, comes first: two terminals started
-    /// together open in either order, and each has to land where its own session was. Failing
-    /// that, an app that hands its window to another process, say, it takes the first waiting.
-    pub fn claim(&mut self, app: &str, window: &W, pid: Option<u32>, now: f64) -> Option<Claim> {
+    /// The place started as the window's own process or one of its ancestors, `lineage` (the
+    /// window's pid, then its parent's, and so on), comes first: two terminals started together
+    /// open in either order, and each has to land where its own session was. Failing that, an
+    /// app that hands its window to another process, say, it takes the first waiting.
+    pub fn claim(&mut self, app: &str, window: &W, lineage: &[u32], now: f64) -> Option<Claim> {
         if now > self.until {
             return None;
         }
         let waiting =
             |i: usize| self.taken[i].is_none() && self.places[i].app.eq_ignore_ascii_case(app);
+        // The process started for a place may be the window's own or an ancestor of it: a
+        // Flatpak app's window belongs to a process in its sandbox, under the `flatpak run` that
+        // was started. Matched that way, each agent's terminal goes back to its own place, not
+        // whichever of the app's places is free first when it happens to open.
+        let started_it = |i: usize| self.started[i].is_some_and(|pid| lineage.contains(&pid));
         let places = 0..self.places.len();
         let index = places
             .clone()
-            .find(|&i| waiting(i) && pid.is_some() && self.started[i] == pid)
+            .find(|&i| waiting(i) && started_it(i))
             .or_else(|| places.clone().find(|&i| waiting(i)))?;
         self.taken[index] = Some(window.clone());
         Some(Claim {
@@ -482,6 +488,22 @@ mod tests {
     }
 
     #[test]
+    fn a_window_claims_the_place_started_as_its_own_process_or_an_ancestor() {
+        let record = record(
+            vec![win("org.kde.konsole", 1, 0), win("org.kde.konsole", 1, 1)],
+            vec![tiling(1, "v0.5(0,1)")],
+        );
+        let mut plan = plan(&record);
+        // `flatpak run` started as 100 and 200; each terminal's window comes from a process in
+        // its sandbox, below them, and the second's opens first.
+        plan.started(0, 100);
+        plan.started(1, 200);
+        plan.claim("org.kde.konsole", &"second", &[205, 201, 200, 50], 1.0);
+        plan.claim("org.kde.konsole", &"first", &[105, 101, 100, 50], 1.1);
+        assert_eq!(plan.tree(0).unwrap().leaves(), ["first", "second"]);
+    }
+
+    #[test]
     fn a_window_claims_the_first_place_its_app_is_waiting_for() {
         let record = record(
             vec![
@@ -493,7 +515,7 @@ mod tests {
         );
         let mut plan = plan(&record);
         assert_eq!(
-            plan.claim("org.kde.konsole", &"a", None, 1.0),
+            plan.claim("org.kde.konsole", &"a", &[], 1.0),
             Some(Claim {
                 workspace: Some(0),
                 focused: false
@@ -501,14 +523,14 @@ mod tests {
         );
         // The second Konsole window takes the second Konsole place, not the first again.
         assert_eq!(
-            plan.claim("org.kde.konsole", &"b", None, 1.1),
+            plan.claim("org.kde.konsole", &"b", &[], 1.1),
             Some(Claim {
                 workspace: Some(1),
                 focused: false
             })
         );
         // A third is just a new window.
-        assert_eq!(plan.claim("org.kde.konsole", &"c", None, 1.2), None);
+        assert_eq!(plan.claim("org.kde.konsole", &"c", &[], 1.2), None);
         assert_eq!(plan.claimed(), 2);
     }
 
@@ -526,7 +548,7 @@ mod tests {
     fn a_place_stops_waiting_after_half_a_minute() {
         let record = record(vec![win("firefox", 1, 0)], vec![]);
         let mut plan = plan(&record);
-        assert_eq!(plan.claim("firefox", &"a", None, EXPIRY + 0.1), None);
+        assert_eq!(plan.claim("firefox", &"a", &[], EXPIRY + 0.1), None);
         assert!(plan.settled(EXPIRY + 0.1));
     }
 
@@ -557,9 +579,9 @@ mod tests {
     fn the_recorded_tree_comes_back_around_the_windows_that_claimed_it() {
         let record = three_tiled();
         let mut plan = plan(&record);
-        plan.claim("org.kde.konsole", &"konsole", None, 1.0);
-        plan.claim("org.kde.dolphin", &"dolphin", None, 1.1);
-        plan.claim("firefox", &"firefox", None, 1.2);
+        plan.claim("org.kde.konsole", &"konsole", &[], 1.0);
+        plan.claim("org.kde.dolphin", &"dolphin", &[], 1.1);
+        plan.claim("firefox", &"firefox", &[], 1.2);
         let tree = plan.tree(0).unwrap();
         assert_eq!(
             tree,
@@ -582,9 +604,9 @@ mod tests {
     fn a_slot_nothing_claimed_closes_up() {
         let record = three_tiled();
         let mut plan = plan(&record);
-        plan.claim("org.kde.konsole", &"konsole", None, 1.0);
+        plan.claim("org.kde.konsole", &"konsole", &[], 1.0);
         // Dolphin never starts; the split above it collapses into Firefox.
-        plan.claim("firefox", &"firefox", None, 1.2);
+        plan.claim("firefox", &"firefox", &[], 1.2);
         assert_eq!(
             plan.tree(0).unwrap(),
             Shape::Split {
@@ -600,7 +622,7 @@ mod tests {
     fn a_window_that_closes_again_gives_its_place_back() {
         let record = record(vec![win("firefox", 1, 0)], vec![tiling(1, "0")]);
         let mut plan = plan(&record);
-        plan.claim("firefox", &"a", None, 1.0);
+        plan.claim("firefox", &"a", &[], 1.0);
         plan.release(&"a");
         assert_eq!(plan.tree(0), None);
         assert_eq!(plan.claimed(), 0);
@@ -645,9 +667,9 @@ mod tests {
             vec![],
         );
         let mut plan = plan(&record);
-        plan.claim("org.kde.konsole", &"konsole", None, 1.0);
-        plan.claim("org.kde.dolphin", &"dolphin", None, 1.1);
-        plan.claim("firefox", &"firefox", None, 1.2);
+        plan.claim("org.kde.konsole", &"konsole", &[], 1.0);
+        plan.claim("org.kde.dolphin", &"dolphin", &[], 1.1);
+        plan.claim("firefox", &"firefox", &[], 1.2);
         let gravity = plan.gravity(1);
         assert_eq!(gravity.centre(), Some(&"konsole"));
         assert_eq!(gravity.rung(&"dolphin"), Rung::Distant);
@@ -672,7 +694,7 @@ mod tests {
             vec![],
         );
         let mut plan = plan(&record);
-        plan.claim("firefox", &"firefox", None, 1.0);
+        plan.claim("firefox", &"firefox", &[], 1.0);
         assert!(!plan.gravity(0).is_on());
     }
 
@@ -689,8 +711,8 @@ mod tests {
             vec![],
         );
         let mut plan = plan(&record);
-        plan.claim("firefox", &"firefox", None, 1.0);
-        plan.claim("org.kde.konsole", &"org.kde.konsole", None, 1.0);
+        plan.claim("firefox", &"firefox", &[], 1.0);
+        plan.claim("org.kde.konsole", &"org.kde.konsole", &[], 1.0);
         assert_eq!(
             plan.to_minimise(),
             ["firefox"],
@@ -709,7 +731,7 @@ mod tests {
             vec![],
         );
         let mut plan = plan(&record);
-        plan.claim("org.kde.konsole", &"org.kde.konsole", None, 1.0);
+        plan.claim("org.kde.konsole", &"org.kde.konsole", &[], 1.0);
         assert_eq!(plan.to_minimise(), ["org.kde.konsole"]);
         assert_eq!(plan.to_dock(), None);
     }
@@ -722,13 +744,13 @@ mod tests {
         );
         let mut plan = plan(&record);
         assert_eq!(
-            plan.claim("firefox", &"firefox", None, 1.0),
+            plan.claim("firefox", &"firefox", &[], 1.0),
             Some(Claim {
                 workspace: None,
                 focused: false
             })
         );
-        plan.claim("org.kde.konsole", &"konsole", None, 1.1);
+        plan.claim("org.kde.konsole", &"konsole", &[], 1.1);
         assert_eq!(plan.to_minimise(), ["konsole", "firefox"]);
         assert!(plan.touched().is_empty());
     }
@@ -749,10 +771,10 @@ mod tests {
         let mut plan = Plan::new(&record, 0.0, entry, 5, |index| index - 1);
         assert_eq!(plan.active(), 2);
         assert_eq!(plan.focus(), None);
-        plan.claim("firefox", &"firefox", None, 1.0);
+        plan.claim("firefox", &"firefox", &[], 1.0);
         assert_eq!(plan.focus(), Some("firefox"));
         assert!(!plan.settled(1.0));
-        plan.claim("org.kde.konsole", &"konsole", None, 1.1);
+        plan.claim("org.kde.konsole", &"konsole", &[], 1.1);
         assert!(plan.settled(1.1));
     }
 
@@ -781,8 +803,8 @@ mod tests {
         );
         // Three workspaces became one.
         let mut plan: Plan<&str> = Plan::new(&record, 0.0, entry, 1, |_| 0);
-        plan.claim("org.kde.konsole", &"k", None, 0.0);
-        plan.claim("org.kde.dolphin", &"f", None, 0.0);
+        plan.claim("org.kde.konsole", &"k", &[], 0.0);
+        plan.claim("org.kde.dolphin", &"f", &[], 0.0);
         assert_eq!(
             plan.tree(0).map(|shape| shape.leaves()),
             Some(vec!["k"]),
@@ -826,9 +848,9 @@ mod tests {
         plan.started(0, 700);
         plan.started(1, 800);
         // The second terminal's window opens first, and still lands on the second workspace.
-        let late = plan.claim("org.kde.konsole", &"eight", Some(800), 1.0);
+        let late = plan.claim("org.kde.konsole", &"eight", &[800], 1.0);
         assert_eq!(late.and_then(|claim| claim.workspace), Some(1));
-        let early = plan.claim("org.kde.konsole", &"seven", Some(700), 1.1);
+        let early = plan.claim("org.kde.konsole", &"seven", &[700], 1.1);
         assert_eq!(early.and_then(|claim| claim.workspace), Some(0));
     }
 
@@ -838,9 +860,9 @@ mod tests {
         let mut plan = plan(&record);
         plan.started(0, 700);
         plan.started(1, 800);
-        let claim = plan.claim("org.kde.konsole", &"a", Some(4242), 1.0);
+        let claim = plan.claim("org.kde.konsole", &"a", &[4242], 1.0);
         assert_eq!(claim.and_then(|claim| claim.workspace), Some(0));
-        let claim = plan.claim("org.kde.konsole", &"b", None, 1.1);
+        let claim = plan.claim("org.kde.konsole", &"b", &[], 1.1);
         assert_eq!(claim.and_then(|claim| claim.workspace), Some(1));
     }
 

@@ -453,7 +453,11 @@ impl Slipstream {
         let Some(mut plan) = self.restoring.take() else {
             return false;
         };
-        let claim = plan.claim(&app, window, self.window_pid(window), wall);
+        let lineage = self
+            .window_pid(window)
+            .map(|pid| crate::notify::lineage(std::path::Path::new("/proc"), pid))
+            .unwrap_or_default();
+        let claim = plan.claim(&app, window, &lineage, wall);
         self.restoring = Some(plan);
         let Some(claim) = claim else {
             return false;
