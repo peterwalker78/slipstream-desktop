@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.4 - 2026-12-07
 
 Whole workspaces that float, with title bars, seven looks for the bar, and panels that open where they are.
 
