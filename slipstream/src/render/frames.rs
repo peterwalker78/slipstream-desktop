@@ -83,12 +83,24 @@ impl Slipstream {
         // A surface this screen isn't showing still gets a callback this often, so a window that
         // is hidden or fully covered carries on rather than freezing until it is looked at again.
         let throttle = Some(Duration::from_secs(1));
+        // Alt+Tab's deck draws its windows as panes, not as themselves, so this screen doesn't
+        // count as showing them; they are on screen all the same, and must keep drawing: let go,
+        // the chosen one shows itself focused, and the one left shows itself not, as they fly.
+        let in_deck: Vec<Window> = self
+            .deck
+            .as_ref()
+            .map(|deck| deck.windows.clone())
+            .unwrap_or_default();
         let mut sent: Vec<&Window> = Vec::new();
         for window in self.space.elements().chain(off_space.iter()) {
             if sent.contains(&window) {
                 continue;
             }
-            window.send_frame(output, now, throttle, surface_primary_scanout_output);
+            if in_deck.contains(window) {
+                window.send_frame(output, now, throttle, |_, _| Some(output.clone()));
+            } else {
+                window.send_frame(output, now, throttle, surface_primary_scanout_output);
+            }
             sent.push(window);
         }
         self.send_layer_frames(output, now);
