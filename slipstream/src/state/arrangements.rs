@@ -33,34 +33,41 @@ impl Slipstream {
         self.retile();
     }
 
-    /// Super+T. A quick press turns gravity on, at the arrangement last kept, or back to tiling;
-    /// with Super held the arrangements appear side by side, and each further T moves along
-    /// them (`arrange.rs`).
+    /// Super+T. A quick press puts the workspace in the arrangement last kept, floating or one of
+    /// gravity's, or back to tiling; with Super held the arrangements appear side by side, and
+    /// each further T moves along them (`arrange.rs`). An empty workspace has nothing to arrange
+    /// but where new windows go, so there a press floats it, or tiles it again.
     pub fn toggle_gravity(&mut self) {
         if self.arrange.is_some() {
             self.step_arrangement(true);
             return;
         }
         let Some(window) = self.focused_window() else {
+            let index = self.active_workspace();
+            if self.workspaces.get(index).is_empty() {
+                let floats = self.workspaces.get(index).floats;
+                self.set_workspace_floating(index, !floats);
+            }
             return;
         };
         let Some(index) = self.workspaces.find(&window) else {
             return;
         };
-        if self.workspaces.is_floating(&window) {
+        let ws = self.workspaces.get(index);
+        // A window floated by itself on a tiled workspace has nothing to arrange.
+        if self.workspaces.is_floating(&window) && !ws.floats {
             return;
         }
-        let ws = self.workspaces.get_mut(index);
-        // One window looks the same in every arrangement.
-        if ws.layout.windows().len() < 2 && !ws.gravity.is_on() {
-            return;
-        }
-        let to = if ws.gravity.is_on() {
+        let arranged = ws.gravity.is_on() || ws.floats;
+        // One tiled window looks the same in every arrangement but floating, so a quick press
+        // goes nowhere but the strip still opens.
+        let alone = ws.layout.windows().len() < 2 && self.arrangement != Rung::Floating;
+        let to = if arranged || alone {
             Rung::Tiling
         } else {
             self.arrangement
         };
-        let before = (ws.gravity.clone(), ws.maximised.clone());
+        let before = (ws.gravity.clone(), ws.maximised.clone(), ws.floats);
         self.arrange = Some(crate::arrange::Arrange::start(
             to,
             window.clone(),
@@ -103,6 +110,7 @@ impl Slipstream {
             self.arrange = None;
             return;
         }
+        self.set_workspace_floating(index, rung == Rung::Floating);
         let ws = self.workspaces.get_mut(index);
         ws.gravity.arrange(&window, rung);
         if rung != Rung::Tiling {
@@ -113,20 +121,27 @@ impl Slipstream {
         self.retile();
     }
 
+    /// What workspace `index` is arranged as, from `window`'s point of view: floating, or its
+    /// rung under gravity, or tiling.
+    pub(super) fn arrangement_of(&self, window: &Window, index: usize) -> Rung {
+        let ws = self.workspaces.get(index);
+        if ws.floats {
+            Rung::Floating
+        } else {
+            ws.gravity.rung(window)
+        }
+    }
+
     /// Super let go: the arrangement on the strip stays, and a quick Super+T turns gravity on at
     /// it next time.
     pub fn finish_arrangement(&mut self) {
         let Some(arrange) = self.arrange.take() else {
             return;
         };
-        let rung = self
-            .workspaces
-            .get_mut(arrange.workspace)
-            .gravity
-            .rung(&arrange.window);
+        let rung = self.arrangement_of(&arrange.window, arrange.workspace);
         if matches!(
             rung,
-            Rung::Grid | Rung::Centre | Rung::Wide | Rung::Spotlight
+            Rung::Floating | Rung::Grid | Rung::Centre | Rung::Wide | Rung::Spotlight
         ) {
             self.arrangement = rung;
         }
@@ -137,11 +152,12 @@ impl Slipstream {
         let Some(arrange) = self.arrange.take() else {
             return;
         };
-        let (gravity, maximised) = arrange.before;
+        let (gravity, maximised, floats) = arrange.before;
+        self.set_workspace_floating(arrange.workspace, floats);
         let ws = self.workspaces.get_mut(arrange.workspace);
         ws.gravity = gravity;
         ws.maximised = maximised;
-        let rung = ws.gravity.rung(&arrange.window);
+        let rung = self.arrangement_of(&arrange.window, arrange.workspace);
         if arrange.window.alive() {
             self.tag(arrange.window, rung);
         }
@@ -192,18 +208,57 @@ impl Slipstream {
         let Some(area) = self.area_for_workspace(index) else {
             return Vec::new();
         };
-        let ws = self.workspaces.get_mut(index);
-        let windows = ws.layout.windows();
-        let (outer, inner) = (ws.layout.outer_gap, ws.layout.inner_gap);
+        let stays = |window: &Window| crate::floating::opens_floating(window);
+        let head = |window: &Window| {
+            if crate::floating::wears_title_bar(window) {
+                crate::floating::TITLE_H
+            } else {
+                0
+            }
+        };
+        let ws = self.workspaces.get(index);
+        // The workspace as it would tile, and as it would float, whichever it does now.
+        let mut tiled = ws.clone();
+        if tiled.floats {
+            tiled.tile_all(&stays, area);
+        }
+        let floated = if ws.floats {
+            ws.clone()
+        } else {
+            let mut floated = tiled.clone();
+            floated.gravity.off();
+            floated.maximised = None;
+            let tiles = floated.rects_within(area, &min_size);
+            floated.float_all(&tiles, area, &head);
+            floated
+        };
+        let windows = tiled.layout.windows();
+        let (outer, inner) = (tiled.layout.outer_gap, tiled.layout.inner_gap);
         crate::arrange::CHOICES
             .iter()
             .map(|rung| {
-                let rects = if *rung == Rung::Tiling {
-                    ws.layout.rects_within(area, &min_size)
-                } else {
-                    let mut gravity = ws.gravity.clone();
-                    gravity.arrange(window, *rung);
-                    gravity.rects(&windows, area, outer, inner)
+                let rects = match rung {
+                    Rung::Tiling => tiled.layout.rects_within(area, &min_size),
+                    // Each window with its title bar, if it wears one.
+                    Rung::Floating => floated
+                        .floating
+                        .rects_headed(area, &crate::floating::own_size, &head)
+                        .into_iter()
+                        .map(|(window, rect)| {
+                            let up = head(&window);
+                            let framed = crate::layout::Rect {
+                                y: rect.y - up,
+                                h: rect.h + up,
+                                ..rect
+                            };
+                            (window, framed)
+                        })
+                        .collect(),
+                    _ => {
+                        let mut gravity = tiled.gravity.clone();
+                        gravity.arrange(window, *rung);
+                        gravity.rects(&windows, area, outer, inner)
+                    }
                 };
                 crate::arrange::picture(&rects, area, Some(window))
             })

@@ -170,7 +170,7 @@ impl Action {
             Action::Brightness(_) => "brightness up, down",
             Action::CycleWindows { .. } => "switch window",
             Action::Explorer => "search apps and files",
-            Action::ToggleGravity => "tiling or gravity; hold to choose",
+            Action::ToggleGravity => "tiling, floating or gravity; hold to choose",
             Action::Minimise => "minimise to a stream",
             Action::Restore => "bring back the last minimised",
             Action::HideAll => "hide every window, and back",

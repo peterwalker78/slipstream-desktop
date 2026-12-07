@@ -42,11 +42,29 @@ impl Slipstream {
             let Some(area) = self.screen_area(*index) else {
                 continue;
             };
+            // Room above each floating window for the title bar Slipstream draws on it.
+            let heads: Vec<(Window, i32)> = self
+                .workspaces
+                .get(*workspace)
+                .floating
+                .windows()
+                .into_iter()
+                .map(|window| {
+                    let head = self.title_head(&window);
+                    (window, head)
+                })
+                .collect();
+            let head = |window: &Window| {
+                heads
+                    .iter()
+                    .find(|(w, _)| w == window)
+                    .map_or(0, |(_, head)| *head)
+            };
             let ws = self.workspaces.get_mut(*workspace);
             rects.extend(ws.rects_within(area, &min_size));
             floats.extend(
                 ws.floating
-                    .rects(area, &crate::floating::own_size)
+                    .rects_headed(area, &crate::floating::own_size, &head)
                     .into_iter()
                     .map(|(window, rect)| {
                         let asked = ws.floating.get(&window).and_then(|float| float.asked);
@@ -310,7 +328,7 @@ impl Slipstream {
         if !fullscreen_asked
             && (self.workspaces.is_floating(window)
                 || (self.workspaces.find(window).is_none()
-                    && crate::floating::opens_floating(window)))
+                    && self.floats_on(window, self.active_workspace())))
         {
             return None;
         }
@@ -362,8 +380,11 @@ impl Slipstream {
             self.pour_new(window);
             return;
         }
-        // Dialogs and fixed-height windows float, unless they're about to fill the screen.
-        if crate::floating::opens_floating(&window) && !self.fullscreen_on_map.contains(&window) {
+        // Dialogs and fixed-height windows float, and every window on a floating workspace,
+        // unless they're about to fill the screen.
+        if self.floats_on(&window, self.active_workspace())
+            && !self.fullscreen_on_map.contains(&window)
+        {
             self.add_floating(window);
             return;
         }

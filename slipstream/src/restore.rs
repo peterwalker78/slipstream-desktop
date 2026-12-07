@@ -340,10 +340,17 @@ impl<W: Clone + PartialEq> Plan<W> {
                 Rung::Centre | Rung::Wide | Rung::Spotlight => centre = Some((window, rung)),
                 Rung::Distant => distant.push(window),
                 Rung::Grid => grid = true,
-                Rung::Orbit | Rung::Tiling => {}
+                Rung::Orbit | Rung::Tiling | Rung::Floating => {}
             }
         }
         Gravity::restore(centre, distant, grid)
+    }
+
+    /// Whether workspace `index` was floating, every window on it.
+    pub fn floats(&self, index: usize) -> bool {
+        self.places
+            .iter()
+            .any(|place| place.workspace == Some(index) && place.rung == Some(Rung::Floating))
     }
 
     /// Windows recorded as minimised that have come back, to pour into the code rain in the order
@@ -597,6 +604,25 @@ mod tests {
         plan.release(&"a");
         assert_eq!(plan.tree(0), None);
         assert_eq!(plan.claimed(), 0);
+    }
+
+    #[test]
+    fn a_floating_workspace_comes_back_floating() {
+        let record = record(
+            vec![
+                Win {
+                    gravity: Some("floating".into()),
+                    ..win("org.kde.konsole", 2, 0)
+                },
+                win("firefox", 1, 0),
+            ],
+            vec![],
+        );
+        let plan = plan(&record);
+        assert!(plan.floats(1));
+        assert!(!plan.floats(0));
+        // Floating is no rung of gravity's: the workspace comes back with gravity off.
+        assert!(!plan.gravity(1).is_on());
     }
 
     #[test]

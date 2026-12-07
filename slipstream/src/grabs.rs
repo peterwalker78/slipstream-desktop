@@ -72,7 +72,83 @@ fn resize_cursor(divider: &Divider) -> CursorIcon {
     }
 }
 
+/// A part of the frame Slipstream draws round a floating window that leaves its decorations to
+/// it (`floating::wears_title_bar`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramePart {
+    /// The title bar: a press there moves the window.
+    Title,
+    /// The close button at the title bar's right end.
+    Close,
+    /// Just outside an edge or a corner: a press there resizes the window by it.
+    Edge(xdg_toplevel::ResizeEdge),
+}
+
+/// How far outside a framed window its edges can be taken hold of, in logical pixels.
+const FRAME_EDGE: f64 = 6.0;
+
+fn edge_cursor(edge: xdg_toplevel::ResizeEdge) -> CursorIcon {
+    use xdg_toplevel::ResizeEdge::*;
+    match edge {
+        Top | Bottom => CursorIcon::NsResize,
+        Left | Right => CursorIcon::EwResize,
+        TopLeft | BottomRight => CursorIcon::NwseResize,
+        _ => CursorIcon::NeswResize,
+    }
+}
+
 impl Slipstream {
+    /// The framed window whose title bar, close button or edge is under `pos`, topmost first: a
+    /// window in front covers the frames behind it.
+    pub fn frame_at(&self, pos: Point<f64, Logical>) -> Option<(Window, FramePart)> {
+        use xdg_toplevel::ResizeEdge;
+        if self.pointer_blocked() {
+            return None;
+        }
+        for window in self.space.elements().rev() {
+            let Some(rect) = self.drawn_rect(window) else {
+                continue;
+            };
+            let (x, y, w, h) = (rect.x as f64, rect.y as f64, rect.w as f64, rect.h as f64);
+            if pos.x >= x && pos.x < x + w && pos.y >= y && pos.y < y + h {
+                return None;
+            }
+            let head = self.title_head(window) as f64;
+            if head <= 0.0 {
+                continue;
+            }
+            let top = y - head;
+            if pos.x >= x && pos.x < x + w && pos.y >= top && pos.y < y {
+                let button = crate::render::TITLE_BUTTON as f64;
+                let part = if pos.x >= x + w - button {
+                    FramePart::Close
+                } else {
+                    FramePart::Title
+                };
+                return Some((window.clone(), part));
+            }
+            let e = FRAME_EDGE;
+            let near = pos.x >= x - e && pos.x < x + w + e && pos.y >= top - e && pos.y < y + h + e;
+            if !near {
+                continue;
+            }
+            let (left, right) = (pos.x < x, pos.x >= x + w);
+            let (upper, lower) = (pos.y < top, pos.y >= y + h);
+            let edge = match (left, right, upper, lower) {
+                (true, _, true, _) => ResizeEdge::TopLeft,
+                (_, true, true, _) => ResizeEdge::TopRight,
+                (true, _, _, true) => ResizeEdge::BottomLeft,
+                (_, true, _, true) => ResizeEdge::BottomRight,
+                (true, ..) => ResizeEdge::Left,
+                (_, true, ..) => ResizeEdge::Right,
+                (_, _, true, _) => ResizeEdge::Top,
+                _ => ResizeEdge::Bottom,
+            };
+            return Some((window.clone(), FramePart::Edge(edge)));
+        }
+        None
+    }
+
     /// The gap under `pos` that the pointer can take hold of, with its workspace: only on the
     /// plain desktop, with nothing of Slipstream's own over it, and not while a window fills the
     /// screen or the tiling area, or gravity arranges the workspace.
@@ -101,6 +177,16 @@ impl Slipstream {
             return true;
         }
         let over = self.divider_at(pos);
+        if over.is_none()
+            && let Some((_, part)) = self.frame_at(pos)
+        {
+            let icon = match part {
+                FramePart::Edge(edge) => edge_cursor(edge),
+                FramePart::Title | FramePart::Close => CursorIcon::Default,
+            };
+            self.set_cursor_override(Some(icon));
+            return true;
+        }
         self.set_cursor_override(over.as_ref().map(|(_, divider)| resize_cursor(divider)));
         over.is_some()
     }
@@ -153,6 +239,21 @@ impl Slipstream {
             self.set_cursor_override(Some(resize_cursor(&divider)));
             pointer.set_grab(self, GapGrab { start, divider }, serial, Focus::Clear);
             return true;
+        }
+        // A floating window's title bar moves it, its close button closes it, and its edges
+        // resize it.
+        if let Some((window, part)) = self.frame_at(pos) {
+            return match part {
+                FramePart::Title => self.start_floating_move(window, pos, button, serial),
+                FramePart::Close => {
+                    self.close_window(&window);
+                    true
+                }
+                FramePart::Edge(edge) => {
+                    self.focus_window(&window);
+                    self.start_floating_resize(window, edge, pos, button, serial)
+                }
+            };
         }
         if !super_held || self.pointer_blocked() {
             return false;

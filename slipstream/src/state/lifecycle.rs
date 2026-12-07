@@ -242,7 +242,18 @@ impl Slipstream {
         let session = |window: &Window| self.agent_session(window);
         for index in 0..self.workspaces.count() {
             let workspace = self.workspaces.get(index);
-            let here = workspace.layout.windows();
+            let mut here = workspace.layout.windows();
+            // On a floating workspace the windows that float only because it does are written
+            // down too, after the tiled ones, so it comes back floating them.
+            if workspace.floats {
+                here.extend(
+                    workspace
+                        .floating
+                        .windows()
+                        .into_iter()
+                        .filter(|window| !crate::floating::opens_floating(window)),
+                );
+            }
             let slot_of = |window: &Window| here.iter().position(|w| w == window);
             for (slot, window) in here.iter().enumerate() {
                 let Some(app) = window_app_id(window) else {
@@ -255,10 +266,14 @@ impl Slipstream {
                         workspace: Some(index + 1),
                         slot,
                         focused: focused.as_ref() == Some(window),
-                        gravity: workspace
-                            .gravity
-                            .is_on()
-                            .then(|| workspace.gravity.rung(window).label().to_string()),
+                        gravity: if workspace.floats {
+                            Some(crate::gravity::Rung::Floating.label().to_string())
+                        } else {
+                            workspace
+                                .gravity
+                                .is_on()
+                                .then(|| workspace.gravity.rung(window).label().to_string())
+                        },
                         ..session::Win::default()
                     },
                     session(window),
@@ -554,6 +569,9 @@ impl Slipstream {
             let gravity = plan.gravity(index);
             if gravity.is_on() {
                 self.workspaces.get_mut(index).gravity = gravity;
+            }
+            if plan.floats(index) {
+                self.set_workspace_floating(index, true);
             }
         }
         // Quietly: a toast per stream would bury the desktop you just asked for.

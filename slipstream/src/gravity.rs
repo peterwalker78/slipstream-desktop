@@ -30,6 +30,9 @@ pub enum Rung {
     /// Gravity off: the tiling tree. Not on the ladder, since Super+T is the way to it and back,
     /// but what every window is on while gravity is off, and what a record calls that.
     Tiling,
+    /// Gravity off, and every window on the workspace floating, new ones too. Not on the ladder
+    /// either: an arrangement Super+T chooses, as tiling is.
+    Floating,
     /// The middle of the screen, the others in columns either side.
     Centre,
     /// Seven tenths of the width, the others in one column.
@@ -55,6 +58,7 @@ impl Rung {
             Rung::Orbit => "orbit",
             Rung::Grid => "grid",
             Rung::Tiling => "tiling",
+            Rung::Floating => "floating",
             Rung::Centre => "centre",
             Rung::Wide => "wide",
             Rung::Spotlight => "spotlight",
@@ -67,7 +71,7 @@ impl Rung {
     pub fn from_label(label: &str) -> Option<Self> {
         Self::LADDER
             .into_iter()
-            .chain([Rung::Tiling])
+            .chain([Rung::Tiling, Rung::Floating])
             .find(|rung| rung.label() == label)
     }
 
@@ -275,7 +279,7 @@ impl<T: Clone + PartialEq> Gravity<T> {
     /// window's own weight rather than an arrangement, and changes nothing.
     pub fn arrange(&mut self, id: &T, rung: Rung) {
         let shape = match rung {
-            Rung::Tiling => return self.off(),
+            Rung::Tiling | Rung::Floating => return self.off(),
             Rung::Grid => {
                 self.mode = Mode::Grid;
                 return;

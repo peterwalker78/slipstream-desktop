@@ -11,8 +11,14 @@
 use crate::{
     floating::{Float, Floating},
     gravity::Gravity,
-    layout::{Dwindle, Rect},
+    layout::{Dwindle, Rect, Shape},
 };
+
+/// How far a tiled window comes in from its tile's edges when its workspace starts floating, in
+/// logical pixels, so it's seen to come loose.
+pub const LOOSE: i32 = 12;
+/// The least a window is made by coming loose, either way.
+const LOOSE_MIN: i32 = 120;
 
 #[derive(Debug, Clone)]
 pub struct Workspace<T> {
@@ -32,6 +38,11 @@ pub struct Workspace<T> {
     /// underneath. It lasts until something else on the workspace is wanted, so it isn't
     /// written into the session record.
     pub maximised: Option<T>,
+    /// Every window here floats, new ones too (`Rung::Floating`, chosen with Super+T).
+    pub floats: bool,
+    /// The tiling tree as it was when the workspace started floating, so tiling again puts each
+    /// window back where it was.
+    pub tiled_before: Option<Shape<T>>,
     /// Made on the spot rather than read from the settings' list: the workspace a screen is given
     /// when it asks for one of its own, and the one Super+D goes to. It lives at the end of the
     /// list, is never written to `settings.toml`, and goes away again once it is empty and
@@ -104,6 +115,70 @@ impl<T: Clone + PartialEq> Workspace<T> {
         }
     }
 
+    /// The workspace floats, every window on it: each tiled window comes loose where it is,
+    /// `rects` saying where its tile is, drawn in from the tile's edges by `LOOSE` and at the
+    /// top by its title bar's height too (`head`). The tiling tree is kept for tiling again.
+    pub fn float_all(&mut self, rects: &[(T, Rect)], area: Rect, head: &dyn Fn(&T) -> i32) {
+        self.floats = true;
+        self.gravity.off();
+        self.maximised = None;
+        let tiled = self.layout.windows();
+        if tiled.is_empty() {
+            return;
+        }
+        self.tiled_before = self.layout.shape();
+        for window in tiled {
+            self.layout.remove(&window);
+            let tile = rects
+                .iter()
+                .find(|(tiled, _)| *tiled == window)
+                .map(|(_, rect)| *rect)
+                .unwrap_or(area);
+            let top = LOOSE + head(&window);
+            let size = (
+                (tile.w - 2 * LOOSE).max(LOOSE_MIN),
+                (tile.h - LOOSE - top).max(LOOSE_MIN),
+            );
+            self.floating
+                .add_at(window.clone(), (tile.x + LOOSE, tile.y + top), size, area);
+            self.floating.ask(&window, size);
+        }
+    }
+
+    /// Back to tiling: every floating window that `stays` doesn't keep floating (a dialog does)
+    /// goes back into the tiling tree, where it was before the workspace floated if the tree was
+    /// kept, after any window tiled by hand meanwhile.
+    pub fn tile_all(&mut self, stays: &dyn Fn(&T) -> bool, area: Rect) {
+        self.floats = false;
+        let going: Vec<T> = self
+            .floating
+            .windows()
+            .into_iter()
+            .filter(|window| !stays(window))
+            .collect();
+        for window in &going {
+            self.floating.remove(window);
+        }
+        let kept = self.tiled_before.take().and_then(|shape| {
+            shape.map(&|window: &T| going.contains(window).then(|| window.clone()))
+        });
+        let Some(shape) = kept else {
+            for window in going {
+                self.layout.insert(window, None, area);
+            }
+            return;
+        };
+        let meanwhile = self.layout.windows();
+        let placed = shape.leaves();
+        self.layout.rebuild(&shape);
+        for window in meanwhile
+            .into_iter()
+            .chain(going.into_iter().filter(|window| !placed.contains(window)))
+        {
+            self.layout.insert(window, None, area);
+        }
+    }
+
     /// Where each window's own tile is, ignoring a maximise: what the focus and move keys look
     /// for neighbours in.
     pub fn tiles_within(&mut self, area: Rect, min: &dyn Fn(&T) -> (i32, i32)) -> Vec<(T, Rect)> {
@@ -163,6 +238,8 @@ impl<T: Clone + PartialEq> Workspaces<T> {
             gravity: Gravity::default(),
             last_focus: None,
             maximised: None,
+            floats: false,
+            tiled_before: None,
             scratch: false,
         }
     }
@@ -722,5 +799,67 @@ mod tests {
         ws.reconcile(&entries, 1, AREA);
         assert_eq!(ws.find(&"dialog"), Some(1));
         assert!(ws.is_floating(&"dialog"));
+    }
+
+    #[test]
+    fn a_floating_workspace_floats_its_windows_where_they_were_and_tiles_them_back_alike() {
+        let mut ws = workspaces();
+        for window in ["a", "b", "c"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        let tiled = workspace.rects(AREA);
+        let shape = workspace.layout.shape();
+        let head = |window: &&str| if *window == "b" { 30 } else { 0 };
+        workspace.float_all(&tiled, AREA, &head);
+        assert!(workspace.floats);
+        assert!(workspace.layout.is_empty());
+        assert_eq!(workspace.floating.len(), 3);
+        // Each comes loose inside its own tile, with room above for a title bar where it wears one.
+        let floated = workspace.floating.rects_headed(AREA, &|_| (1, 1), &head);
+        for (window, rect) in &floated {
+            let (_, tile) = tiled.iter().find(|(w, _)| w == window).unwrap();
+            assert_eq!(rect.x, tile.x + LOOSE);
+            assert_eq!(rect.y, tile.y + LOOSE + head(window));
+            assert_eq!(rect.x + rect.w, tile.x + tile.w - LOOSE);
+            assert_eq!(rect.y + rect.h, tile.y + tile.h - LOOSE);
+        }
+        // A dialog stays floating; the rest go back to the tree they left.
+        workspace.floating.add("dialog", (200, 100), None, AREA);
+        workspace.tile_all(&|window: &&str| *window == "dialog", AREA);
+        assert!(!workspace.floats);
+        assert_eq!(workspace.layout.shape(), shape);
+        assert_eq!(workspace.floating.windows(), vec!["dialog"]);
+    }
+
+    #[test]
+    fn a_window_tiled_by_hand_while_floating_is_kept_when_the_rest_tile_again() {
+        let mut ws = workspaces();
+        for window in ["a", "b"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        let tiled = workspace.rects(AREA);
+        workspace.float_all(&tiled, AREA, &|_| 0);
+        workspace.floating.remove(&"b");
+        workspace.layout.insert("b", None, AREA);
+        workspace.tile_all(&|_| false, AREA);
+        let mut windows = workspace.layout.windows();
+        windows.sort();
+        assert_eq!(windows, vec!["a", "b"]);
+        assert!(workspace.floating.is_empty());
+    }
+
+    #[test]
+    fn floating_a_workspace_turns_its_gravity_off() {
+        let mut ws = workspaces();
+        for window in ["a", "b"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        workspace.gravity.arrange(&"a", Rung::Centre);
+        let tiled = workspace.rects(AREA);
+        workspace.float_all(&tiled, AREA, &|_| 0);
+        assert!(!workspace.gravity.is_on());
     }
 }

@@ -260,7 +260,7 @@ impl Slipstream {
             self.rain.remove(window);
             self.motion.jump(window, *column);
             self.motion.fade_in_leaving(window, now, 0.26);
-            if crate::floating::opens_floating(window) {
+            if self.floats_on(window, active) {
                 let size = crate::floating::own_size(window);
                 self.workspaces
                     .get_mut(active)

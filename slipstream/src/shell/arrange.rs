@@ -1,15 +1,17 @@
-//! Super+T held: tiling and gravity's arrangements side by side, each drawn from the workspace's
-//! own windows. The strip keeps the two apart: tiling, where windows go where you put them, on
-//! its own, and after a divider the four arrangements gravity makes for itself.
+//! Super+T held: tiling, floating and gravity's arrangements side by side, each drawn from the
+//! workspace's own windows. The strip keeps the three apart with dividers: tiling, where windows
+//! go where you put them; floating, where every window floats, new ones too; and the four
+//! arrangements gravity makes for itself.
 //!
-//! A quick Super+T turns gravity on or off. Keep Super down and a strip of the arrangements
-//! appears — tiling, grid, centre, wide, spotlight — with the one in force selected. Each further
+//! A quick Super+T puts the workspace in the arrangement last kept, or back to tiling. Keep Super
+//! down and a strip of the arrangements appears — tiling, floating, grid, centre, wide,
+//! spotlight — with the one in force selected. Each further
 //! T, or ← and →, moves along it, and the workspace takes that arrangement there and then, so
 //! what the strip points at is what the screen shows. Letting go of Super keeps it; Esc puts back
 //! what was there before Super+T.
 //!
 //! Like Alt+Tab's switcher, the strip is drawn only once Super has been held a moment, so a quick
-//! press flips gravity without anything flashing up.
+//! press flips the arrangement without anything flashing up.
 
 use smithay::{
     backend::renderer::{ImportMem, Renderer, element::memory::MemoryRenderBufferRenderElement},
@@ -26,8 +28,9 @@ use crate::{
 };
 
 /// The arrangements on the strip, in order.
-pub const CHOICES: [Rung; 5] = [
+pub const CHOICES: [Rung; 6] = [
     Rung::Tiling,
+    Rung::Floating,
     Rung::Grid,
     Rung::Centre,
     Rung::Wide,
@@ -44,10 +47,15 @@ const INSET: f32 = 14.0;
 const LABEL_H: f32 = 34.0;
 const PADDING: f32 = 24.0;
 const FOOT_H: f32 = 40.0;
-/// The row of headings over the tiles: tiling's, and gravity's over its four.
+/// The row of headings over the tiles: tiling's, floating's, and gravity's over its four.
 const HEAD_H: f32 = 44.0;
-/// The space between tiling and gravity's arrangements, with the divider down its middle.
+/// The space between tiling, floating and gravity's arrangements, with a divider down its middle.
 const GROUP_GAP: f32 = 44.0;
+/// Where gravity's arrangements start along `CHOICES`.
+const GRAVITY_AT: usize = 2;
+/// The title bar across the top of each window in floating's picture: how high, and its shade.
+const TITLE_BAND: f32 = 5.0;
+const TITLE_SHADE: u32 = 0x00000080;
 /// Room around the strip for its shadow.
 const MARGIN: f32 = 64.0;
 /// Its lower edge above the bottom of the screen.
@@ -65,8 +73,9 @@ pub struct Arrange<W> {
     /// The window the arrangements are centred on, and its workspace.
     pub window: W,
     pub workspace: usize,
-    /// What Esc puts back on the workspace: its gravity, and its maximised window.
-    pub before: (crate::gravity::Gravity<W>, Option<W>),
+    /// What Esc puts back on the workspace: its gravity, its maximised window, and whether it
+    /// floated.
+    pub before: (crate::gravity::Gravity<W>, Option<W>, bool),
     reduced_motion: bool,
     shown: Option<Look>,
     painted: Option<Painted>,
@@ -80,7 +89,7 @@ impl<W> Arrange<W> {
         selected: Rung,
         window: W,
         workspace: usize,
-        before: (crate::gravity::Gravity<W>, Option<W>),
+        before: (crate::gravity::Gravity<W>, Option<W>, bool),
         now: f64,
         reduced_motion: bool,
     ) -> Self {
@@ -209,6 +218,7 @@ fn picture_h(look: &Look) -> f32 {
 fn name(rung: Rung) -> &'static str {
     match rung {
         Rung::Tiling => "Tiling",
+        Rung::Floating => "Floating",
         Rung::Grid => "Grid",
         Rung::Centre => "Centre",
         Rung::Wide => "Wide",
@@ -218,10 +228,11 @@ fn name(rung: Rung) -> &'static str {
     }
 }
 
-/// Where tile `index` starts across the strip: tiling first, then gravity's four after the gap.
+/// Where tile `index` starts across the strip: tiling first, then floating after a gap, then
+/// gravity's four after another.
 fn tile_x(index: usize) -> f32 {
-    let gap = if index > 0 { GROUP_GAP - TILE_GAP } else { 0.0 };
-    MARGIN + PADDING + index as f32 * (TILE_W + TILE_GAP) + gap
+    let gaps = index.min(GRAVITY_AT) as f32 * (GROUP_GAP - TILE_GAP);
+    MARGIN + PADDING + index as f32 * (TILE_W + TILE_GAP) + gaps
 }
 
 fn paint(look: &Look) -> Option<Painted> {
@@ -246,17 +257,26 @@ fn paint(look: &Look) -> Option<Painted> {
     let top = MARGIN + PADDING + 6.0;
     p.text("TILING", tile_x(0), top, &heading);
     p.text("you place the windows", tile_x(0), top + 17.0, &note);
-    p.text("GRAVITY", tile_x(1), top, &heading);
-    p.text("the windows place themselves", tile_x(1), top + 17.0, &note);
-    let divider = tile_x(1) - GROUP_GAP / 2.0;
-    p.fill(
-        divider - 0.5,
-        MARGIN + PADDING,
-        1.0,
-        HEAD_H + tile_h,
-        0.0,
-        panel::DIVIDER,
+    p.text("FLOATING", tile_x(1), top, &heading);
+    p.text("free, over each other", tile_x(1), top + 17.0, &note);
+    p.text("GRAVITY", tile_x(GRAVITY_AT), top, &heading);
+    p.text(
+        "the windows place themselves",
+        tile_x(GRAVITY_AT),
+        top + 17.0,
+        &note,
     );
+    for group in [1, GRAVITY_AT] {
+        let divider = tile_x(group) - GROUP_GAP / 2.0;
+        p.fill(
+            divider - 0.5,
+            MARGIN + PADDING,
+            1.0,
+            HEAD_H + tile_h,
+            0.0,
+            panel::DIVIDER,
+        );
+    }
 
     let label = Style::new(Face::Body, 14.0, panel::INK);
     let (pw, ph) = (TILE_W - 2.0 * INSET, picture_h(look));
@@ -281,6 +301,10 @@ fn paint(look: &Look) -> Option<Painted> {
                 panel::QUIET_LIT
             };
             p.fill(wx, wy, ww, wh, 3.0, fill);
+            // Floating windows wear title bars: a darker band across each one's top.
+            if *rung == Rung::Floating {
+                p.fill(wx, wy, ww, TITLE_BAND.min(wh), 3.0, TITLE_SHADE);
+            }
         }
         let text = name(*rung);
         let w = text::width(text, &label);
@@ -339,7 +363,14 @@ mod tests {
     use crate::gravity::Gravity;
 
     fn arrange() -> Arrange<&'static str> {
-        Arrange::start(Rung::Centre, "a", 0, (Gravity::default(), None), 0.0, false)
+        Arrange::start(
+            Rung::Centre,
+            "a",
+            0,
+            (Gravity::default(), None, false),
+            0.0,
+            false,
+        )
     }
 
     #[test]
@@ -348,6 +379,10 @@ mod tests {
         assert_eq!(arrange.step(true), Rung::Wide);
         assert_eq!(arrange.step(true), Rung::Spotlight);
         assert_eq!(arrange.step(true), Rung::Tiling);
+        assert_eq!(arrange.step(true), Rung::Floating);
+        assert_eq!(arrange.step(true), Rung::Grid);
+        assert_eq!(arrange.step(false), Rung::Floating);
+        assert_eq!(arrange.step(false), Rung::Tiling);
         assert_eq!(arrange.step(false), Rung::Spotlight);
     }
 

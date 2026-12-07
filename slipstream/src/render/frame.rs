@@ -1271,6 +1271,19 @@ fn draw_window(
     } else {
         shown
     };
+    // A floating window that leaves its decorations to Slipstream wears a title bar on top: the
+    // ring and the shadow go round the two together.
+    let head = if docked || home.is_none() || arriving.is_some() {
+        0
+    } else {
+        state.title_head(&window)
+    };
+    let k = if h > 0.0 { shown.size.h / h } else { 1.0 };
+    let up = head as f64 * k;
+    let framed = Rectangle::<f64, Logical>::new(
+        (shown.loc.x, shown.loc.y - up).into(),
+        (shown.size.w, shown.size.h + up).into(),
+    );
     let drawn = Drawn {
         window,
         shown,
@@ -1292,7 +1305,7 @@ fn draw_window(
         let colour = overview::ring(state.ring_rgb);
         world.elements.extend(
             chrome
-                .ring(shown.to_i32_round(), colour, world_scale, alpha)
+                .ring(framed.to_i32_round(), colour, world_scale, alpha)
                 .into_iter()
                 .map(OutputElement::Solid),
         );
@@ -1305,7 +1318,7 @@ fn draw_window(
             chrome
                 .overview
                 .outline(
-                    shown,
+                    framed,
                     LOOK_GAP,
                     LOOK_RING,
                     overview::ring(state.ring_rgb),
@@ -1384,12 +1397,36 @@ fn draw_window(
             .elements
             .extend(surfaces.into_iter().map(OutputElement::Surface));
     }
+    // Its title bar, the close button lit while the pointer is on it.
+    if head > 0 {
+        let pointer = state.pointer_location();
+        let global = framed.loc + v.geo.loc.to_f64();
+        let button = TITLE_BUTTON as f64 * k;
+        let close = Rectangle::<f64, Logical>::new(
+            (global.x + framed.size.w - button, global.y).into(),
+            (button, up).into(),
+        );
+        let look = TitleLook {
+            title: crate::state::window_title(&window),
+            width: w.round() as i32,
+            focused: v.focused.as_ref() == Some(&window),
+            close_lit: v.zoomed_out <= 0.0 && close.contains(pointer),
+            scale: world_scale.x,
+        };
+        let size =
+            Size::<i32, Logical>::from((framed.size.w.round() as i32, up.round().max(1.0) as i32));
+        world.elements.extend(
+            chrome
+                .title_bar(renderer, &window, look, (framed.loc, size), drawn.alpha)
+                .map(OutputElement::Memory),
+        );
+    }
     // A floating window casts a soft shadow on what's beneath it.
     if !docked && home.is_some() && state.workspaces.is_floating(&window) {
         let zoom = if v.zoomed_out > 0.0 { v.zoom } else { 1.0 };
         world.elements.extend(
             chrome
-                .window_shadow(renderer, shown, (world_scale.x, zoom), drawn.alpha)
+                .window_shadow(renderer, framed, (world_scale.x, zoom), drawn.alpha)
                 .into_iter()
                 .map(OutputElement::Memory),
         );

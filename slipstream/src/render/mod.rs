@@ -56,6 +56,7 @@ mod lock;
 mod png_file;
 
 pub use chrome::Chrome;
+pub(crate) use chrome::TITLE_BUTTON;
 use chrome::*;
 use deck::*;
 use frame::View;
@@ -174,6 +175,12 @@ fn bar_content(
         active: highlighted,
         home,
         occupied: used.to_vec(),
+        arranged: (0..state.workspaces.count())
+            .map(|index| {
+                let ws = state.workspaces.get(index);
+                ws.floats || ws.gravity.is_on()
+            })
+            .collect(),
         elsewhere: (0..state.workspaces.count())
             .map(|index| {
                 state

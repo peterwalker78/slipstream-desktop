@@ -157,7 +157,7 @@ impl Slipstream {
         let pane = pane.unwrap_or(area);
         let active = self.active_workspace();
         self.motion.jump(&window, pane);
-        if crate::floating::opens_floating(&window) {
+        if self.floats_on(&window, active) {
             let size = crate::floating::own_size(&window);
             self.workspaces
                 .get_mut(active)

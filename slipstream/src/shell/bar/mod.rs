@@ -53,6 +53,11 @@ const SHAKE_MOST: f64 = 4.0;
 const SHAKE_LONG: f64 = 0.35;
 /// The same height in design pixels, which every size below is given in.
 const TALL: f32 = 40.0;
+/// The line over the number of a workspace arranged otherwise than by tiling: how far down the
+/// bar, how thick, and how far past the number either side, in the bar's units.
+const OVERLINE_Y: f32 = 9.0;
+const OVERLINE_H: f32 = 1.5;
+const OVERLINE_REACH: f32 = 1.0;
 
 /// Everything the bar shows. It's repainted when this changes.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -68,6 +73,9 @@ pub struct Content {
     /// One per workspace: whether another screen is showing it. Those are underlined in grey, so
     /// each bar says what the other screens have.
     pub elsewhere: Vec<bool>,
+    /// One per workspace: whether it's arranged otherwise than by tiling, floating or under
+    /// gravity. A line over its number says so; the line under one is another screen's.
+    pub arranged: Vec<bool>,
     /// The keyboard is on this bar's screen. Its workspace is highlighted fully only then; on the
     /// other screens it's a fainter fill, and the title is dimmed.
     pub keyboard_here: bool,
@@ -1057,9 +1065,23 @@ fn paint_left(
         // A number is in the highlight colour where the marker covers it, and only there: the
         // marker shows the lit one through it.
         let style = Style::new(Face::Mono, 15.0, color);
-        let tx = x + (w - text::width(label, &style)) / 2.0;
+        let tw = text::width(label, &style);
+        let tx = x + (w - tw) / 2.0;
         bar.p.text(label, tx, 20.0, &style);
         lit.text(label, tx, 20.0, &lit_style);
+        if content.arranged.get(index).copied().unwrap_or(false) {
+            let (lx, lw) = (tx - OVERLINE_REACH, tw + 2.0 * OVERLINE_REACH);
+            bar.p
+                .fill(lx, OVERLINE_Y, lw, OVERLINE_H, OVERLINE_H / 2.0, color);
+            lit.fill(
+                lx,
+                OVERLINE_Y,
+                lw,
+                OVERLINE_H,
+                OVERLINE_H / 2.0,
+                u32::from_be_bytes(lit_style.color),
+            );
+        }
         bar.target(Target::Workspace(index), x, w);
     }
     let mut x = chips.last().map_or(WORKSPACES_AT, |&(_, x, w)| x + w + 6.0);
@@ -1713,6 +1735,7 @@ mod tests {
             home: None,
             occupied: vec![true, true, false, false, false],
             elsewhere: vec![false; 5],
+            arranged: vec![false, false, true, false, false],
             keyboard_here: true,
             labels: (1..=5).map(|n| n.to_string()).collect(),
             title: "Firefox".into(),

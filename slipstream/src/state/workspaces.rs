@@ -184,12 +184,24 @@ impl Slipstream {
         // them; to another screen it simply glides to its new tile there.
         let same_screen =
             self.screens.screen_for_workspace(from) == self.screens.screen_for_workspace(index);
-        // A floating window floats on where it goes, in the same part of the screen.
+        // A floating window floats on where it goes, in the same part of the screen, unless it
+        // floated only because its workspace did and where it goes tiles. A tiled window going
+        // to a floating workspace floats there, at the size it was.
         let float = self.workspaces.get(from).floating.get(window).cloned();
+        let floats = self.floats_on(window, index);
+        let size = self.drawn_rect(window).map_or_else(
+            || crate::floating::own_size(window),
+            |rect| (rect.w, rect.h),
+        );
         self.take_off_workspace(window);
         match float {
-            Some(float) => self.workspaces.get_mut(index).floating.put(float),
-            None => {
+            Some(float) if floats => self.workspaces.get_mut(index).floating.put(float),
+            _ if floats => {
+                let floating = &mut self.workspaces.get_mut(index).floating;
+                floating.add(window.clone(), size, None, area);
+                floating.ask(window, size);
+            }
+            _ => {
                 let beside = self.workspaces.get(index).last_focus.clone();
                 self.workspaces
                     .insert(index, window.clone(), beside.as_ref(), area);

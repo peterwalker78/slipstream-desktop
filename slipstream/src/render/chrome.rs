@@ -57,6 +57,93 @@ pub struct Chrome {
     /// The shadow floating windows cast, painted once round a small square and cut up to fit
     /// each window (`window_shadow`).
     pub(super) window_shadow: Option<paint::Painted>,
+    /// The title bars on floating windows that leave their decorations to Slipstream, each as
+    /// last painted.
+    titles: Vec<(Window, TitleLook, paint::Painted)>,
+}
+
+/// Everything a title bar's picture depends on.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct TitleLook {
+    pub title: String,
+    /// Its width in logical pixels.
+    pub width: i32,
+    pub focused: bool,
+    /// The pointer is over its close button.
+    pub close_lit: bool,
+    pub scale: f64,
+}
+
+/// The close button's side, and the title's inset from the bar's left end, in logical pixels.
+pub(crate) const TITLE_BUTTON: i32 = crate::floating::TITLE_H;
+const TITLE_INSET: f32 = 12.0;
+
+/// A title bar: the window's title on the bar's glass, and its close button at the right end.
+fn paint_title(look: &TitleLook) -> Option<paint::Painted> {
+    let (w, h) = (look.width as f32, crate::floating::TITLE_H as f32);
+    let f = look.scale as f32;
+    let mut p = Painter::new(
+        (w * f).round().max(1.0) as u32,
+        (h * f).round().max(1.0) as u32,
+        f,
+    )?;
+    p.fill(0.0, 0.0, w, h, 0.0, panel::GLASS);
+    p.fill(0.0, h - 1.0, w, 1.0, 0.0, panel::DIVIDER);
+    let ink = if look.focused {
+        panel::INK
+    } else {
+        panel::HINT
+    };
+    let b = TITLE_BUTTON as f32;
+    if look.close_lit {
+        p.fill(w - b + 3.0, 3.0, b - 6.0, h - 6.0, 6.0, panel::QUIET_LIT);
+    }
+    let icon = 16.0;
+    p.icon(
+        crate::icons::CLOSE,
+        w - b + (b - icon) / 2.0,
+        (h - icon) / 2.0,
+        icon,
+        Some(ink),
+    );
+    let style = Style::new(Face::Body, 13.5, ink);
+    let room = w - TITLE_INSET - b - 8.0;
+    if room > 0.0 {
+        let title = text::ellipsize(&look.title, &style, room);
+        p.text(&title, TITLE_INSET, h / 2.0, &style);
+    }
+    let logical = Size::<i32, Logical>::from((look.width.max(1), crate::floating::TITLE_H));
+    Some(paint::Painted::from_painter(p, logical, look.scale))
+}
+
+impl Chrome {
+    /// `window`'s title bar, with its corner at `at` and `size` big on screen. Painted again
+    /// only when what it shows changes.
+    pub(super) fn title_bar<R>(
+        &mut self,
+        renderer: &mut R,
+        window: &Window,
+        look: TitleLook,
+        (at, size): (Point<f64, Logical>, Size<i32, Logical>),
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+    {
+        self.titles.retain(|(kept, ..)| kept.alive());
+        let fresh = !self
+            .titles
+            .iter()
+            .any(|(kept, shown, _)| kept == window && *shown == look);
+        if fresh {
+            let painted = paint_title(&look)?;
+            self.titles.retain(|(kept, ..)| kept != window);
+            self.titles.push((window.clone(), look, painted));
+        }
+        let (_, _, painted) = self.titles.iter().find(|(kept, ..)| kept == window)?;
+        painted.element_sized(renderer, at, size, alpha)
+    }
 }
 
 impl Default for Chrome {
@@ -86,6 +173,7 @@ impl Default for Chrome {
             unlock: None,
             unlock_broken: false,
             window_shadow: None,
+            titles: Vec::new(),
         }
     }
 }

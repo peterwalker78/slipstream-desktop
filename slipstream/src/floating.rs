@@ -24,6 +24,9 @@ use crate::{
 pub const MOVE_STEP: i32 = 50;
 /// How far a window moves off its tile when it's floated, so it's seen to come loose.
 pub const LOOSEN: i32 = 50;
+/// How far down and right a new window opens from one already where it would have gone, so
+/// windows opened one after another on a floating workspace don't hide each other.
+pub const CASCADE: i32 = 32;
 
 /// One floating window.
 #[derive(Debug, Clone, PartialEq)]
@@ -105,9 +108,36 @@ impl<T: Clone + PartialEq> Floating<T> {
                 parent.x + (parent.w - size.0) / 2,
                 parent.y + (parent.h - size.1) / 2,
             ),
-            None => centred(area, size),
+            None => self.cascaded(centred(area, size), area, &window),
         };
         self.add_at(window, (x, y), size, area);
+    }
+
+    /// `at`, or down and right of it by `CASCADE` as many times as there's a window other than
+    /// `window` there already.
+    pub fn cascaded(&self, (mut x, mut y): (i32, i32), area: Rect, window: &T) -> (i32, i32) {
+        let corners: Vec<(i32, i32)> = self
+            .list
+            .iter()
+            .filter(|float| float.window != *window)
+            .map(|float| {
+                (
+                    area.x + (float.at.0 * area.w as f64).round() as i32,
+                    area.y + (float.at.1 * area.h as f64).round() as i32,
+                )
+            })
+            .collect();
+        for _ in 0..corners.len() {
+            let taken = corners
+                .iter()
+                .any(|&(cx, cy)| (cx - x).abs() < CASCADE / 2 && (cy - y).abs() < CASCADE / 2);
+            if !taken {
+                break;
+            }
+            x += CASCADE;
+            y += CASCADE;
+        }
+        (x, y)
     }
 
     /// A floating window in front with its top left corner at `at`, kept inside `area`.
@@ -175,17 +205,35 @@ impl<T: Clone + PartialEq> Floating<T> {
     /// Where each window is in `area`, back to front, at the size `size_of` says it is (or the
     /// size the keys asked for), kept inside `area`.
     pub fn rects(&self, area: Rect, size_of: &dyn Fn(&T) -> (i32, i32)) -> Vec<(T, Rect)> {
+        self.rects_headed(area, size_of, &|_| 0)
+    }
+
+    /// As `rects`, with room kept above each window for the title bar Slipstream draws on it,
+    /// `head_of` high, so that stays inside `area` too.
+    pub fn rects_headed(
+        &self,
+        area: Rect,
+        size_of: &dyn Fn(&T) -> (i32, i32),
+        head_of: &dyn Fn(&T) -> i32,
+    ) -> Vec<(T, Rect)> {
         self.list
             .iter()
             .map(|float| {
                 let (w, h) = float.asked.unwrap_or_else(|| size_of(&float.window));
+                let head = head_of(&float.window);
                 let rect = Rect {
                     x: area.x + (float.at.0 * area.w as f64).round() as i32,
-                    y: area.y + (float.at.1 * area.h as f64).round() as i32,
+                    y: area.y + (float.at.1 * area.h as f64).round() as i32 - head,
                     w: w.max(1),
-                    h: h.max(1),
+                    h: h.max(1) + head,
                 };
-                (float.window.clone(), clamped(area, rect))
+                let framed = clamped(area, rect);
+                let inside = Rect {
+                    y: framed.y + head,
+                    h: framed.h - head,
+                    ..framed
+                };
+                (float.window.clone(), inside)
             })
             .collect()
     }
@@ -312,6 +360,38 @@ pub fn opens_floating(window: &Window) -> bool {
     min > 0 && min == max
 }
 
+/// The title bar Slipstream draws on a floating window that leaves its decorations to it, in
+/// logical pixels high.
+pub const TITLE_H: i32 = 30;
+
+/// Whether a floating window wears Slipstream's title bar: one whose app left its decorations to
+/// Slipstream (a Wayland app that took up the offer, an X11 one that didn't turn them off), and
+/// that isn't a splash screen, a dock or a picture-in-picture player. GTK apps draw their own
+/// header bars and never ask, so they never get a second one.
+pub fn wears_title_bar(window: &Window) -> bool {
+    if let Some(toplevel) = window.toplevel() {
+        let left_to_us = toplevel.with_committed_state(|state| {
+            state.and_then(|state| state.decoration_mode)
+                == Some(
+                    smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode::ServerSide,
+                )
+        });
+        let picture_in_picture = window_app_id(window).is_some_and(|id| id.ends_with("firefox"))
+            && window_title(window) == "Picture-in-Picture";
+        return left_to_us && !picture_in_picture;
+    }
+    if let Some(surface) = window.x11_surface() {
+        use smithay::xwayland::xwm::WmWindowType::*;
+        return !surface.is_decorated()
+            && !surface.is_override_redirect()
+            && matches!(
+                surface.window_type(),
+                None | Some(Normal | Dialog | Utility)
+            );
+    }
+    false
+}
+
 /// A window's own size, as it last drew itself.
 pub fn own_size(window: &Window) -> (i32, i32) {
     let size = window.geometry().size;
@@ -432,6 +512,14 @@ impl Slipstream {
         if let Some(fresh) = placed.get(window) {
             float.at = fresh.at;
         }
+        // One opened after another, not over a parent, is stepped clear of those already there.
+        if over.is_none() {
+            let (x, y) = floating.cascaded(centred(area, size), area, window);
+            float.at = (
+                (x - area.x) as f64 / area.w.max(1) as f64,
+                (y - area.y) as f64 / area.h.max(1) as f64,
+            );
+        }
         floating.update(float);
     }
 
@@ -441,6 +529,77 @@ impl Slipstream {
             if self.space.element_location(&window).is_some() {
                 self.space.raise_element(&window, false);
             }
+        }
+    }
+
+    /// Whether `window` floats on workspace `index`: a dialog or the like always does, and on a
+    /// floating workspace every window does.
+    pub fn floats_on(&self, window: &Window, index: usize) -> bool {
+        opens_floating(window) || self.workspaces.get(index).floats
+    }
+
+    /// How high the title bar Slipstream draws on `window` is, or 0 for none: only a floating
+    /// window wears one (`wears_title_bar`), and never while it fills the screen.
+    pub fn title_head(&self, window: &Window) -> i32 {
+        if self.workspaces.is_floating(window)
+            && !self.is_fullscreen(window)
+            && wears_title_bar(window)
+        {
+            TITLE_H
+        } else {
+            0
+        }
+    }
+
+    /// Workspace `index` floats every window on it from now on, new ones too, or tiles them
+    /// again (`Workspace::float_all`, `tile_all`). A window filling the screen comes out of it
+    /// first, so it floats at a size of its own.
+    pub fn set_workspace_floating(&mut self, index: usize, on: bool) {
+        if self.workspaces.get(index).floats == on {
+            return;
+        }
+        let Some(area) = self
+            .area_for_workspace(index)
+            .or_else(|| self.output_area())
+        else {
+            return;
+        };
+        if on {
+            if let Some(full) = self.fullscreen_at(index) {
+                self.set_fullscreen(&full, false);
+            }
+            let ws = self.workspaces.get_mut(index);
+            let tiles = ws.rects_within(area, &min_size);
+            let heads: Vec<(Window, i32)> = ws
+                .layout
+                .windows()
+                .into_iter()
+                .map(|window| {
+                    let head = if wears_title_bar(&window) { TITLE_H } else { 0 };
+                    (window, head)
+                })
+                .collect();
+            let head = |window: &Window| {
+                heads
+                    .iter()
+                    .find(|(w, _)| w == window)
+                    .map_or(0, |(_, head)| *head)
+            };
+            ws.float_all(&tiles, area, &head);
+        } else {
+            self.workspaces
+                .get_mut(index)
+                .tile_all(&|window: &Window| opens_floating(window), area);
+        }
+        tracing::info!(
+            workspace = index + 1,
+            floating = on,
+            "workspace arrangement"
+        );
+        self.retile();
+        // The window you were in stays in front, and keeps the keyboard.
+        if let Some(window) = self.focused_window() {
+            self.focus_window(&window);
         }
     }
 
@@ -716,5 +875,29 @@ mod tests {
                 h: 100
             }
         );
+    }
+
+    #[test]
+    fn a_title_bar_stays_inside_the_area_above_its_window() {
+        let mut floating = Floating::default();
+        floating.add_at("a", (100, 0), (200, 100), AREA);
+        let sizes = |_: &&str| (200, 100);
+        let rects = floating.rects_headed(AREA, &sizes, &|_| TITLE_H);
+        assert_eq!(rects[0].1.y, AREA.y + TITLE_H);
+        assert_eq!(rects[0].1.h, 100);
+        // Without one it may touch the area's top.
+        assert_eq!(floating.rects(AREA, &sizes)[0].1.y, AREA.y);
+    }
+
+    #[test]
+    fn windows_opened_one_after_another_cascade() {
+        let mut floating = Floating::default();
+        let sizes = |_: &&str| (200, 100);
+        for window in ["a", "b", "c"] {
+            floating.add(window, (200, 100), None, AREA);
+        }
+        let rects = floating.rects(AREA, &sizes);
+        assert_eq!(rects[1].1.x - rects[0].1.x, CASCADE);
+        assert_eq!(rects[2].1.y - rects[1].1.y, CASCADE);
     }
 }
