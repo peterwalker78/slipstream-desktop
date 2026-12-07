@@ -30,8 +30,8 @@ const LOOSEN_MIN: i32 = 120;
 /// windows opened one after another on a floating workspace don't hide each other.
 pub const CASCADE: i32 = 32;
 
-/// Where a maximised floating window was, as a fraction of the area, and the size it had asked.
-type Unmaximised = ((f64, f64), Option<(i32, i32)>);
+/// Where a maximised floating window was, as a fraction of the area, and the size it was.
+type Unmaximised = ((f64, f64), (i32, i32));
 
 /// One floating window.
 #[derive(Debug, Clone, PartialEq)]
@@ -314,18 +314,27 @@ impl<T: Clone + PartialEq> Floating<T> {
         }
     }
 
-    /// `window` fills `area` inside `gap`, with room for a title bar `head` high above it, or
-    /// goes back to where it was and the size it had. Whether it's maximised now.
-    pub fn toggle_maximised(&mut self, window: &T, area: Rect, gap: i32, head: i32) -> bool {
+    /// `window`, `size` now, fills `area` inside `gap`, with room for a title bar `head` high
+    /// above it, or goes back to where it was and the size it was. Whether it's maximised now.
+    /// The size is asked for on the way back even if it was the window's own choice: left to
+    /// choose, the window would keep the maximised size.
+    pub fn toggle_maximised(
+        &mut self,
+        window: &T,
+        size: (i32, i32),
+        area: Rect,
+        gap: i32,
+        head: i32,
+    ) -> bool {
         let Some(float) = self.list.iter_mut().find(|float| float.window == *window) else {
             return false;
         };
-        if let Some((at, asked)) = float.before.take() {
+        if let Some((at, size)) = float.before.take() {
             float.at = at;
-            float.asked = asked;
+            float.asked = Some(size);
             return false;
         }
-        float.before = Some((float.at, float.asked));
+        float.before = Some((float.at, float.asked.unwrap_or(size)));
         float.at = fraction(area, (area.x + gap, area.y + gap + head));
         float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
         true
@@ -694,7 +703,8 @@ impl Slipstream {
         let head = self.title_head(window);
         let ws = self.workspaces.get_mut(index);
         let gap = ws.layout.outer_gap;
-        let maximised = ws.floating.toggle_maximised(window, area, gap, head);
+        let size = own_size(window);
+        let maximised = ws.floating.toggle_maximised(window, size, area, gap, head);
         self.retile();
         self.focus_window(window);
         tracing::info!(window = logged_app(window), maximised, "maximise floating");
@@ -1061,11 +1071,16 @@ mod tests {
         floating.add_at("a", (300, 200), (200, 100), AREA);
         let sizes = |_: &&str| (200, 100);
         let before = floating.rects(AREA, &sizes)[0].1;
-        assert!(floating.toggle_maximised(&"a", AREA, 10, TITLE_H));
+        // Never resized: the window chose its own size.
+        assert_eq!(floating.get(&"a").unwrap().asked, None);
+        assert!(floating.toggle_maximised(&"a", (200, 100), AREA, 10, TITLE_H));
         let filled = floating.rects_headed(AREA, &sizes, &|_| TITLE_H)[0].1;
         assert_eq!((filled.x, filled.y), (AREA.x + 10, AREA.y + 10 + TITLE_H));
         assert_eq!((filled.w, filled.h), (AREA.w - 20, AREA.h - 20 - TITLE_H));
-        assert!(!floating.toggle_maximised(&"a", AREA, 10, TITLE_H));
+        // Filled, it is that size now, and is asked back to the one it had.
+        let size = (filled.w, filled.h);
+        assert!(!floating.toggle_maximised(&"a", size, AREA, 10, TITLE_H));
+        assert_eq!(floating.get(&"a").unwrap().asked, Some((200, 100)));
         assert_eq!(floating.rects(AREA, &sizes)[0].1, before);
     }
 }
