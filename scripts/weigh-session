@@ -94,11 +94,12 @@ inside() {
                     && printf '[motion]\nreduced = true\n' >~/.config/slipstream/settings.toml"
             fi
             # Slipstream with a still picture behind the windows: a one-pixel dark PNG, which is
-            # stretched over each screen, so nothing behind the windows changes.
+            # stretched over each screen, so nothing behind the windows changes. The desktop
+            # never fades, as the others' don't: faded, the living wallpaper comes in instead.
             if [ "$desktop" = slipstream-still ]; then
                 su "$user" -c "mkdir -p ~/.config/slipstream ~/.local/share/slipstream \
                     && printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQkFACAACGAEtozIzzAAAAAElFTkSuQmCC' | base64 -d >~/.local/share/slipstream/wallpaper.png \
-                    && printf '[wallpaper]\npicture = \"dark.png\"\n' \
+                    && printf '[wallpaper]\npicture = \"dark.png\"\nfade-after-secs = 0\n' \
                     >~/.config/slipstream/settings.toml"
             fi
             # Slipstream with its bar in the wind tunnel style, whose air moves all the time.

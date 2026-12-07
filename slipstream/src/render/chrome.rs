@@ -21,6 +21,9 @@ pub struct Chrome {
     pub(super) tips: Option<Painted>,
     /// The key the prompt names, and the colour it glows in.
     tips_key: (String, u32),
+    /// How lively the prompt is: drifting and breathing while the desktop is in use, still once
+    /// it's left alone.
+    tips_life: Life,
     /// Bullet time's key legend along the foot of the screen.
     pub(super) legend: Option<paint::Painted>,
     /// Bullet time's overlays.
@@ -181,6 +184,7 @@ impl Default for Chrome {
             tags_accent: panel::ACCENT,
             tips: None,
             tips_key: (String::new(), 0),
+            tips_life: Life::default(),
             legend: None,
             overview: Overview::default(),
             stage: tilt::Stage::default(),
@@ -327,15 +331,16 @@ impl Chrome {
     }
 
     /// The keyboard-tips prompt, floating in the lower third of `view`'s empty workspace, which
-    /// slides with it. `drifting` is wall time, to float and breathe by, and
-    /// `None` under reduced motion, which holds it still at full strength: it drifts a few pixels
-    /// up and down and its glow breathes, so it reads as hovering rather than stuck to the
-    /// wallpaper. Painted again whenever the scale changes.
+    /// slides with it. `drifting` is wall time, to float and breathe by, and whether the desktop
+    /// is in use (`TIPS_LIVELY`); `None` under reduced motion, which holds it still at full
+    /// strength. In use, it drifts a few pixels up and down and its glow breathes, so it reads
+    /// as hovering rather than stuck to the wallpaper; left alone, it settles and holds still, so
+    /// a desktop at rest has nothing to draw. Painted again whenever the scale changes.
     pub(super) fn tips<R>(
         &mut self,
         renderer: &mut R,
         view: &View,
-        drifting: Option<f64>,
+        drifting: Option<(f64, bool)>,
         (key, glow): (&str, u32),
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
@@ -355,11 +360,12 @@ impl Chrome {
         let (_, buffer, size) = self.tips.as_ref()?;
         let (float, breath) = match drifting {
             None => (0.0, 1.0),
-            Some(now) => {
+            Some((now, lively)) => {
+                let life = self.tips_life.at(now, lively);
                 let turn = std::f64::consts::TAU;
                 (
-                    (now / TIPS_DRIFT * turn).sin() * TIPS_FLOAT_PX,
-                    1.0 - TIPS_DIM as f64 * (0.5 - 0.5 * (now / TIPS_BREATH * turn).cos()),
+                    life * (now / TIPS_DRIFT * turn).sin() * TIPS_FLOAT_PX,
+                    1.0 - life * TIPS_DIM as f64 * (0.5 - 0.5 * (now / TIPS_BREATH * turn).cos()),
                 )
             }
         };
@@ -483,6 +489,43 @@ const TIPS_DOWN: f64 = 0.72;
 const TIPS_FLOAT_PX: f64 = 4.0;
 
 const TIPS_DRIFT: f64 = 5.0;
+
+/// How long after the last key or pointer movement the prompt keeps drifting, in seconds, and
+/// how long it takes to settle or come back to life.
+pub(super) const TIPS_LIVELY: f64 = 30.0;
+
+const TIPS_SETTLE: f64 = 2.0;
+
+/// How much something moves, from 0 (still) to 1, easing towards still or back as it's told
+/// the desktop is left alone or in use, so it never jumps.
+#[derive(Debug, Default)]
+struct Life {
+    /// How far along, 0 to 1, before easing.
+    along: f64,
+    /// When it was last asked, on wall time. Never asked, it starts lively.
+    asked: Option<f64>,
+}
+
+impl Life {
+    /// How much it moves at `now`, with the desktop `lively` or not.
+    fn at(&mut self, now: f64, lively: bool) -> f64 {
+        let step = match self.asked {
+            Some(before) => (now - before).max(0.0) / TIPS_SETTLE,
+            None => {
+                self.along = 1.0;
+                0.0
+            }
+        };
+        self.asked = Some(now);
+        self.along = if lively {
+            (self.along + step).min(1.0)
+        } else {
+            (self.along - step).max(0.0)
+        };
+        let x = self.along;
+        x * x * (3.0 - 2.0 * x)
+    }
+}
 
 /// How far its glow breathes, and over how long.
 const TIPS_DIM: f32 = 0.15;
@@ -777,6 +820,26 @@ pub(super) fn paint_tips(scale: f64, key: &str, glow: u32) -> Option<(Pixmap, Si
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tips_prompt_settles_when_left_alone_and_wakes_without_a_jump() {
+        let mut life = Life::default();
+        assert_eq!(life.at(10.0, true), 1.0, "it starts lively");
+        let mut last = 1.0;
+        for n in 1..=40 {
+            let now = 10.0 + n as f64 / 10.0;
+            let moving = life.at(now, false);
+            assert!(
+                moving <= last && last - moving < 0.15,
+                "eases: {last} to {moving}"
+            );
+            last = moving;
+        }
+        assert_eq!(last, 0.0, "still, so there's nothing to draw");
+        assert_eq!(life.at(20.0, false), 0.0);
+        let woken = life.at(20.1, true);
+        assert!(woken > 0.0 && woken < 0.15, "back to life gently: {woken}");
+    }
 
     #[test]
     fn a_window_shadow_fits_the_room_painted_round_it() {

@@ -510,7 +510,10 @@ pub fn output_elements(
                 .tips(
                     renderer,
                     &v,
-                    (!state.clock.reduced_motion).then_some(v.wall),
+                    (!state.clock.reduced_motion).then_some((
+                        v.wall,
+                        state.idle.since_input().as_secs_f64() < super::chrome::TIPS_LIVELY,
+                    )),
                     (
                         &state.key_label(crate::keys::Action::ShortcutSheet),
                         crate::panel::opaque(state.ring_rgb),
@@ -2199,7 +2202,11 @@ fn wallpaper_elements(
             .element(renderer, &v.name, size, scale, v.now, ui)
             .map(OutputElement::Memory),
     );
-    let picture = state.picture.elements(renderer, &v.name, size, scale, ui);
+    // Your own picture fades with the UI, and once the desktop has gone it isn't drawn at all:
+    // drawn unseen, it cost a whole screen's blending every time the wallpaper moved.
+    let picture = (ui > 0.0)
+        .then(|| state.picture.elements(renderer, &v.name, size, scale, ui))
+        .flatten();
     let covered = picture.is_some() && ui >= 1.0;
     elements.extend(picture.into_iter().flatten());
     if covered {
