@@ -23,8 +23,9 @@ BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(gbm)
 BuildRequires:  pkgconfig(egl)
 BuildRequires:  pkgconfig(gtk4)
-# Packs the Settings app's icons into it.
-BuildRequires:  /usr/bin/glib-compile-resources
+# glib-compile-resources packs the Settings app's icons into it; asked for by what ships it,
+# since not every distribution resolves the path itself.
+BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(libdisplay-info)
 BuildRequires:  pkgconfig(libdrm)
 BuildRequires:  pkgconfig(libinput)
