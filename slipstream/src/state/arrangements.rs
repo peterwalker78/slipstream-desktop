@@ -110,6 +110,17 @@ impl Slipstream {
             self.arrange = None;
             return;
         }
+        if rung == Rung::Floating && !self.workspaces.get(index).floats {
+            // The windows come loose from where they were before Super+T, not from the
+            // arrangement the strip showed on the way to Floating.
+            let before = self.arrange.as_ref().map(|arrange| arrange.before.clone());
+            let area = self
+                .area_for_workspace(index)
+                .or_else(|| self.output_area());
+            if let (Some(before), Some(area)) = (before, area) {
+                self.workspaces.get_mut(index).restore(before, area);
+            }
+        }
         self.set_workspace_floating(index, rung == Rung::Floating);
         let ws = self.workspaces.get_mut(index);
         ws.gravity.arrange(&window, rung);

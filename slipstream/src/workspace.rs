@@ -981,6 +981,27 @@ mod tests {
     }
 
     #[test]
+    fn floating_picked_on_the_strip_comes_loose_from_where_the_windows_were_before_it() {
+        let mut ws = workspaces();
+        for window in ["a", "b"] {
+            ws.insert(0, window, None, AREA);
+        }
+        let workspace = ws.get_mut(0);
+        let tiled = workspace.rects(AREA);
+        let before = workspace.settled(&|_| (1, 1));
+        // The strip passes through one of gravity's arrangements on its way to Floating.
+        workspace.gravity.arrange(&"b", Rung::Centre);
+        assert_ne!(workspace.rects(AREA), tiled);
+        workspace.restore(before, AREA);
+        let rects = workspace.rects(AREA);
+        workspace.float_all(&rects, AREA, &|_| 0);
+        for (window, rect) in workspace.floating.rects_headed(AREA, &|_| (1, 1), &|_| 0) {
+            let (_, tile) = tiled.iter().find(|(w, _)| *w == window).unwrap();
+            assert_eq!((rect.x, rect.y), (tile.x + LOOSE, tile.y + LOOSE));
+        }
+    }
+
+    #[test]
     fn floating_a_workspace_turns_its_gravity_off() {
         let mut ws = workspaces();
         for window in ["a", "b"] {
