@@ -139,11 +139,26 @@ pub(super) fn deck_elements_for(
     let mut elements = Vec::new();
     let mut hits = Vec::new();
     for (i, pose, alpha, shade) in &panes {
-        let ring = (!releasing && *i == deck.front()).then_some((state.ring_rgb, 0.9));
+        // Flying home, a pane turns into its window as it goes: the glass's own light fades,
+        // and the chosen one's ring eases from the deck's to the window's, or out on a floating
+        // workspace, where windows wear none. Landed, it is drawn just as the window will be.
+        let home = deck.homing(*i, wall) as f32;
+        let chosen = *i == deck.front();
+        let ring = if releasing {
+            let ringed = !state
+                .workspaces
+                .find(&deck.windows[*i])
+                .is_some_and(|index| state.workspaces.get(index).floats);
+            let to = if ringed { RING_ALPHA } else { 0.0 };
+            chosen.then_some((state.ring_rgb, 0.9 + (to - 0.9) * home))
+        } else {
+            chosen.then_some((state.ring_rgb, 0.9))
+        };
         let look = Look {
             alpha: alpha * ui_alpha,
             ring,
             shade: *shade,
+            matte: home,
             ..Default::default()
         };
         // A floating window's title bar, drawn into the pane as the window will wear it once

@@ -180,6 +180,16 @@ impl<W: Clone + PartialEq> Deck<W> {
         )
     }
 
+    /// How far window `i`'s pane is on its way home at `now`, 0 to 1: 0 until Alt is let go
+    /// and, for a pane that follows the chosen one, until it sets off.
+    pub fn homing(&self, i: usize, now: f64) -> f64 {
+        let Some((released, _)) = &self.released else {
+            return 0.0;
+        };
+        let delay = if i == self.chosen { 0.0 } else { FOLLOW };
+        Easing::OutCubic.at((now - released - delay) / RELEASE)
+    }
+
     /// Which window is at the front: the chosen one.
     pub fn front(&self) -> usize {
         self.chosen
@@ -268,6 +278,20 @@ mod tests {
         assert_eq!(home, live());
         assert_eq!((alpha, shade), (1.0, 0.0));
         assert!(deck.dim(30.0 + RELEASE) <= 0.0);
+    }
+
+    #[test]
+    fn a_pane_is_home_when_its_flight_ends() {
+        let mut deck = deck();
+        assert_eq!(deck.homing(0, 30.0), 0.0);
+        deck.release(30.0);
+        let chosen = deck.front();
+        assert_eq!(deck.homing(chosen, 30.0), 0.0);
+        assert!(deck.homing(chosen, 30.0 + RELEASE / 2.0) > 0.5);
+        assert_eq!(deck.homing(chosen, 30.0 + RELEASE), 1.0);
+        let other = (chosen + 1) % deck.windows.len();
+        assert_eq!(deck.homing(other, 30.0 + FOLLOW), 0.0);
+        assert_eq!(deck.homing(other, 30.0 + FOLLOW + RELEASE), 1.0);
     }
 
     #[test]
