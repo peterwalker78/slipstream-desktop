@@ -447,6 +447,14 @@ pub fn wears_title_bar(window: &Window) -> bool {
                     smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode::ServerSide,
                 )
         });
+        // Or over KDE's protocol, as Ghostty asks.
+        let left_to_us = left_to_us
+            || smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+                states
+                    .data_map
+                    .get::<crate::handlers::KdeServerSide>()
+                    .is_some_and(|flag| flag.0.load(std::sync::atomic::Ordering::Relaxed))
+            });
         let picture_in_picture = window_app_id(window).is_some_and(|id| id.ends_with("firefox"))
             && window_title(window) == "Picture-in-Picture";
         return left_to_us && !picture_in_picture;

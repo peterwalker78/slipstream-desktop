@@ -248,6 +248,59 @@ impl XdgDecorationHandler for Slipstream {
     }
 }
 
+/// An app that asked for a title bar from the desktop over KDE's protocol (Ghostty with
+/// `window-decoration = server`), kept on its surface for `floating::wears_title_bar`.
+#[derive(Default)]
+pub struct KdeServerSide(pub std::sync::atomic::AtomicBool);
+
+/// KDE's older decoration protocol: whatever mode an app asks for it gets, and one that asks the
+/// desktop to decorate it wears Slipstream's title bar while it floats, like an xdg-decoration
+/// app. Tiled, it has none, as every tile.
+impl smithay::wayland::shell::kde::decoration::KdeDecorationHandler for Slipstream {
+    fn kde_decoration_state(
+        &self,
+    ) -> &smithay::wayland::shell::kde::decoration::KdeDecorationState {
+        &self.protocols.kde_decoration_state
+    }
+
+    fn request_mode(
+        &mut self,
+        surface: &WlSurface,
+        decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
+        mode: smithay::reexports::wayland_server::WEnum<
+            smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode,
+        >,
+    ) {
+        use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode;
+        let smithay::reexports::wayland_server::WEnum::Value(mode) = mode else {
+            return;
+        };
+        decoration.mode(mode);
+        set_kde_server_side(surface, mode == Mode::Server);
+        self.retile();
+    }
+
+    fn release(
+        &mut self,
+        _decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
+        surface: &WlSurface,
+    ) {
+        set_kde_server_side(surface, false);
+        self.retile();
+    }
+}
+
+fn set_kde_server_side(surface: &WlSurface, on: bool) {
+    smithay::wayland::compositor::with_states(surface, |states| {
+        states
+            .data_map
+            .insert_if_missing_threadsafe(KdeServerSide::default);
+        if let Some(flag) = states.data_map.get::<KdeServerSide>() {
+            flag.0.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
 //
 // Activation
 //
