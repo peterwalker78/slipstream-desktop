@@ -49,7 +49,8 @@ pub enum Action {
     ToggleMute { microphone: bool },
     /// Screen brightness up or down by this many percent.
     Brightness(i8),
-    /// Alt+Tab: focus the next (or, with Shift, the previous) most recently used window.
+    /// Alt+Tab: focus the next (or, with Shift, the previous) most recently used window on the
+    /// workspace in front.
     CycleWindows { forward: bool },
     /// Open or close the app explorer.
     Explorer,

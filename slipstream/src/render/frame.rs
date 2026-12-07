@@ -1299,8 +1299,9 @@ fn draw_window(
         docked_marks(state, renderer, v, chrome, world, &drawn);
     }
     // In bullet time the selection ring takes over from the focus ring. An opening pane carries
-    // its own.
-    if v.focused.as_ref() == Some(&drawn.window) && arriving.is_none() {
+    // its own. On a floating workspace there is none: the window in front is the one in use.
+    let ringed = !home.is_some_and(|index| state.workspaces.get(index).floats);
+    if ringed && v.focused.as_ref() == Some(&drawn.window) && arriving.is_none() {
         let alpha = drawn.alpha * (1.0 - v.zoomed_out.min(1.0) as f32);
         let colour = overview::ring(state.ring_rgb);
         world.elements.extend(
@@ -1370,7 +1371,8 @@ fn draw_window(
     if let Some((pose, camera, _)) = arriving {
         let look = crate::pane::Look {
             alpha: drawn.alpha * crate::state::own_opacity(&window),
-            ring: (v.focused.as_ref() == Some(&window)).then_some((state.ring_rgb, RING_ALPHA)),
+            ring: (ringed && v.focused.as_ref() == Some(&window))
+                .then_some((state.ring_rgb, RING_ALPHA)),
             ..Default::default()
         }
         .arriving(&pose, &camera, frame.arrival);

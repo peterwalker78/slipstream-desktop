@@ -288,8 +288,10 @@ impl Slipstream {
         self.focus_history.insert(0, window.clone());
     }
 
-    /// Alt+Tab or Alt+Shift+Tab: the switcher opens over every open window, most recently used
-    /// first, or its selection moves one along. Nothing else changes until Alt is let go.
+    /// Alt+Tab or Alt+Shift+Tab: the switcher opens over the windows on the workspace in front,
+    /// most recently used first, or its selection moves one along. Minimised windows and the
+    /// docked pane belong to no workspace and come back wherever you are, so they're in it too.
+    /// Nothing else changes until Alt is let go.
     pub fn cycle_windows(&mut self, forward: bool) {
         if self.lock.is_some() {
             return;
@@ -303,7 +305,12 @@ impl Slipstream {
             }
             return;
         }
-        let open = self.all_open_windows();
+        let here = self.workspaces.get(self.active_workspace()).windows();
+        let open: Vec<Window> = self
+            .all_open_windows()
+            .into_iter()
+            .filter(|window| here.contains(window) || self.workspaces.find(window).is_none())
+            .collect();
         self.focus_history.retain(|w| w.alive());
         // Every open window, including any never focused (one that opened behind a fullscreen
         // game, say), after the ones that have been.
