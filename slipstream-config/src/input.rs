@@ -66,8 +66,8 @@ pub struct Touchpad {
     /// The touchpad ignores touches while keys are being typed, so a palm can't move the caret.
     pub disable_while_typing: bool,
     pub scrolling: Scrolling,
-    /// How far content moves for the same slide of the fingers, from -1 (a tenth as far) to 1
-    /// (four times as far); 0 is as far as the touchpad says.
+    /// How far content moves for the same slide of the fingers, from -1 (a thirty-second as far)
+    /// to 1 (four times as far); 0 is as far as the touchpad says.
     pub scroll_speed: f64,
 }
 
@@ -89,13 +89,13 @@ impl Touchpad {
         clamp_speed(self.speed)
     }
 
-    /// What the touchpad's scrolling is multiplied by: a tenth at the slowest, four times at the
-    /// fastest, each step on either side of the middle the same ratio as the last. The slow side
-    /// reaches further because a terminal scrolls whole lines, where even a quarter is quick.
+    /// What the touchpad's scrolling is multiplied by: a thirty-second at the slowest, halving
+    /// with every fifth of the way down, and four times at the fastest. The slow side reaches
+    /// much further, since some touchpads scroll far too quickly as they come.
     pub fn scroll_factor(&self) -> f64 {
         let speed = clamp_speed(self.scroll_speed);
         if speed < 0.0 {
-            10f64.powf(speed)
+            32f64.powf(speed)
         } else {
             4f64.powf(speed)
         }
@@ -360,7 +360,7 @@ mod tests {
             "the rest keep defaults"
         );
         assert_eq!(settings.touchpad.scrolling, Scrolling::Edge);
-        assert!((settings.touchpad.scroll_factor() - 0.1).abs() < 1e-9);
+        assert!((settings.touchpad.scroll_factor() - 1.0 / 32.0).abs() < 1e-9);
         assert_eq!(settings.keyboard.repeat_delay(), 500);
         assert_eq!(
             settings.keyboard.xkb_names(),
