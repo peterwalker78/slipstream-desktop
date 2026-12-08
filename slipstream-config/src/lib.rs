@@ -57,6 +57,7 @@
 //! speed = 0.0
 //! disable-while-typing = true
 //! scrolling = "two-finger"
+//! scroll-speed = 0.0
 //!
 //! [keyboard]
 //! repeat-delay-ms = 200

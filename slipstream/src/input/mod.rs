@@ -11,7 +11,7 @@ pub use wheel::Wheel;
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, Event, GestureBeginEvent,
+        AbsolutePositionEvent, Axis, AxisSource, Event, GestureBeginEvent,
         GestureEndEvent as GestureEndEventTrait,
         GesturePinchUpdateEvent as GesturePinchUpdateEventTrait,
         GestureSwipeUpdateEvent as GestureSwipeUpdateEventTrait, InputBackend, InputEvent,
@@ -430,10 +430,18 @@ impl Slipstream {
             InputEvent::PointerAxis { event, .. } => {
                 let both =
                     |of: &dyn Fn(Axis) -> Option<f64>| [of(Axis::Horizontal), of(Axis::Vertical)];
+                // Only touchpads scroll with fingers, and only theirs follows the scroll speed;
+                // a wheel's apps count in notches, which a factor can't divide.
+                let source = event.source();
+                let factor = if source == AxisSource::Finger {
+                    self.settings.touchpad.scroll_factor()
+                } else {
+                    1.0
+                };
                 self.wheel(Wheel {
-                    source: event.source(),
+                    source,
                     time: event.time(),
-                    amount: both(&|axis| event.amount(axis)),
+                    amount: both(&|axis| event.amount(axis).map(|amount| amount * factor)),
                     v120: both(&|axis| event.amount_v120(axis)),
                     stop: [false; 2],
                 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Touchpad scrolling speed.** Settings › Mouse & keyboard › Touchpad has a Scrolling speed slider, from a quarter as far to four times as far for the same slide of your fingers, for touchpads that scroll too fast or too slow. In the settings file it's `scroll-speed` under `[touchpad]`, from -1 to 1, with 0 as it was.
+
 ## 1.0.0-rc.4 - 2026-12-07
 
 Whole workspaces that float, with title bars, seven looks for the bar, and panels that open where they are.

@@ -66,6 +66,9 @@ pub struct Touchpad {
     /// The touchpad ignores touches while keys are being typed, so a palm can't move the caret.
     pub disable_while_typing: bool,
     pub scrolling: Scrolling,
+    /// How far content moves for the same slide of the fingers, from -1 (a quarter as far) to 1
+    /// (four times as far); 0 is as far as the touchpad says.
+    pub scroll_speed: f64,
 }
 
 impl Default for Touchpad {
@@ -76,6 +79,7 @@ impl Default for Touchpad {
             speed: 0.0,
             disable_while_typing: true,
             scrolling: Scrolling::TwoFinger,
+            scroll_speed: 0.0,
         }
     }
 }
@@ -83,6 +87,12 @@ impl Default for Touchpad {
 impl Touchpad {
     pub fn speed(&self) -> f64 {
         clamp_speed(self.speed)
+    }
+
+    /// What the touchpad's scrolling is multiplied by: a quarter at the slowest, four times at
+    /// the fastest, each step on the slider the same ratio as the last.
+    pub fn scroll_factor(&self) -> f64 {
+        4f64.powf(clamp_speed(self.scroll_speed))
     }
 }
 
@@ -318,6 +328,7 @@ mod tests {
         assert!(settings.touchpad.natural_scrolling);
         assert!(settings.touchpad.disable_while_typing);
         assert_eq!(settings.touchpad.scrolling, Scrolling::TwoFinger);
+        assert_eq!(settings.touchpad.scroll_factor(), 1.0);
         assert!(!settings.mouse.natural_scrolling);
         assert_eq!(settings.mouse.acceleration, Acceleration::Adaptive);
         assert_eq!(settings.mouse.speed(), 0.0);
@@ -327,7 +338,8 @@ mod tests {
     fn input_settings_read_back() {
         let settings = parse(
             "[mouse]\nspeed = -0.4\nnatural-scrolling = true\nacceleration = \"flat\"\n\n\
-             [touchpad]\ntap-to-click = false\nscrolling = \"edge\"\nspeed = 0.3\n\n\
+             [touchpad]\ntap-to-click = false\nscrolling = \"edge\"\nspeed = 0.3\n\
+             scroll-speed = -0.5\n\n\
              [keyboard]\nrepeat-delay-ms = 500\nrepeat-rate = 30\n\n\
              [[keyboard.layouts]]\nlayout = \"gb\"\n\n\
              [[keyboard.layouts]]\nlayout = \"de\"\nvariant = \"nodeadkeys\"\n",
@@ -342,6 +354,7 @@ mod tests {
             "the rest keep defaults"
         );
         assert_eq!(settings.touchpad.scrolling, Scrolling::Edge);
+        assert_eq!(settings.touchpad.scroll_factor(), 0.5);
         assert_eq!(settings.keyboard.repeat_delay(), 500);
         assert_eq!(
             settings.keyboard.xkb_names(),
@@ -360,12 +373,13 @@ mod tests {
     #[test]
     fn hand_edited_numbers_are_kept_in_range() {
         let settings = parse(
-            "[mouse]\nspeed = 7.0\n[touchpad]\nspeed = -3.0\n\
+            "[mouse]\nspeed = 7.0\n[touchpad]\nspeed = -3.0\nscroll-speed = 9.0\n\
              [keyboard]\nrepeat-delay-ms = 5\nrepeat-rate = 0\n",
         )
         .unwrap();
         assert_eq!(settings.mouse.speed(), 1.0);
         assert_eq!(settings.touchpad.speed(), -1.0);
+        assert_eq!(settings.touchpad.scroll_factor(), 4.0);
         assert_eq!(settings.keyboard.repeat_delay(), 100);
         assert_eq!(settings.keyboard.repeat_rate(), 1);
         let nan = Mouse {

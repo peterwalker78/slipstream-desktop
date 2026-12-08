@@ -131,6 +131,15 @@ fn touchpad(card: &gtk::Box, store: &Store) {
         Some("Slide two fingers anywhere, or one finger along the right or bottom edge."),
         &scrolling,
     );
+    let scroll_speed = speed_scale(pad.scroll_speed, store, |settings, speed| {
+        settings.touchpad.scroll_speed = speed
+    });
+    row(
+        card,
+        "Scrolling speed",
+        Some("How far the page moves for the same slide of your fingers."),
+        &scroll_speed,
+    );
 }
 
 fn typing(card: &gtk::Box, store: &Store) {
