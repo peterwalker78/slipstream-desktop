@@ -11,8 +11,9 @@
 //!   `NOW` is empty when it's turned off. The labels are the keycaps, now and as the style has
 //!   them. `FLAGS` is `-`, or a comma-separated list of `set`, `locked` and `changed`.
 //! - `fixed CAP`: a key of the row that never changes, such as a tapped Super or a swipe.
-//! - `bind HELD KEY SHORT MOVED`: a key in force, for the keyboard map: the keys held with it,
-//!   the key's name, a word or two for what it does, and `1` when it was moved.
+//! - `bind HELD KEY SHORT MOVED ID`: a key in force, for the keyboard map: the keys held with
+//!   it, the key's name, a word or two for what it does, `1` when it was moved, and the `ID` of
+//!   its row's key.
 //! - `kept HELD KEY`: a key on the map kept for typing aids, screen readers and games.
 //!
 //! `slipstream --check-change STYLE ID WAS NOW` judges moving one key, or a set, to `NOW`:
@@ -34,6 +35,8 @@ use crate::shortcuts::trigger::{self, Refusal, Trigger};
 /// The keys on the Settings app's keyboard map, by name.
 const MAP_KEYS: &[&str] = &[
     "Escape",
+    "Insert",
+    "Caps_Lock",
     "F1",
     "F2",
     "F3",
@@ -278,6 +281,10 @@ pub fn rows(keys: &Keys, style: KeyStyle) -> String {
             &xkb::keysym_get_name(binding.key),
             binding.action.short(),
             if moved { "1" } else { "0" },
+            &binding
+                .action
+                .set()
+                .map_or_else(|| binding.action.id(), str::to_string),
         ]);
     }
     for held in held_combinations() {
@@ -520,7 +527,7 @@ mod tests {
         assert!(rows.contains("\tlocked\n"));
         assert!(rows.contains("fixed\tSuper\n"));
         assert!(rows.contains("fixed\t3 fingers ← →\n"));
-        assert!(rows.contains("bind\tALT\tF4\tclose\t0\n"));
+        assert!(rows.contains("bind\tALT\tF4\tclose\t0\tclose\n"));
         assert!(rows.contains("kept\tCTRL\tspace\n"));
     }
 
@@ -535,12 +542,17 @@ mod tests {
             "{rows}"
         );
         assert!(rows.contains("key\tfocus\tLOGO\tALT+LOGO\tSuper+Alt+← → ↑ ↓\t"));
-        assert!(rows.contains("bind\tLOGO\tc\tclose\t1\n"));
+        assert!(rows.contains("bind\tLOGO\tc\tclose\t1\tclose\n"));
         assert!(!rows.contains("bind\tALT\tF4\t"));
-        // The shortcut sheet and the Settings app's old list follow too.
+        // The shortcut sheet follows too.
         let bindings = changed_keys::in_force(&keys).bindings;
-        let listing = sheet::listing(KeyStyle::Windows, &bindings);
-        assert!(listing.contains("\tclose window\tSuper+C\n"), "{listing}");
+        let sections = sheet::sections(&bindings, true);
+        let close = sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .find(|row| row.does == "close window")
+            .expect("a row for closing the window");
+        assert_eq!(close.keys, ["Super+C"]);
     }
 
     #[test]

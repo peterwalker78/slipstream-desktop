@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Change any key.** Settings › Shortcuts can now change any of Slipstream's own keys: press Change beside what it does and press the new keys, or pick a free key on a keyboard map that shows what every key does while you hold Super, Alt or any other mix. Keys that go together, such as Super+arrows or Super+1–9, change together. A key that's taken offers to swap the two or take it, a key apps use too says so, and Backspace turns a key off so it reaches your apps instead. Changed keys have their corner folded over on the map, in the list and in Super+/, which now ends with a line saying where to change them. Each style keeps its own changes, with Put back, Put every key back and Undo. Ctrl+Alt+Del and the key that takes the mouse and keys back always work and can't change. In the settings file each change is a `[[keys.change]]`. The style picker now shows the three styles side by side, and the list of every key is on the page rather than behind Show.
 - **Touchpad scrolling speed.** Settings › Mouse & keyboard › Touchpad has a Scrolling speed slider, from a thirty-second as far to four times as far for the same slide of your fingers, for touchpads that scroll too fast or too slow. In the settings file it's `scroll-speed` under `[touchpad]`, from -1 to 1, with 0 as it was.
 
 ## 1.0.0-rc.4 - 2026-12-07

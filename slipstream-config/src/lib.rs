@@ -314,7 +314,7 @@ pub enum KeyStyle {
 impl KeyStyle {
     pub const ALL: [KeyStyle; 3] = [KeyStyle::Windows, KeyStyle::Mac, KeyStyle::Omarchy];
 
-    /// Its name in the settings file, which `slipstream --list-keys` takes too.
+    /// Its name in the settings file, which `slipstream --key-rows` takes too.
     pub fn id(self) -> &'static str {
         match self {
             KeyStyle::Windows => "windows",

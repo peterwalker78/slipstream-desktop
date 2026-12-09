@@ -2,7 +2,7 @@
 
 Super+/ shows this list inside Slipstream, whenever you forget one. Press Enter there for the tour: fourteen short lessons for anyone new to tiling, each one drawn happening on a miniature of the desktop.
 
-These are the Windows style's keys, which Slipstream starts with. Settings → Shortcuts switches to the [Mac style](#mac-style) or the [Omarchy style](#omarchy-style); the list, the tour and the hints on screen then show that style's keys.
+These are the Windows style's keys, which Slipstream starts with. Settings → Shortcuts switches to the [Mac style](#mac-style) or the [Omarchy style](#omarchy-style), and [changes any key](#changing-a-key) you'd rather were different; the list, the tour and the hints on screen then show your keys.
 
 [← back to the README](../README.md)
 
@@ -96,6 +96,20 @@ Super is not tapped for the explorer, and Ctrl+Space stays with input methods. T
 | Super+Esc | The way out: lock, log out, restart, shut down |
 | Super+Shift+Esc | Take the mouse and keys back from a game or virtual machine holding them |
 | Super+K | Every key, and Enter there starts the tour |
+
+## Changing a key
+
+Any key in your style can change. In Settings → Shortcuts, press Change beside what it does, or click its keys, then press the new keys or pick a glowing key on the keyboard map. Backspace turns the key off, so it reaches your apps instead, and Esc leaves it as it was.
+
+- **The keyboard map** shows what every key does while you hold Super, Alt or any other mix. Pick a key on it to see what it does, or find one by name or by pressing it. A key you changed has its corner folded over, on the map, in the list and in Super+/.
+- **Keys that go together change together.** Super+arrows to move between windows, or Super+1–9 for workspaces: you choose the key to hold, and the arrows or numbers stay.
+- **A key that's already taken** offers to swap the two, to take it and leave the other without a key, or to try other keys.
+- **Keys apps use too**, such as Ctrl+W, can be yours, and Settings says so: once a key is Slipstream's, it doesn't reach your apps.
+- **Keys kept for typing aids, screen readers and games** are hatched on the map and can't be taken.
+- **Ctrl+Alt+Del and the key that takes the mouse and keys back from an app always work,** so you can always get out. Neither can change, and no other key can take their place.
+- **Each style keeps its own changes.** Switch style and back, and they're there again. Put back undoes one change, Put every key back undoes them all, and Undo takes back the last.
+
+Super+L and the zoom keys work whatever holds the keyboard, Settings included, so pick them on the map rather than pressing them.
 
 ## Your own shortcuts
 

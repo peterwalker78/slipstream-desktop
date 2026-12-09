@@ -266,7 +266,8 @@ fn colours_css([primary, secondary, tertiary]: [[f32; 3]; 3]) -> String {
          .row scale highlight {{ background: {t}; }}
          window.slipstream-settings button.text-button.suggested-action {{ background: {t}; \
          color: {}; }}
-         window.slipstream-settings button.text-button.suggested-action:hover {{ background: {}; }}",
+         window.slipstream-settings button.text-button.suggested-action:hover {{ background: {}; }}
+         {}",
         faint(primary, 0.10),
         lighter(primary, 0.45),
         faint(tertiary, 0.12),
@@ -275,6 +276,58 @@ fn colours_css([primary, secondary, tertiary]: [[f32; 3]; 3]) -> String {
         ink_on(tertiary),
         ink_on(tertiary),
         lighter(tertiary, 0.15),
+        keys_css(primary, secondary, tertiary),
+    )
+}
+
+/// The Shortcuts page's keys in the three colours: the tertiary for a key in use, the primary
+/// for a free key while you change one and for what's picked, the secondary for a key in the way.
+fn keys_css(primary: [f32; 3], secondary: [f32; 3], tertiary: [f32; 3]) -> String {
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let hex = |rgb: [f32; 3]| {
+        let [r, g, b] = rgb.map(byte);
+        format!("#{r:02x}{g:02x}{b:02x}")
+    };
+    let faint = |rgb: [f32; 3], alpha: f32| {
+        let [r, g, b] = rgb.map(byte);
+        format!("rgba({r}, {g}, {b}, {alpha})")
+    };
+    let (p, s, t) = (hex(primary), hex(secondary), hex(tertiary));
+    // Dark ink on a light tertiary, light ink on a dark one.
+    let [r, g, b] = tertiary;
+    let ink = if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 {
+        "#10141c"
+    } else {
+        "#f2f4f8"
+    };
+    let (glow, edge) = (faint(primary, 0.22), faint(primary, 0.65));
+    let (lit, clash, hit) = (
+        faint(primary, 0.10),
+        faint(secondary, 0.08),
+        faint(secondary, 0.2),
+    );
+    format!(
+        "window.slipstream-settings .keymap button.key.on {{ background-color: {t}; \
+         border-color: rgba(255, 255, 255, 0.12); color: {ink}; }}
+         window.slipstream-settings .keymap button.key.glow {{ background-color: {}; \
+         border-color: {edge}; color: {p}; box-shadow: 0 0 10px {glow}; }}
+         window.slipstream-settings .keymap button.key.ring {{ border-color: {p}; \
+         box-shadow: 0 0 0 1px {p}; }}
+         window.slipstream-settings .keymap button.key.hit {{ background-color: {hit}; \
+         border-color: {s}; color: {s}; box-shadow: 0 0 0 1px {s}; }}
+         .swatch-key.on, .cap.on, .cap.tab.on {{ background-color: {t}; border-color: {t}; \
+         color: {ink}; }}
+         .cap.hit {{ background-color: {hit}; border-color: {s}; color: {s}; }}
+         .style-pick:checked .dot {{ border-color: {t}; background: {t}; }}
+         .style-pick:checked .dot-ink {{ background: {ink}; }}
+         .findbox:focus-within {{ border-color: {p}; }}
+         window.slipstream-settings button.find-toggle:checked {{ border-color: {p}; color: {p}; }}
+         .krow.lit {{ background: {lit}; }}
+         .krow.clash {{ background: {clash}; }}
+         .alert, .alert .row-sub, .row-sub.partner, .readout-text.clash {{ color: {s}; }}
+         .readout-text.lit {{ color: {p}; }}
+         .toast {{ background: {t}; color: {ink}; }}",
+        faint(primary, 0.07),
     )
 }
 

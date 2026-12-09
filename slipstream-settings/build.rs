@@ -167,6 +167,8 @@ const PARTS: &[(&str, &[&str])] = &[
         &[
             "keys",
             "keynames",
+            "changed_keys",
+            "key_rows",
             "shell/tour",
             "shell/miniature",
             "shell/sheet",

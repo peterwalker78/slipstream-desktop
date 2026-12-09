@@ -420,3 +420,364 @@ window.slipstream-settings button:focus-visible {
   to { background-position: 0% 0; }
 }
 
+
+/* Shortcuts: the three styles side by side, as one choice. */
+.styles {
+  padding: 0;
+}
+
+.styles > button + button {
+  border-left: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+window.slipstream-settings button.style-pick {
+  padding: 13px 16px 14px;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+  background: none;
+  color: #e6e8ee;
+}
+
+window.slipstream-settings button.style-pick:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.style-note {
+  font-size: 12.5px;
+  color: #c9cdd6;
+}
+
+.style-pick .dot {
+  min-width: 18px;
+  min-height: 18px;
+  border-radius: 50%;
+  border: 1px solid #3a4050;
+  background: #23262f;
+}
+
+.style-pick .dot-ink {
+  min-width: 8px;
+  min-height: 8px;
+  margin: 5px;
+  border-radius: 50%;
+}
+
+/* The mark of a key you changed: its corner folded over, in the desktop's ink. */
+.fold {
+  min-width: 15px;
+  min-height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background-color: rgba(255, 255, 255, 0.07);
+  background-image: linear-gradient(225deg, #e6e8ee 0, #e6e8ee 5px, rgba(230, 232, 238, 0) 5.5px);
+}
+
+/* On a keycap the fold is its top right corner. */
+.cap.moved,
+.swatch-key.moved {
+  background-image: linear-gradient(225deg, #e6e8ee 0, #e6e8ee 5px, rgba(230, 232, 238, 0) 5.5px);
+}
+
+/* The block pinned above the list, opaque so the list passes under it. */
+.pinned {
+  background: #17191f;
+  padding-bottom: 12px;
+}
+
+.keys-heading {
+  min-height: 30px;
+  padding: 0 0 8px 4px;
+}
+
+.mine-label {
+  color: #c9cdd6;
+}
+
+.keys-card {
+  padding: 14px 16px;
+}
+
+.findbox {
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  border-radius: 7px;
+  border: 1px solid #3a4050;
+  background: #23262f;
+}
+
+.findbox > image {
+  color: #8b91a0;
+}
+
+.findbox entry.find {
+  min-height: 34px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  background: none;
+  color: #dfe2e9;
+}
+
+window.slipstream-settings .findbox button.find-keys {
+  min-height: 34px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+  color: #dfe2e9;
+}
+
+.holding {
+  min-height: 30px;
+  margin-top: 12px;
+}
+
+.holding > .group-title {
+  margin-right: 6px;
+}
+
+/* A keycap: the shortcut sheet's own. */
+.cap {
+  min-height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: #dfe5ee;
+}
+
+.cap.small {
+  min-height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+.cap.off,
+.cap.new {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: none;
+  color: #aeb3bf;
+}
+
+.cap .lock {
+  -gtk-icon-size: 11px;
+}
+
+window.slipstream-settings button.cap-button,
+window.slipstream-settings button.tab-button {
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  box-shadow: none;
+  background: none;
+}
+
+window.slipstream-settings button.cap-button:hover .cap,
+window.slipstream-settings button.tab-button:hover .cap {
+  background-color: rgba(255, 255, 255, 0.13);
+}
+
+window.slipstream-settings button.find-toggle {
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: #dfe5ee;
+}
+
+.readout-text {
+  font-size: 13.5px;
+  color: #e6e8ee;
+}
+
+.readout-text.muted {
+  color: #8b91a0;
+}
+
+/* The keyboard map. */
+.keymap {
+  margin-top: 8px;
+  padding: 5px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+window.slipstream-settings .keymap button.key {
+  min-width: 0;
+  min-height: 42px;
+  margin: 2px;
+  padding: 4px 3px 5px 5px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+  color: #8b91a0;
+}
+
+window.slipstream-settings .keymap button.key:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.keymap .legend {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.keymap .short {
+  font-size: 9px;
+}
+
+.keymap .lock {
+  -gtk-icon-size: 10px;
+}
+
+window.slipstream-settings .keymap button.key.held-key,
+window.slipstream-settings .keymap button.key.inert {
+  background: rgba(255, 255, 255, 0.06);
+  color: #aeb3bf;
+}
+
+window.slipstream-settings .keymap button.key.held {
+  background: #dfe2e9;
+  border-color: #dfe2e9;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.28);
+  color: #17191f;
+}
+
+window.slipstream-settings .keymap button.key.kept {
+  border-color: rgba(255, 255, 255, 0.05);
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.055) 0, rgba(255, 255, 255, 0.055) 2px, rgba(255, 255, 255, 0) 2px, rgba(255, 255, 255, 0) 7px);
+}
+
+window.slipstream-settings .keymap button.key.moved {
+  background-image: linear-gradient(225deg, #e6e8ee 0, #e6e8ee 7px, rgba(230, 232, 238, 0) 7.5px);
+}
+
+.map-legend {
+  margin-top: 6px;
+}
+
+.swatch-key {
+  min-width: 16px;
+  min-height: 13px;
+  border-radius: 3px;
+}
+
+.swatch-key.free {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.swatch-key.kept {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.055) 0, rgba(255, 255, 255, 0.055) 2px, rgba(255, 255, 255, 0) 2px, rgba(255, 255, 255, 0) 7px);
+}
+
+.map-legend .lock {
+  -gtk-icon-size: 11px;
+  color: #8b91a0;
+}
+
+/* A row of the list: its title picks it, Change shows on hover or focus. */
+.card > .krow,
+.card > .row.krow {
+  min-height: 38px;
+  margin: 3px;
+  padding: 0 6px 0 13px;
+  border-top: none;
+  border-radius: 7px;
+}
+
+.card > .krow + .krow {
+  margin-top: 0;
+}
+
+window.slipstream-settings button.row-pick {
+  padding: 4px 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+  color: #e6e8ee;
+}
+
+.krow .hov {
+  opacity: 0;
+}
+
+.krow:hover .hov,
+.krow:focus-within .hov {
+  opacity: 1;
+}
+
+window.slipstream-settings button.listen {
+  padding: 7px 0 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+  font-weight: 700;
+  color: #f1f3f7;
+}
+
+.krow .arrow,
+.fixed-block .arrow {
+  -gtk-icon-size: 14px;
+  color: #8b91a0;
+}
+
+.krow.clash {
+  padding: 9px 6px 11px 13px;
+}
+
+.clash-text {
+  color: #e6e8ee;
+}
+
+.choice-name {
+  font-weight: 700;
+}
+
+.choice-means {
+  color: #aeb3bf;
+}
+
+.fixed-block {
+  padding: 12px 16px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.fixed-row {
+  min-height: 32px;
+}
+
+.fixed-does {
+  color: #c9cdd6;
+}
+
+.card.empty {
+  padding: 18px 16px;
+}
+
+/* The line that says what changed, with Undo. */
+.toast {
+  padding: 7px 8px 7px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+window.slipstream-settings .toast button.text-button {
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+}

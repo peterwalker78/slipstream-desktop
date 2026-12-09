@@ -312,19 +312,6 @@ fn run_one_off(args: &[String]) {
     if args.iter().any(|arg| arg == "--choose-share") {
         std::process::exit(share::choose());
     }
-    // Every key of a style, as the shortcut sheet lists them, for the Settings app.
-    if args.first().map(String::as_str) == Some("--list-keys") {
-        let Some(style) = args
-            .get(1)
-            .and_then(|id| slipstream_config::KeyStyle::from_id(id))
-        else {
-            eprintln!("usage: slipstream --list-keys windows|mac|omarchy");
-            std::process::exit(2);
-        };
-        let bindings = changed_keys::in_style(&settings_keys(), style).bindings;
-        print!("{}", sheet::listing(style, &bindings));
-        std::process::exit(0);
-    }
     // Slipstream's own keys in a style, changed ones included, for the Settings app to show and
     // change.
     if args.first().map(String::as_str) == Some("--key-rows") {
