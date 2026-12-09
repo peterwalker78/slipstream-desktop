@@ -408,8 +408,9 @@ impl Slipstream {
         }
         self.set_reduced_motion(settings.motion.reduced);
         if settings.keys != self.settings.keys {
-            let style = settings.keys.style;
-            self.bindings = crate::keys::checked(crate::keys::defaults(style), style);
+            let in_force = crate::changed_keys::in_force(&settings.keys);
+            self.bindings = in_force.bindings;
+            self.moved_keys = in_force.moved;
             self.set_own_keys(&settings.keys);
         }
         self.plugins.configure(&settings);

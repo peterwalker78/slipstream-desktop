@@ -8,6 +8,8 @@
 
 use slipstream_config::{AppKey, KeyStyle, PluginKey, shortcuts::Granted};
 
+use crate::keys::Binding;
+
 use super::trigger::{Refusal, Trigger};
 
 /// What one does.
@@ -51,9 +53,14 @@ impl OwnKey {
     }
 }
 
-/// Why `trigger` can't open an app in `style`, if it can't.
-pub fn refusal(style: KeyStyle, trigger: Trigger, granted: &Granted) -> Option<Refusal> {
-    if let Err(refusal) = trigger.check_in(&[style]) {
+/// Why `trigger` can't open an app in `style`, whose keys in force are `bindings`, if it can't.
+pub fn refusal(
+    style: KeyStyle,
+    bindings: &[Binding],
+    trigger: Trigger,
+    granted: &Granted,
+) -> Option<Refusal> {
+    if let Err(refusal) = trigger.check_with(style, bindings) {
         return Some(refusal);
     }
     granted
@@ -64,6 +71,7 @@ pub fn refusal(style: KeyStyle, trigger: Trigger, granted: &Granted) -> Option<R
 /// The ones that work in `style`, in the file's order. Of two on the same keys, the first works.
 pub fn usable(
     style: KeyStyle,
+    bindings: &[Binding],
     keys: &[AppKey],
     granted: &Granted,
     name: impl Fn(&str) -> String,
@@ -78,7 +86,7 @@ pub fn usable(
             continue;
         };
         if key.app.is_empty()
-            || refusal(style, trigger, granted).is_some()
+            || refusal(style, bindings, trigger, granted).is_some()
             || usable.iter().any(|own| own.trigger == trigger)
         {
             continue;
@@ -97,6 +105,7 @@ pub fn usable(
 pub fn with_plugin_keys(
     mut own: Vec<OwnKey>,
     style: KeyStyle,
+    bindings: &[Binding],
     keys: &[PluginKey],
     granted: &Granted,
     offered: &[crate::plugins::Offered],
@@ -115,7 +124,9 @@ pub fn with_plugin_keys(
         else {
             continue;
         };
-        if refusal(style, trigger, granted).is_some() || own.iter().any(|o| o.trigger == trigger) {
+        if refusal(style, bindings, trigger, granted).is_some()
+            || own.iter().any(|o| o.trigger == trigger)
+        {
             continue;
         }
         own.push(OwnKey {
@@ -134,13 +145,18 @@ pub fn with_plugin_keys(
 /// `slipstream --check-keys`, for the Settings app: a line for each of `specs`, of its keys as
 /// the specification writes them, as a person reads them, and why they can't open an app in
 /// `style`, empty when they can, separated by tabs. Keys that can't be read have only the reason.
-pub fn check_listing(style: KeyStyle, specs: &[String], granted: &Granted) -> String {
+pub fn check_listing(
+    style: KeyStyle,
+    bindings: &[Binding],
+    specs: &[String],
+    granted: &Granted,
+) -> String {
     let mut text = String::new();
     for spec in specs {
         let line = match Trigger::parse(spec) {
             Some(trigger) => {
                 let label = trigger.label();
-                let why = refusal(style, trigger, granted)
+                let why = refusal(style, bindings, trigger, granted)
                     .map(|refusal| refusal.say(&label))
                     .unwrap_or_default();
                 format!("{}\t{label}\t{why}", trigger.spec())
@@ -160,6 +176,11 @@ mod tests {
     use super::*;
     use crate::keys;
 
+    /// The keys of `style` as it comes.
+    fn style_keys(style: KeyStyle) -> Vec<keys::Binding> {
+        keys::checked(keys::defaults(style), style)
+    }
+
     fn trigger(spec: &str) -> Trigger {
         Trigger::parse(spec).unwrap()
     }
@@ -177,7 +198,7 @@ mod tests {
             for binding in keys::checked(keys::defaults(style), style) {
                 let trigger = Trigger::from_press(binding.mods, binding.key);
                 assert!(
-                    refusal(style, trigger, &Granted::new()).is_some(),
+                    refusal(style, &style_keys(style), trigger, &Granted::new()).is_some(),
                     "{style:?} {}",
                     trigger.label()
                 );
@@ -208,16 +229,29 @@ mod tests {
         for style in KeyStyle::ALL {
             for spec in kept {
                 assert!(
-                    refusal(style, trigger(spec), &Granted::new()).is_some(),
+                    refusal(style, &style_keys(style), trigger(spec), &Granted::new()).is_some(),
                     "{style:?} {spec}"
                 );
             }
             // Super+Space is IBus's in the Windows style and the launcher in the others.
-            assert!(refusal(style, trigger("LOGO+space"), &Granted::new()).is_some());
+            assert!(
+                refusal(
+                    style,
+                    &style_keys(style),
+                    trigger("LOGO+space"),
+                    &Granted::new()
+                )
+                .is_some()
+            );
         }
         // Keys that type stay the focused app's.
         assert_eq!(
-            refusal(KeyStyle::Windows, trigger("g"), &Granted::new()),
+            refusal(
+                KeyStyle::Windows,
+                &style_keys(KeyStyle::Windows),
+                trigger("g"),
+                &Granted::new()
+            ),
             Some(Refusal::Types)
         );
     }
@@ -236,7 +270,12 @@ mod tests {
             }],
         );
         assert_eq!(
-            refusal(KeyStyle::Windows, trigger(&spec), &granted),
+            refusal(
+                KeyStyle::Windows,
+                &style_keys(KeyStyle::Windows),
+                trigger(&spec),
+                &granted
+            ),
             Some(Refusal::Taken("Chat".into()))
         );
     }
@@ -246,7 +285,7 @@ mod tests {
         keys::checked(keys::defaults(taken), taken)
             .into_iter()
             .map(|b| Trigger::from_press(b.mods, b.key))
-            .find(|t| refusal(free, *t, &Granted::new()).is_none())
+            .find(|t| refusal(free, &style_keys(free), *t, &Granted::new()).is_none())
             .expect("the styles differ somewhere")
     }
 
@@ -257,12 +296,33 @@ mod tests {
             "org.example.Files",
         )];
         let name = |id: &str| id.to_string();
-        let windows = usable(KeyStyle::Windows, &keys, &Granted::new(), name);
+        let windows = usable(
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &keys,
+            &Granted::new(),
+            name,
+        );
         assert_eq!(windows.len(), 1);
-        assert!(usable(KeyStyle::Mac, &keys, &Granted::new(), name).is_empty());
+        assert!(
+            usable(
+                KeyStyle::Mac,
+                &style_keys(KeyStyle::Mac),
+                &keys,
+                &Granted::new(),
+                name
+            )
+            .is_empty()
+        );
         // Nothing is taken out of the file, so it works again in the Windows style.
         assert_eq!(
-            usable(KeyStyle::Windows, &keys, &Granted::new(), name),
+            usable(
+                KeyStyle::Windows,
+                &style_keys(KeyStyle::Windows),
+                &keys,
+                &Granted::new(),
+                name
+            ),
             windows
         );
     }
@@ -274,9 +334,13 @@ mod tests {
             app_key("SUPER+ctrl+G", "org.example.Notes"),
             app_key("not keys", "org.example.Notes"),
         ];
-        let own = usable(KeyStyle::Windows, &keys, &Granted::new(), |id| {
-            id.rsplit('.').next().unwrap().to_string()
-        });
+        let own = usable(
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &keys,
+            &Granted::new(),
+            |id| id.rsplit('.').next().unwrap().to_string(),
+        );
         assert_eq!(own.len(), 1);
         assert_eq!(
             (&own[0].does, own[0].name.as_str()),
@@ -303,7 +367,13 @@ mod tests {
             action: action.into(),
         };
         let apps = vec![app_key("LOGO+CTRL+g", "org.example.Files")];
-        let own = usable(KeyStyle::Windows, &apps, &Granted::new(), |id| id.into());
+        let own = usable(
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &apps,
+            &Granted::new(),
+            |id| id.into(),
+        );
         let keys = [
             plugin_key("LOGO+CTRL+t", "timer", "start"),
             // Not an action it lists, a plugin that isn't on, keys an app already opens, and a
@@ -313,7 +383,14 @@ mod tests {
             plugin_key("LOGO+CTRL+g", "timer", "start"),
             plugin_key("F12", "timer", "start"),
         ];
-        let own = with_plugin_keys(own, KeyStyle::Windows, &keys, &Granted::new(), &offered);
+        let own = with_plugin_keys(
+            own,
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &keys,
+            &Granted::new(),
+            &offered,
+        );
         assert_eq!(own.len(), 2);
         assert_eq!(own[1].trigger, trigger("LOGO+CTRL+t"));
         assert_eq!(
@@ -327,7 +404,15 @@ mod tests {
         assert_eq!(own[1].says(), "Timer: Start the timer");
         assert_eq!(own[1].refusal(), Refusal::Taken("Timer".into()));
         assert!(
-            with_plugin_keys(Vec::new(), KeyStyle::Windows, &keys, &Granted::new(), &[]).is_empty()
+            with_plugin_keys(
+                Vec::new(),
+                KeyStyle::Windows,
+                &style_keys(KeyStyle::Windows),
+                &keys,
+                &Granted::new(),
+                &[]
+            )
+            .is_empty()
         );
     }
 
@@ -339,7 +424,12 @@ mod tests {
             taken.spec(),
             "nonsense+".to_string(),
         ];
-        let listing = check_listing(KeyStyle::Windows, &specs, &Granted::new());
+        let listing = check_listing(
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &specs,
+            &Granted::new(),
+        );
         let lines: Vec<Vec<&str>> = listing.lines().map(|l| l.split('\t').collect()).collect();
         assert_eq!(lines[0], ["LOGO+CTRL+g", "Super+Ctrl+G", ""]);
         assert_eq!(

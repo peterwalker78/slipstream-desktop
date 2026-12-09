@@ -181,6 +181,27 @@ pub struct Keys {
     /// are, while they clash or the plugin is off, and doing nothing meanwhile.
     #[serde(rename = "plugin", skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginKey>,
+    /// Slipstream's own keys, moved or turned off. Each belongs to the style it was made in, so
+    /// another style shows its own keys as they come, and switching back brings these back.
+    #[serde(rename = "change", skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<KeyChange>,
+}
+
+/// One of Slipstream's own keys, moved or turned off.
+///
+/// Keys are written as the XDG shortcuts specification writes them (`ALT+F4`). A set of keys that
+/// changes together, such as Super and the arrows, is named by the set and written by the keys
+/// held with it alone: `action = "focus"`, `was = "LOGO"`, `keys = "ALT"`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct KeyChange {
+    pub style: KeyStyle,
+    /// What the key does, or the set's name.
+    pub action: String,
+    /// The key as the style has it.
+    pub was: String,
+    /// The key now; empty when it's turned off.
+    pub keys: String,
 }
 
 /// One shortcut that does a plugin's action, as its manifest lists it.
@@ -205,6 +226,39 @@ pub struct AppKey {
 }
 
 impl Keys {
+    /// The changes made in `style`, in the order they were made.
+    pub fn changes_in(&self, style: KeyStyle) -> impl Iterator<Item = &KeyChange> {
+        self.changes
+            .iter()
+            .filter(move |change| change.style == style)
+    }
+
+    /// Moves `was` to `keys` in `style`, or turns it off with empty `keys`, in place of any
+    /// earlier change to the same key. Moving it back to `was` puts it back.
+    pub fn change_key(&mut self, style: KeyStyle, action: &str, was: &str, keys: &str) {
+        self.put_back(style, action, was);
+        if keys != was {
+            self.changes.push(KeyChange {
+                style,
+                action: action.to_string(),
+                was: was.to_string(),
+                keys: keys.to_string(),
+            });
+        }
+    }
+
+    /// Puts one key of `style` back as the style has it.
+    pub fn put_back(&mut self, style: KeyStyle, action: &str, was: &str) {
+        self.changes.retain(|change| {
+            !(change.style == style && change.action == action && change.was == was)
+        });
+    }
+
+    /// Puts every key of `style` back as the style has it.
+    pub fn put_all_back(&mut self, style: KeyStyle) {
+        self.changes.retain(|change| change.style != style);
+    }
+
     /// Adds a shortcut, in place of any other on the same keys.
     pub fn add_app_key(&mut self, keys: &str, app: &str) {
         self.remove_app_key(keys);
@@ -833,6 +887,12 @@ mod tests {
                     plugin: "timer".into(),
                     action: "start".into(),
                 }],
+                changes: vec![KeyChange {
+                    style: KeyStyle::Windows,
+                    action: "close".into(),
+                    was: "ALT+F4".into(),
+                    keys: "LOGO+c".into(),
+                }],
             },
             mouse: Mouse {
                 speed: 0.5,
@@ -851,6 +911,7 @@ mod tests {
         assert!(text.contains("fade-after-secs = 300"), "{text}");
         assert!(text.contains(r#"style = "omarchy""#), "{text}");
         assert!(text.contains("[[keys.app]]"), "{text}");
+        assert!(text.contains("[[keys.change]]"), "{text}");
         assert!(text.contains("tap-to-click = false"), "{text}");
         assert!(text.contains(r#"variant = "dvorak""#), "{text}");
         assert!(
@@ -903,6 +964,40 @@ mod tests {
         assert!(settings.keys.apps.is_empty());
         let text = toml::to_string(&Settings::default()).unwrap();
         assert!(!text.contains("keys.app"), "{text}");
+    }
+
+    #[test]
+    fn a_settings_file_from_before_key_changes_still_loads() {
+        let settings = parse("[keys]\nstyle = \"windows\"\n[[keys.app]]\nkeys = \"LOGO+g\"\napp = \"org.example.Files\"\n").unwrap();
+        assert!(settings.keys.changes.is_empty());
+        let text = toml::to_string(&Settings::default()).unwrap();
+        assert!(!text.contains("keys.change"), "{text}");
+    }
+
+    #[test]
+    fn changed_keys_belong_to_their_style_and_come_back_with_it() {
+        let mut keys = Keys::default();
+        keys.change_key(KeyStyle::Windows, "close", "ALT+F4", "CTRL+w");
+        keys.change_key(KeyStyle::Windows, "focus", "LOGO", "ALT");
+        keys.change_key(KeyStyle::Mac, "close", "LOGO+w", "");
+        // Changing the same key again replaces the change.
+        keys.change_key(KeyStyle::Windows, "close", "ALT+F4", "LOGO+c");
+        let windows: Vec<_> = keys
+            .changes_in(KeyStyle::Windows)
+            .map(|c| (&*c.action, &*c.keys))
+            .collect();
+        assert_eq!(windows, [("focus", "ALT"), ("close", "LOGO+c")]);
+        // Switching style keeps them in the file.
+        keys.style = KeyStyle::Mac;
+        let text = toml::to_string(&keys).unwrap();
+        assert_eq!(toml::from_str::<Keys>(&text).unwrap(), keys);
+        assert_eq!(keys.changes_in(KeyStyle::Windows).count(), 2);
+        // Moving a key back to where the style has it is putting it back.
+        keys.change_key(KeyStyle::Windows, "focus", "LOGO", "LOGO");
+        keys.put_back(KeyStyle::Windows, "close", "ALT+F4");
+        assert_eq!(keys.changes_in(KeyStyle::Windows).count(), 0);
+        keys.put_all_back(KeyStyle::Mac);
+        assert!(keys.changes.is_empty());
     }
 
     #[test]

@@ -15,18 +15,25 @@ pub struct KeyNames {
     style: KeyStyle,
     /// Each Windows-style key's label, and the binding for the same action in `style`.
     names: Vec<(String, Binding)>,
+    /// The keys in force, changed ones included.
+    own: Vec<Binding>,
 }
 
 impl Default for KeyNames {
     fn default() -> Self {
-        Self::new(KeyStyle::default())
+        Self::of_style(KeyStyle::default())
     }
 }
 
 impl KeyNames {
-    pub fn new(style: KeyStyle) -> Self {
+    /// The names for `style` as it comes.
+    pub fn of_style(style: KeyStyle) -> Self {
+        Self::new(style, &keys::checked(keys::defaults(style), style))
+    }
+
+    /// The names for `style`, whose keys in force are `own`.
+    pub fn new(style: KeyStyle, own: &[Binding]) -> Self {
         let windows = keys::checked(keys::defaults(KeyStyle::Windows), KeyStyle::Windows);
-        let own = keys::checked(keys::defaults(style), style);
         let names = windows
             .iter()
             .filter_map(|binding| {
@@ -38,11 +45,20 @@ impl KeyNames {
                 Some((keys::label(binding.mods, binding.key), *found))
             })
             .collect();
-        Self { style, names }
+        Self {
+            style,
+            names,
+            own: own.to_vec(),
+        }
     }
 
     pub fn style(&self) -> KeyStyle {
         self.style
+    }
+
+    /// Whether these are the names for `style` with the keys `own`.
+    pub fn follows(&self, style: KeyStyle, own: &[Binding]) -> bool {
+        self.style == style && self.own == own
     }
 
     fn binding(&self, label: &str) -> Option<Binding> {
@@ -94,7 +110,7 @@ impl KeyNames {
         if keys::taps_super(self.style) {
             return "Super".to_string();
         }
-        keys::defaults(self.style)
+        self.own
             .iter()
             .find(|binding| binding.action == Action::Explorer)
             .map(|binding| keys::label(binding.mods, binding.key))
@@ -169,7 +185,7 @@ mod tests {
 
     #[test]
     fn the_windows_style_names_its_own_keys() {
-        let names = KeyNames::new(KeyStyle::Windows);
+        let names = KeyNames::of_style(KeyStyle::Windows);
         for cap in [
             "Super+R",
             "Super+Shift+R",
@@ -189,14 +205,14 @@ mod tests {
 
     #[test]
     fn other_styles_name_the_same_actions_keys() {
-        let mac = KeyNames::new(KeyStyle::Mac);
+        let mac = KeyNames::of_style(KeyStyle::Mac);
         assert_eq!(mac.cap("Super"), "Super+Space");
         assert_eq!(mac.fill("{Super+Tab} tips"), "Super+Ctrl+Up tips");
         assert_eq!(mac.cap("Super+Tab"), "Super+Ctrl+↑");
         assert_eq!(mac.cap("Super+Shift+1–9"), "Super+Alt+1–9");
         assert_eq!(mac.cap("Super+1–9"), "Super+1–9");
         assert_eq!(mac.fill("with {mod:Super+Shift+1}"), "with Alt");
-        let omarchy = KeyNames::new(KeyStyle::Omarchy);
+        let omarchy = KeyNames::of_style(KeyStyle::Omarchy);
         assert_eq!(omarchy.cap("Super+R"), "Super+J");
         assert_eq!(omarchy.cap("Super+Alt+← → ↑ ↓"), "Super+Shift+← → ↑ ↓");
         assert_eq!(omarchy.cap("Super+]"), "Super+=");
@@ -211,7 +227,7 @@ mod tests {
     #[test]
     fn a_key_the_style_has_no_action_for_is_left_as_written() {
         // Omarchy has no key that sends a window to the next workspace along.
-        let omarchy = KeyNames::new(KeyStyle::Omarchy);
+        let omarchy = KeyNames::of_style(KeyStyle::Omarchy);
         assert_eq!(omarchy.cap("Super+Shift+→"), "Super+Shift+→");
     }
 }

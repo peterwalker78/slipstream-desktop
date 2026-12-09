@@ -17,6 +17,7 @@ mod awake;
 mod battery;
 mod calc;
 mod capture;
+mod changed_keys;
 mod clipboard;
 mod concentration;
 mod cursor;
@@ -39,6 +40,7 @@ mod idle;
 mod ime;
 mod inhibit;
 mod input;
+mod key_rows;
 mod keynames;
 mod keys;
 mod known;
@@ -159,6 +161,13 @@ const SESSION_VARS: [&str; 9] = [
 static SESSION: AtomicBool = AtomicBool::new(false);
 static SESSION_ENDED: AtomicBool = AtomicBool::new(false);
 static AUTOSTARTED: AtomicBool = AtomicBool::new(false);
+
+/// The keyboard shortcuts in the settings file, for the Settings app's questions about keys.
+fn settings_keys() -> slipstream_config::Keys {
+    slipstream_config::read(&slipstream_config::path())
+        .map(|settings| settings.keys)
+        .unwrap_or_default()
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     heap::limit_arenas();
@@ -312,7 +321,39 @@ fn run_one_off(args: &[String]) {
             eprintln!("usage: slipstream --list-keys windows|mac|omarchy");
             std::process::exit(2);
         };
-        print!("{}", sheet::listing(style));
+        let bindings = changed_keys::in_style(&settings_keys(), style).bindings;
+        print!("{}", sheet::listing(style, &bindings));
+        std::process::exit(0);
+    }
+    // Slipstream's own keys in a style, changed ones included, for the Settings app to show and
+    // change.
+    if args.first().map(String::as_str) == Some("--key-rows") {
+        let Some(style) = args
+            .get(1)
+            .and_then(|id| slipstream_config::KeyStyle::from_id(id))
+        else {
+            eprintln!("usage: slipstream --key-rows windows|mac|omarchy");
+            std::process::exit(2);
+        };
+        print!("{}", key_rows::rows(&settings_keys(), style));
+        std::process::exit(0);
+    }
+    // Whether one of Slipstream's own keys can move to other keys, for the Settings app.
+    if args.first().map(String::as_str) == Some("--check-change") {
+        let style = args
+            .get(1)
+            .and_then(|id| slipstream_config::KeyStyle::from_id(id));
+        let (Some(style), [id, was, now]) = (style, args.get(2..).unwrap_or_default()) else {
+            eprintln!("usage: slipstream --check-change windows|mac|omarchy ACTION WAS NOW");
+            std::process::exit(2);
+        };
+        let granted = slipstream_config::shortcuts::read(&slipstream_config::shortcuts::path());
+        let name = |id: &str| apps::find(id).map_or_else(|| id.to_string(), |app| app.name);
+        let change = (id.as_str(), was.as_str(), now.as_str());
+        print!(
+            "{}",
+            key_rows::check(&settings_keys(), style, change, &granted, &name)
+        );
         std::process::exit(0);
     }
     // Whether keys can open an app in a style, and if not why, for the Settings app.
@@ -325,9 +366,11 @@ fn run_one_off(args: &[String]) {
             std::process::exit(2);
         };
         let granted = slipstream_config::shortcuts::read(&slipstream_config::shortcuts::path());
+        let keys = settings_keys();
+        let bindings = changed_keys::in_style(&keys, style).bindings;
         print!(
             "{}",
-            shortcuts::own::check_listing(style, &args[2..], &granted)
+            shortcuts::own::check_listing(style, &bindings, &args[2..], &granted)
         );
         std::process::exit(0);
     }

@@ -250,6 +250,172 @@ impl Action {
     }
 }
 
+impl Action {
+    /// Its name in the settings file, where a changed key says what it does. Stable: a change
+    /// written by one release has to find its action in the next.
+    pub fn id(self) -> String {
+        let direction = |direction: Direction| match direction {
+            Direction::Left => "left",
+            Direction::Right => "right",
+            Direction::Up => "up",
+            Direction::Down => "down",
+        };
+        let by = |by: i8| if by < 0 { "previous" } else { "next" };
+        let id = match self {
+            Action::WayOut => "way-out",
+            Action::Focus(d) => return format!("focus-{}", direction(d)),
+            Action::MoveTile(d) => return format!("move-window-{}", direction(d)),
+            Action::Resize(Resize::Narrower) => "narrower",
+            Action::Resize(Resize::Wider) => "wider",
+            Action::Resize(Resize::Shorter) => "shorter",
+            Action::Resize(Resize::Taller) => "taller",
+            Action::Rotate { clockwise: true } => "turn-clockwise",
+            Action::Rotate { clockwise: false } => "turn-anticlockwise",
+            Action::Workspace(n) => return format!("workspace-{n}"),
+            Action::WorkspaceBy(n) => return format!("{}-workspace", by(n)),
+            Action::MoveToWorkspace(n) => return format!("send-to-workspace-{n}"),
+            Action::MoveToWorkspaceBy(n) => return format!("send-to-{}-workspace", by(n)),
+            Action::Close => "close",
+            Action::Quit => "quit",
+            Action::Edit(Edit::Copy) => "copy",
+            Action::Edit(Edit::Paste) => "paste",
+            Action::Edit(Edit::Cut) => "cut",
+            Action::Launch(App::Terminal) => "terminal",
+            Action::Launch(App::Files) => "files",
+            Action::Launch(App::Settings) => "settings",
+            Action::Launch(App::Browser) => "browser",
+            Action::SwitchVt(n) => return format!("virtual-terminal-{n}"),
+            Action::Volume(n) if n < 0 => "volume-down",
+            Action::Volume(_) => "volume-up",
+            Action::ToggleMute { microphone: false } => "mute",
+            Action::ToggleMute { microphone: true } => "mute-microphone",
+            Action::Brightness(n) if n < 0 => "brightness-down",
+            Action::Brightness(_) => "brightness-up",
+            Action::CycleWindows { forward: true } => "next-window",
+            Action::CycleWindows { forward: false } => "previous-window",
+            Action::Explorer => "explorer",
+            Action::ToggleGravity => "layouts",
+            Action::Minimise => "minimise",
+            Action::Restore => "restore",
+            Action::HideAll => "hide-all",
+            Action::Dock => "dock",
+            Action::Undock => "undock",
+            Action::BulletTime => "bullet-time",
+            Action::QuickSettings => "quick-settings",
+            Action::NotificationCentre => "notifications",
+            Action::Plugins => "plugins",
+            Action::NextScreen => "next-screen",
+            Action::MoveToNextScreen => "send-to-next-screen",
+            Action::SwapScreens => "swap-screens",
+            Action::Maximise => "fill",
+            Action::Screenshot { window: false } => "screenshot",
+            Action::Screenshot { window: true } => "snip",
+            Action::ShowDesktop => "empty-workspace",
+            Action::ShortcutSheet => "every-key",
+            Action::Lock => "lock",
+            Action::Media(crate::media::Transport::PlayPause) => "play-pause",
+            Action::Media(crate::media::Transport::Next) => "next-track",
+            Action::Media(crate::media::Transport::Previous) => "previous-track",
+            Action::Media(crate::media::Transport::Stop) => "stop",
+            Action::TakeBack => "take-back",
+            Action::Zoom(Step::In) => "zoom-in",
+            Action::Zoom(Step::Out) => "zoom-out",
+            Action::Zoom(Step::Off) => "zoom-off",
+            Action::ClipboardHistory => "clipboard",
+            Action::ToggleFloating => "float",
+            Action::SwitchFloatingFocus => "floating-focus",
+        };
+        id.to_string()
+    }
+
+    /// A word or two for the keyboard map in the Settings app, small enough for a keycap.
+    pub fn short(self) -> &'static str {
+        match self {
+            Action::WayOut => "log out, shut down",
+            Action::Focus(_) => "focus",
+            Action::MoveTile(_) => "move window",
+            Action::Resize(Resize::Narrower) => "narrower",
+            Action::Resize(Resize::Wider) => "wider",
+            Action::Resize(Resize::Shorter) => "shorter",
+            Action::Resize(Resize::Taller) => "taller",
+            Action::Rotate { clockwise: true } => "turn layout",
+            Action::Rotate { clockwise: false } => "turn back",
+            Action::Workspace(_) => "go to",
+            Action::WorkspaceBy(n) if n < 0 => "previous",
+            Action::WorkspaceBy(_) => "next",
+            Action::MoveToWorkspace(_) => "send",
+            Action::MoveToWorkspaceBy(n) if n < 0 => "send to previous",
+            Action::MoveToWorkspaceBy(_) => "send to next",
+            Action::Close => "close",
+            Action::Quit => "quit app",
+            Action::Edit(Edit::Copy) => "copy",
+            Action::Edit(Edit::Paste) => "paste",
+            Action::Edit(Edit::Cut) => "cut",
+            Action::Launch(App::Terminal) => "terminal",
+            Action::Launch(App::Files) => "files",
+            Action::Launch(App::Settings) => "Settings",
+            Action::Launch(App::Browser) => "browser",
+            Action::SwitchVt(_) => "terminal",
+            Action::Volume(n) if n < 0 => "quieter",
+            Action::Volume(_) => "louder",
+            Action::ToggleMute { microphone: false } => "mute",
+            Action::ToggleMute { microphone: true } => "mute mic",
+            Action::Brightness(n) if n < 0 => "dimmer",
+            Action::Brightness(_) => "brighter",
+            Action::CycleWindows { forward: true } => "switch window",
+            Action::CycleWindows { forward: false } => "switch back",
+            Action::Explorer => "search",
+            Action::ToggleGravity => "tiling or floating",
+            Action::Minimise => "minimise",
+            Action::Restore => "bring back",
+            Action::HideAll => "hide all",
+            Action::Dock => "dock",
+            Action::Undock => "undock",
+            Action::BulletTime => "bullet time",
+            Action::QuickSettings => "quick settings",
+            Action::NotificationCentre => "notifications",
+            Action::Plugins => "plugins",
+            Action::NextScreen => "next screen",
+            Action::MoveToNextScreen => "send to screen",
+            Action::SwapScreens => "swap screens",
+            Action::Maximise => "fill the space",
+            Action::Screenshot { window: false } => "screenshot",
+            Action::Screenshot { window: true } => "snip",
+            Action::ShowDesktop => "empty",
+            Action::ShortcutSheet => "every key",
+            Action::Lock => "lock",
+            Action::Media(_) => "media",
+            Action::TakeBack => "take back",
+            Action::Zoom(Step::In) => "zoom in",
+            Action::Zoom(Step::Out) => "zoom out",
+            Action::Zoom(Step::Off) => "stop zoom",
+            Action::ClipboardHistory => "clipboard",
+            Action::ToggleFloating => "float",
+            Action::SwitchFloatingFocus => "floating, tiled",
+        }
+    }
+
+    /// The set it belongs to, for keys that only make sense together (Super and the arrows,
+    /// Super and the numbers): a set changes the keys held with it, all at once, and keeps its
+    /// keys. Its name in the settings file.
+    pub fn set(self) -> Option<&'static str> {
+        let set = match self {
+            Action::Focus(_) => "focus",
+            Action::MoveTile(_) => "move-window",
+            Action::Resize(Resize::Narrower | Resize::Wider) => "width",
+            Action::Resize(Resize::Shorter | Resize::Taller) => "height",
+            Action::Workspace(_) => "workspace",
+            Action::WorkspaceBy(_) => "workspace-by",
+            Action::MoveToWorkspace(_) => "send-to-workspace",
+            Action::MoveToWorkspaceBy(_) => "send-by",
+            Action::CycleWindows { .. } => "switch-window",
+            Action::Zoom(Step::In | Step::Out) => "zoom",
+            _ => return None,
+        };
+        Some(set)
+    }
+}
+
 /// A key's name as people write it: `Esc`, `PgUp`, `←`, `]`, `Volume Up`, `A`.
 pub fn key_name(key: Keysym) -> String {
     let name = match key {

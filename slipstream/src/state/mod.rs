@@ -184,6 +184,8 @@ pub struct Slipstream {
 
     // Slipstream State
     pub bindings: Vec<keys::Binding>,
+    /// The keys the person moved, marked wherever keys are listed.
+    pub moved_keys: Vec<(keys::Mods, smithay::input::keyboard::Keysym)>,
     /// Awake is on: the UI doesn't fade to the wallpaper. Held Caps Lock toggles it.
     pub awake: bool,
     /// Running as a window inside another desktop.
@@ -551,6 +553,7 @@ impl Slipstream {
         let accent_rgb = settings.borders.accent_rgb();
 
         let reduced_motion = settings.motion.reduced;
+        let keys_in_force = crate::changed_keys::in_force(&settings.keys);
         let mut state = Self {
             docking: Default::default(),
             record: Default::default(),
@@ -574,7 +577,8 @@ impl Slipstream {
             seat,
             cursor_status: CursorImageStatus::default_named(),
 
-            bindings: keys::checked(keys::defaults(settings.keys.style), settings.keys.style),
+            bindings: keys_in_force.bindings,
+            moved_keys: keys_in_force.moved,
             awake: false,
             nested: false,
             keys_let_go: false,
@@ -708,10 +712,12 @@ impl Slipstream {
                 .unwrap_or_else(|| id.to_string())
         };
         let granted = self.shortcuts.granted();
-        let own = crate::shortcuts::own::usable(keys.style, &keys.apps, granted, name);
+        let bindings = &self.bindings;
+        let own = crate::shortcuts::own::usable(keys.style, bindings, &keys.apps, granted, name);
         let own = crate::shortcuts::own::with_plugin_keys(
             own,
             keys.style,
+            bindings,
             &keys.plugins,
             granted,
             &self.plugins.offered(),

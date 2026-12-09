@@ -37,6 +37,10 @@ const GROUP_GAP: f32 = 14.0;
 const ROW: f32 = 30.0;
 const ROW_MIN: f32 = 22.0;
 const KEY_GAP: f32 = 6.0;
+/// The foot, which says where keys are changed.
+const FOOT_H: f32 = 44.0;
+/// The corner folded over a key the person changed.
+const FOLD: f32 = 7.0;
 /// The tour's card is wider than the key list, so the miniature desktop on its left is big enough
 /// to read: it takes this share of the card, at the screen's own shape, and what the lesson says
 /// sits on the right.
@@ -84,7 +88,7 @@ fn set_rank(key: Keysym) -> Option<u32> {
 
 /// The keycaps for a row's bindings: one per modifier combination when its keys form a set
 /// (`Super+← → ↑ ↓`, `Super+1–9`), otherwise one per key.
-fn keycaps(bindings: &[(Mods, Keysym)]) -> Vec<String> {
+pub fn keycaps(bindings: &[(Mods, Keysym)]) -> Vec<String> {
     let mut by_mods: Vec<(Mods, Vec<Keysym>)> = Vec::new();
     for (mods, key) in bindings {
         match by_mods.iter_mut().find(|(held, _)| held == mods) {
@@ -227,10 +231,9 @@ pub fn sections(bindings: &[Binding], tap: bool) -> Vec<Section> {
 /// Every row of `style`'s sheet as text, for the Settings app: each group's title on a line of
 /// its own, then a line per row, starting with a tab, of what it does and its keycaps, separated
 /// by tabs.
-pub fn listing(style: KeyStyle) -> String {
-    let bindings = keys::checked(keys::defaults(style), style);
+pub fn listing(style: KeyStyle, bindings: &[Binding]) -> String {
     let mut text = String::new();
-    for section in sections(&bindings, keys::taps_super(style)) {
+    for section in sections(bindings, keys::taps_super(style)) {
         if section.rows.is_empty() {
             continue;
         }
@@ -310,6 +313,9 @@ struct Look {
     /// How many screens there are: with one, the keys between screens have nothing to do.
     screens: usize,
     own: Vec<OwnKey>,
+    moved: Vec<(Mods, Keysym)>,
+    /// The key that opens Settings, where keys are changed; empty when it has none.
+    settings_key: String,
 }
 
 /// Everything the tour's miniature depends on: the lesson, the moment in its loop and the rain's
@@ -405,6 +411,8 @@ pub struct Sheet {
 #[derive(Clone, Copy)]
 pub struct Listing<'a> {
     pub bindings: &'a [Binding],
+    /// The keys the person moved, marked on their keycaps.
+    pub moved: &'a [(Mods, Keysym)],
     pub style: KeyStyle,
     pub screens: usize,
     pub own: &'a [OwnKey],
@@ -583,6 +591,7 @@ impl Sheet {
     ) -> Option<crate::flow::Reveal> {
         let Listing {
             bindings,
+            moved,
             style,
             screens,
             own,
@@ -591,8 +600,8 @@ impl Sheet {
         if !self.open {
             return None;
         }
-        if self.names.style() != style {
-            self.names = KeyNames::new(style);
+        if !self.names.follows(style, bindings) {
+            self.names = KeyNames::new(style, bindings);
         }
         let look = Look {
             query: self.query.clone(),
@@ -604,6 +613,10 @@ impl Sheet {
             style,
             screens,
             own: own.to_vec(),
+            moved: moved.to_vec(),
+            settings_key: keys::binding_for(bindings, Action::Launch(keys::App::Settings))
+                .map(|binding| keys::label(binding.mods, binding.key))
+                .unwrap_or_default(),
         };
         if self.shown.as_ref() != Some(&look) {
             self.painted = match self.tour {
@@ -887,7 +900,7 @@ fn paint(look: &Look, sections: &[Section]) -> Option<Painted> {
         .filter(|section| !left.contains(section))
         .collect();
     // Rows close up on a screen too short for them at full pitch.
-    let room = screen_h - TOP - 24.0 - HEAD_H - 16.0 - PADDING;
+    let room = screen_h - TOP - 24.0 - HEAD_H - 16.0 - PADDING - FOOT_H;
     let pitch = [&left, &right]
         .iter()
         .filter(|column| !column.is_empty())
@@ -900,7 +913,7 @@ fn paint(look: &Look, sections: &[Section]) -> Option<Painted> {
     let body_h = column_height(&left, pitch)
         .max(column_height(&right, pitch))
         .max(40.0);
-    let height = HEAD_H + 16.0 + body_h + PADDING;
+    let height = HEAD_H + 16.0 + body_h + PADDING + FOOT_H;
     let logical = Size::<i32, Logical>::from((
         ((width + 2.0 * MARGIN) * DESIGN_PX).ceil() as i32,
         ((height + 2.0 * MARGIN) * DESIGN_PX).ceil() as i32,
@@ -1002,6 +1015,13 @@ fn paint(look: &Look, sections: &[Section]) -> Option<Painted> {
             y += TITLE_H;
             for row in &section.rows {
                 let centre = y + pitch / 2.0;
+                let moved: Vec<(Mods, Keysym)> = row
+                    .bindings
+                    .iter()
+                    .filter(|binding| look.moved.contains(binding))
+                    .copied()
+                    .collect();
+                let marked = keycaps(&moved);
                 // The first keys are the row's own; any that would run into the words are left
                 // to the search, which still finds the row by them.
                 let mut key_x = x0;
@@ -1010,7 +1030,12 @@ fn paint(look: &Look, sections: &[Section]) -> Option<Painted> {
                     if key_x + width > x0 + keys_w {
                         break;
                     }
-                    key_x += p.keycap(key, key_x, centre) + KEY_GAP;
+                    let drawn = p.keycap(key, key_x, centre);
+                    if marked.contains(key) {
+                        let top = centre - paint::KEYCAP_H / 2.0;
+                        p.corner_fold(key_x + drawn, top, FOLD, panel::INK);
+                    }
+                    key_x += drawn + KEY_GAP;
                 }
                 let does_x = x0 + keys_w + 10.0;
                 let room = x0 + column_w - does_x;
@@ -1026,7 +1051,34 @@ fn paint(look: &Look, sections: &[Section]) -> Option<Painted> {
             y += GROUP_GAP;
         }
     }
+    paint_foot(&mut p, look, (fx, fy + height - FOOT_H, width));
     Some(Painted::from_painter(p, logical, look.scale))
+}
+
+/// The foot: what the folded corner means, when a key has one, and where keys are changed.
+fn paint_foot(p: &mut Painter, look: &Look, (x, y, width): (f32, f32, f32)) {
+    p.fill(x, y, width, 1.0, 0.0, panel::DIVIDER);
+    let centre = y + FOOT_H / 2.0;
+    let words = Style::new(Face::Body, 13.0, panel::HINT);
+    if !look.moved.is_empty() {
+        let left = x + PADDING;
+        let blank = p.keycap("", left, centre);
+        p.corner_fold(
+            left + blank,
+            centre - paint::KEYCAP_H / 2.0,
+            FOLD,
+            panel::INK,
+        );
+        p.text("a key you changed", left + blank + 8.0, centre, &words);
+    }
+    let says = "Change any key in Settings › Shortcuts";
+    let mut right = x + width - PADDING - text::width(says, &words);
+    p.text(says, right, centre, &words);
+    if !look.settings_key.is_empty() {
+        right -= paint::keycap_width(&look.settings_key) + 8.0;
+        p.keycap(&look.settings_key, right, centre);
+    }
+    p.piece(x, y, width, FOOT_H);
 }
 
 impl Slipstream {
@@ -1086,7 +1138,7 @@ mod tests {
     fn the_settings_apps_listing_has_every_row_of_the_sheet() {
         for style in KeyStyle::ALL {
             let sections = sections(&bindings_for(style), keys::taps_super(style));
-            let listing = listing(style);
+            let listing = listing(style, &bindings_for(style));
             let rows: Vec<&str> = listing
                 .lines()
                 .filter_map(|line| line.strip_prefix('\t'))

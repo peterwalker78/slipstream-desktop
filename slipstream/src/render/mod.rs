@@ -305,6 +305,7 @@ fn card_elements(
         let effects = state.settings.motion.effects;
         let listing = crate::sheet::Listing {
             bindings: &state.bindings,
+            moved: &state.moved_keys,
             style: state.settings.keys.style,
             screens: state.space.outputs().count(),
             own: state.shortcuts.own(),

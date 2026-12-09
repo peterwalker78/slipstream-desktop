@@ -697,6 +697,22 @@ impl Painter {
         w
     }
 
+    /// A corner folded down over a box's top right, as a page's corner is turned: the mark of a
+    /// key the person changed. Follows a keycap's rounded corner.
+    pub fn corner_fold(&mut self, right: f32, top: f32, size: f32, rgba: u32) {
+        let mut path = PathBuilder::new();
+        path.move_to(right - size, top + 0.5);
+        path.line_to(right - 3.0, top + 0.5);
+        path.quad_to(right - 0.5, top + 0.5, right - 0.5, top + 3.0);
+        path.line_to(right - 0.5, top + size);
+        path.close();
+        if let Some(path) = path.finish() {
+            let transform = self.transform();
+            self.pixmap
+                .fill_path(&path, &paint_of(rgba), FillRule::Winding, transform, None);
+        }
+    }
+
     /// Text with its baseline at `baseline`. Returns its width.
     pub fn text_on(&mut self, s: &str, x: f32, baseline: f32, style: &Style) -> f32 {
         text::draw(

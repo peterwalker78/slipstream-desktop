@@ -71,6 +71,38 @@ fn lower(key: Keysym) -> Keysym {
     }
 }
 
+/// Reads the keys held with a set, `LOGO+CTRL`, as a set's change writes them. `None` for
+/// anything else, nothing held included.
+pub fn parse_held(spec: &str) -> Option<Mods> {
+    let mut mods = Mods::default();
+    for part in spec.trim().split('+').map(str::trim) {
+        match part.to_ascii_uppercase().as_str() {
+            "CTRL" | "CONTROL" => mods.ctrl = true,
+            "ALT" => mods.alt = true,
+            "SHIFT" => mods.shift = true,
+            "LOGO" | "SUPER" | "META" => mods.logo = true,
+            _ => return None,
+        }
+    }
+    (mods != Mods::default()).then_some(mods)
+}
+
+/// The keys held, as the specification writes them: `LOGO+CTRL`.
+pub fn held_spec(mods: Mods) -> String {
+    let names = [
+        (mods.logo, "LOGO"),
+        (mods.ctrl, "CTRL"),
+        (mods.alt, "ALT"),
+        (mods.shift, "SHIFT"),
+    ];
+    let held: Vec<&str> = names
+        .iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, name)| *name)
+        .collect();
+    held.join("+")
+}
+
 impl Trigger {
     /// Reads `CTRL+ALT+m`. Modifier names are taken in any case, and `SUPER` and `META` as well
     /// as the specification's `LOGO`; `NUM` (Num Lock) is accepted and ignored, since Slipstream
@@ -141,6 +173,22 @@ impl Trigger {
     /// caller, which knows the apps.
     pub fn check(&self) -> Result<(), Refusal> {
         self.check_in(&KeyStyle::ALL)
+    }
+
+    /// Whether these keys can be one of the person's own shortcuts in `style`, whose keys in force
+    /// are `bindings`.
+    pub fn check_with(&self, style: KeyStyle, bindings: &[keys::Binding]) -> Result<(), Refusal> {
+        let (mods, key) = (self.mods, self.key);
+        if keys::is_reserved_in(style, mods, key) {
+            return Err(Refusal::Kept);
+        }
+        if keys::action_for(bindings, mods, key).is_some() {
+            return Err(Refusal::Slipstreams);
+        }
+        if !(mods.ctrl || mods.alt || mods.logo) && !stands_alone(key) {
+            return Err(Refusal::Types);
+        }
+        Ok(())
     }
 
     /// The same, against the keys of `styles` only.

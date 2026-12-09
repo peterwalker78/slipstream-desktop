@@ -1118,7 +1118,7 @@ mod tests {
     fn every_lesson_says_why_in_a_few_lines() {
         // Five lines or so of the card's column, in whichever style's keys.
         for style in slipstream_config::KeyStyle::ALL {
-            let names = crate::keynames::KeyNames::new(style);
+            let names = crate::keynames::KeyNames::of_style(style);
             for lesson in &LESSONS {
                 let why = names.fill(lesson.why);
                 assert!(
@@ -1320,7 +1320,7 @@ mod tests {
     fn a_lessons_keys_play_on_the_miniature_never_on_the_real_windows() {
         for style in slipstream_config::KeyStyle::ALL {
             let bindings = crate::keys::defaults(style);
-            let names = crate::keynames::KeyNames::new(style);
+            let names = crate::keynames::KeyNames::of_style(style);
             let sheet = names.cap("Super+/");
             for (step, lesson) in LESSONS.iter().enumerate() {
                 let caps = lesson.keys.iter().map(|cap| names.cap(cap));
