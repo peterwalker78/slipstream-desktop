@@ -116,13 +116,15 @@ fn styles(
     card.upcast()
 }
 
-/// "2 keys changed" beside each style that has any.
+/// "2 keys changed" beside each style that has any. Its line is kept while empty, so the first
+/// change doesn't push the page down.
 fn count_changes(store: &Store, notes: &[(KeyStyle, gtk::Box, gtk::Label)]) {
     let keys = store.get().keys;
     for (style, note, counted) in notes {
         let count = keys.changes_in(*style).count();
-        note.set_visible(count > 0);
+        note.set_opacity(if count > 0 { 1.0 } else { 0.0 });
         counted.set_text(&match count {
+            0 => String::new(),
             1 => "1 key changed".to_string(),
             count => format!("{count} keys changed"),
         });

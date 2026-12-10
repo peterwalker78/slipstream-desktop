@@ -127,8 +127,10 @@ impl Section {
         find_box.append(&find_keys);
         find_box.append(&find_toggle);
 
+        // Clicked while keys are being looked up, it keeps the key found.
         let only_mine = gtk::ToggleButton::builder()
             .label("Only changed")
+            .focus_on_click(false)
             .visible(false)
             .css_classes(["only-mine"])
             .build();
@@ -425,7 +427,7 @@ impl Section {
         self.shown.borrow_mut().clear();
         *self.live.borrow_mut() = None;
         self.fill_list();
-        self.landing.set(false);
+        let landed = self.landing.replace(false);
         if let Some(at) = focused
             && self.focus_next.borrow().is_none()
         {
@@ -439,10 +441,35 @@ impl Section {
         }
         let focus = self.focus_next.borrow_mut().take();
         let scroll = self.scroll.borrow().clone();
+        // Only as a change starts, goes on, or lands: otherwise the list stays where it was left.
+        let acted = self
+            .acted_row()
+            .filter(|_| landed || self.state.borrow().changing.is_some());
+        let page = self
+            .root
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .and_then(|scroller| scroller.child());
         let me = self.weak();
         gtk::glib::idle_add_local_once(move || {
-            if let (Some(scroll), Some(kept)) = (scroll, kept) {
+            if let (Some(scroll), Some(kept)) = (&scroll, kept) {
                 scroll.set_value(kept);
+            }
+            // The row being changed, or just changed, is shown whole.
+            if let (Some(scroll), Some(row), Some(page)) = (&scroll, acted, page)
+                && let Some(bounds) = row.compute_bounds(&page)
+            {
+                let (top, bottom) = (
+                    f64::from(bounds.y()),
+                    f64::from(bounds.y() + bounds.height()),
+                );
+                let margin = 16.0;
+                if bottom + margin > scroll.value() + scroll.page_size() {
+                    scroll.set_value(bottom + margin - scroll.page_size());
+                }
+                if top - margin < scroll.value() {
+                    scroll.set_value((top - margin).max(0.0));
+                }
             }
             if let Some(focus) = focus {
                 focus.grab_focus();
@@ -451,6 +478,25 @@ impl Section {
                 me.rendering.set(false);
             }
         });
+    }
+
+    /// The row being changed, or else the one a change just acted on.
+    fn acted_row(&self) -> Option<gtk::Widget> {
+        let state = self.state.borrow();
+        let rows = state.rows.as_ref()?;
+        let at = state
+            .changing
+            .as_ref()
+            .map(|changing| changing.at)
+            .or_else(|| {
+                let (id, _) = state.said.as_ref()?.lines.first()?;
+                row_of(rows, id).map(|(at, _)| at)
+            })?;
+        self.shown
+            .borrow()
+            .iter()
+            .find(|(shown, _)| *shown == at)
+            .map(|(_, widget)| widget.clone())
     }
 
     fn fill_list(&self) {
@@ -1256,14 +1302,29 @@ impl Section {
         }
         self.hold_keys(on);
         // Focus goes to the find bar once the list is built again, which would otherwise hand it
-        // back to the row that had it.
-        let bar: gtk::Widget = match on {
-            true => self.find_keys.clone().upcast(),
-            false => self.find.clone().upcast(),
+        // back to the row that had it; unless it has already gone somewhere else.
+        let in_bar = self
+            .root
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| {
+                [
+                    self.find_keys.upcast_ref::<gtk::Widget>(),
+                    self.find_toggle.upcast_ref(),
+                ]
+                .iter()
+                .any(|bar| focus == **bar || focus.is_ancestor(*bar))
+            });
+        let bar: Option<gtk::Widget> = match on {
+            true => Some(self.find_keys.clone().upcast()),
+            false if in_bar => Some(self.find.clone().upcast()),
+            false => None,
         };
-        *self.focus_next.borrow_mut() = Some(bar.clone());
+        *self.focus_next.borrow_mut() = bar.clone();
         self.render();
-        bar.grab_focus();
+        if let Some(bar) = bar {
+            bar.grab_focus();
+        }
     }
 
     /// Shows the keys held while new ones are pressed for a change.
@@ -1618,7 +1679,6 @@ fn row_of<'a>(rows: &'a Rows, id: &str) -> Option<(At, &'a Row)> {
     })
 }
 
-/// Whether `row` has `query` in what it does or in its keys.
 /// Whether `row` is what `query` looks for: words in what it does, or its keys written with or
 /// without the plus signs, as in `super h`.
 fn matches(row: &Row, query: &str) -> bool {

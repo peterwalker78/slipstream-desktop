@@ -398,9 +398,17 @@ pub fn put_back_together(
     also
 }
 
-/// What an action does, as a sentence starts: "Fill the space, and back".
+/// What an action does, as a sentence starts: "Fill the space, and back". Where two actions
+/// share a row, each says which of them it is.
 fn sheet_name(action: Action) -> String {
-    let does = action.describe();
+    let does = match action {
+        Action::Rotate { clockwise: true } => "turn the layout a quarter clockwise",
+        Action::Rotate { clockwise: false } => "turn the layout a quarter anticlockwise",
+        Action::Edit(keys::Edit::Copy) => "copy in any app",
+        Action::Edit(keys::Edit::Paste) => "paste in any app",
+        Action::Edit(keys::Edit::Cut) => "cut in any app",
+        _ => action.describe(),
+    };
     let mut chars = does.chars();
     chars
         .next()
@@ -591,6 +599,18 @@ mod tests {
             );
             assert!(said.contains("already one of its keys"), "{said}");
         }
+    }
+
+    #[test]
+    fn a_clash_in_a_row_of_two_actions_says_which_one() {
+        let said = judge(
+            &Keys::default(),
+            ("turn-clockwise", "LOGO+r", "LOGO+SHIFT+r"),
+        );
+        assert!(
+            said.contains("\tTurn the layout a quarter anticlockwise\t"),
+            "{said}"
+        );
     }
 
     #[test]
