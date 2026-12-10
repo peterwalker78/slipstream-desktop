@@ -164,7 +164,7 @@ libdisplay-info is linked in, because its soname changes with every release. Wit
 
 A package updates with the rest of your system.
 
-Otherwise, run the install command again: it fetches the newest release and installs it over the old one, which is safe to do at any time. From a clone, `scripts/update-session` builds and installs your own copy instead. Either way, the new version starts at your next login.
+Otherwise, run the install command again: it fetches the newest release and installs it over the old one, which is safe to do at any time. From a clone, `scripts/update-session` builds and installs your own copy instead. Either way, the new version starts at your next login, and your settings carry over as they are: a new release reads the settings file of the one before, and only adds to it.
 
 Slipstream never checks for updates by itself, and nothing here contacts the internet unless you ask it to.
 

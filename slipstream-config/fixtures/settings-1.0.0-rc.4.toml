@@ -1,0 +1,100 @@
+# Slipstream's settings. The Settings app and quick settings write this file,
+# and Slipstream applies each change as soon as it's saved. Hand edits work too, but the apps
+# don't keep comments.
+
+[appearance]
+bar-style = "plain"
+
+[wallpaper]
+fade-after-secs = 120
+variations = ["slipstream"]
+change-every-mins = 10
+picture = ""
+picture-fit = "fill"
+
+[motion]
+reduced = false
+effects = "slipstream"
+close-into-rain = true
+
+[display]
+night-light = false
+night-light-schedule = "off"
+night-light-from = "21:00"
+night-light-to = "07:00"
+screen-off-mins = 15
+variable-refresh = "games"
+
+[notifications]
+do-not-disturb = false
+wait-while-typing = true
+longest-wait-mins = 15
+sounds = true
+sound-theme = "ocean"
+ding = "app"
+
+[borders]
+selected-tile = "#42d3ff"
+bullet-time = "#ffb547"
+accent = "#005a75"
+
+[session]
+remember = false
+reopen-without-asking = false
+
+[lock]
+after-idle-mins = 0
+before-sleep = true
+
+[sound]
+volume-blip = true
+volume-step = 5
+muffle-bullet-time = true
+click = "tap"
+
+[clipboard]
+history = true
+
+[privacy]
+
+[plugins]
+on = []
+
+[[workspaces.list]]
+id = 1
+name = ""
+
+[[workspaces.list]]
+id = 2
+name = ""
+
+[[workspaces.list]]
+id = 3
+name = ""
+
+[[workspaces.list]]
+id = 4
+name = ""
+
+[[workspaces.list]]
+id = 5
+name = ""
+
+[keys]
+style = "windows"
+
+[mouse]
+speed = 0.0
+natural-scrolling = false
+acceleration = "adaptive"
+
+[touchpad]
+tap-to-click = true
+natural-scrolling = true
+speed = 0.0
+disable-while-typing = true
+scrolling = "two-finger"
+
+[keyboard]
+repeat-delay-ms = 200
+repeat-rate = 25

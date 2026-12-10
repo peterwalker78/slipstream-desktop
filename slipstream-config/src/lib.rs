@@ -685,6 +685,24 @@ mod tests {
     use crate::file::{HEADER, parse};
 
     #[test]
+    fn your_settings_carry_over_from_an_earlier_release() {
+        // The file 1.0.0-rc.4 writes. Each release adds a fixture of its own here.
+        let old = include_str!("../fixtures/settings-1.0.0-rc.4.toml");
+        let settings = parse(old).expect("an earlier release's file loads");
+        let now = toml::to_string(&settings).unwrap();
+        for line in old.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            assert!(
+                now.lines().any(|kept| kept == line),
+                "lost or changed: {line}"
+            );
+        }
+    }
+
+    #[test]
     fn an_old_file_without_a_bar_style_keeps_the_focus_bar() {
         let settings = parse("[appearance]\ncolour-scheme = \"light\"\n").unwrap();
         assert_eq!(settings.appearance.bar_style, BarStyle::Plain);

@@ -143,6 +143,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-d
 
 Then log out and choose **Slipstream** on the login screen. Tap Super for your apps, Super+Enter for a terminal, Super and the arrows to move around, Super+Tab for bullet time, and Super+/ for every key and the tour.
 
+- **Updating** is the same command again, or your package manager's usual update. Your settings carry over, and the new version starts at your next login.
 - **Check it.** Read [`install.sh`](install.sh) before you run it, or confirm a download was built here: `gh attestation verify slipstream-*.tar.gz --repo peterwalker78/slipstream-desktop`.
 - **Two companion apps go with it,** Glimmerwood and Westering. The one command offers them as Flatpaks and asks about each one first; the packages leave them to you.
 
@@ -161,7 +162,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-d
 
 **You'll need** an x86_64 machine with Debian 13's libraries or newer (Ubuntu 24.04 and Linux Mint 22 aren't there yet), and graphics with working Mesa drivers. NVIDIA's driver hasn't been tried. Screen sharing needs xdg-desktop-portal-wlr 0.8 or newer.
 
-**Status: release candidate (1.0.0-rc.4).** Every release is installed and started on Debian, Ubuntu, Fedora, Arch and openSUSE. Not yet: ARM machines, Ubuntu 24.04 and the distributions built on it, and packages in distributions' own repositories. The [changelog](CHANGELOG.md) says what's new in each release.
+**Status: release candidate (1.0.0-rc.5).** Every release is installed and started on Debian, Ubuntu, Fedora, Arch and openSUSE. Not yet: ARM machines, Ubuntu 24.04 and the distributions built on it, and packages in distributions' own repositories. The [changelog](CHANGELOG.md) says what's new in each release.
 
 [**What you need, every other way to install it, which distributions it runs on, and building from source →**](guide/install.md)
 
