@@ -11,6 +11,7 @@ rust-version = "1.92"
 [dependencies]
 slipstream-config.workspace = true
 gtk4.workspace = true
+libc.workspace = true
 pango.workspace = true
 
 [dev-dependencies]

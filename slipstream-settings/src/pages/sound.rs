@@ -186,13 +186,20 @@ const MOVE_SETTLES: Duration = Duration::from_millis(800);
 /// speakers those are, for as long as `scale` is there. Without `pactl` the slider still reads
 /// the volume each time the page is shown.
 fn follow_changes(scale: &gtk::Scale, catch_up: impl Fn() + Clone + 'static) {
-    let Ok(watch) = gtk::gio::Subprocess::newv(
-        &[
-            std::ffi::OsStr::new("pactl"),
-            std::ffi::OsStr::new("subscribe"),
-        ],
+    let launcher = gtk::gio::SubprocessLauncher::new(
         gtk::gio::SubprocessFlags::STDOUT_PIPE | gtk::gio::SubprocessFlags::STDERR_SILENCE,
-    ) else {
+    );
+    // `pactl subscribe` ends with Settings. Quitting destroys no widgets, so the destroy handler
+    // below never stops it then, and it doesn't notice its reader has gone: each one left running
+    // holds a PipeWire connection, and once PipeWire's limit is reached no app can play sound.
+    // SAFETY: `prctl` is async-signal-safe, which is all a child setup may call.
+    launcher.set_child_setup(|| unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    });
+    let Ok(watch) = launcher.spawn(&[
+        std::ffi::OsStr::new("pactl"),
+        std::ffi::OsStr::new("subscribe"),
+    ]) else {
         return;
     };
     scale.connect_destroy({

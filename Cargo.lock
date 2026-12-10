@@ -2329,6 +2329,7 @@ name = "slipstream-settings"
 version = "1.0.0-rc.5"
 dependencies = [
  "gtk4",
+ "libc",
  "pango",
  "slipstream-config",
 ]
