@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.5 - 2026-12-10
 
-- **Change any key.** Settings › Shortcuts can now change any of Slipstream's own keys: click a key, or its line, and press the new keys there, with the keycap showing what you hold as you hold it. Find one by typing what it does or by pressing it. Keys that go together, such as Super+arrows or Super+1–9, change together. A key that's taken offers to swap the two or take it, a key apps use too says so, and Backspace turns a key off so it reaches your apps instead. Changed keys have their corner folded over, in the list and in Super+/, which now ends with a line saying where to change them, and each line says what it came as, with Put back. Undo takes back any change. Each style keeps its own changes. Ctrl+Alt+Del and the key that takes the mouse and keys back always work and can't change. In the settings file each change is a `[[keys.change]]`. The style picker now shows the three styles side by side, and the list of every key is on the page rather than behind Show.
+Change any of Slipstream's own keys, right where Settings lists them, and set how fast your touchpad scrolls.
+
+**Upgrading:** a package comes with your next system update. Otherwise run the install command again, and it installs over the old one. Your settings carry over as they are, and the new version starts when you next log in.
+
+- **Change any key.** In Settings › Shortcuts, click a key, or the line it's on, and press the new keys there. The keycap shows what you hold as you hold it, Esc leaves it as it was, and Backspace turns a key off so it reaches your apps instead. Keys that go together, such as Super+arrows or Super+1–9, change together. A key that's taken offers to swap the two or take it, and a key apps use too says so. Find a key by typing what it does or the keys themselves, such as "alt f4", or press Press keys and then the keys to see what they do, or that they're free. Changed keys have their corner folded over, in the list and in Super+/, which now ends with a line saying where to change them. Each says what it came as, with Put back, which brings back any key it was swapped with too, and Undo takes back any change. Each style keeps its own changes. Ctrl+Alt+Del and the key that takes the mouse and keys back always work and can't change, and even Super+L and the zoom keys can be chosen as new keys. In the settings file each change is a `[[keys.change]]`. The style picker now shows the three styles side by side, and the list of every key is on the page rather than behind Show.
 - **Touchpad scrolling speed.** Settings › Mouse & keyboard › Touchpad has a Scrolling speed slider, from a thirty-second as far to four times as far for the same slide of your fingers, for touchpads that scroll too fast or too slow. In the settings file it's `scroll-speed` under `[touchpad]`, from -1 to 1, with 0 as it was.
 
 ## 1.0.0-rc.4 - 2026-12-07
