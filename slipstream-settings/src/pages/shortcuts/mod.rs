@@ -11,8 +11,8 @@ use super::*;
 pub(super) fn build(store: &Store) -> gtk::Widget {
     let page = page(
         "Shortcuts",
-        "The shortcuts your hands already know. Pick a style, then change any key that gets in \
-         your way.",
+        "The shortcuts your hands already know. Pick a style, then click any key to change it or \
+         turn it off.",
     );
     // The changes are built first, so a change of style can show its own.
     let keys = changing::Section::new(store);

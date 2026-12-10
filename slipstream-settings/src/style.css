@@ -470,11 +470,13 @@ window.slipstream-settings button.style-pick:hover {
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   background-color: rgba(255, 255, 255, 0.07);
+  border-top-right-radius: 0;
   background-image: linear-gradient(225deg, #e6e8ee 0, #e6e8ee 5px, rgba(230, 232, 238, 0) 5.5px);
 }
 
-/* On a keycap the fold is its top right corner. */
+/* On a keycap the fold is its top right corner, squared so it reads as a fold. */
 .cap.moved {
+  border-top-right-radius: 0;
   background-image: linear-gradient(225deg, #e6e8ee 0, #e6e8ee 5px, rgba(230, 232, 238, 0) 5.5px);
 }
 
@@ -505,11 +507,14 @@ window.slipstream-settings button.style-pick:hover {
   color: #dfe2e9;
 }
 
-window.slipstream-settings .findbox button.find-keys {
+/* The box's own border shows where focus is. */
+window.slipstream-settings .findbox button.find-keys,
+window.slipstream-settings .findbox button.find-keys:focus-visible {
   min-height: 36px;
   padding: 0;
   border: none;
   box-shadow: none;
+  outline: none;
   background: none;
   color: #dfe2e9;
 }
@@ -562,6 +567,19 @@ window.slipstream-settings button.only-mine:hover {
   color: #aeb3bf;
 }
 
+/* A key that never changes: no fill, so it doesn't look like something to press. */
+.cap.locked {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: none;
+  box-shadow: none;
+  color: #aeb3bf;
+}
+
+/* Wide enough that the buttons beside it stay put as held keys come and go. */
+.cap.listening {
+  min-width: 96px;
+}
+
 .cap .lock {
   -gtk-icon-size: 11px;
 }
@@ -584,7 +602,7 @@ window.slipstream-settings button.cap-button:hover .cap {
 .card > .row.krow {
   min-height: 30px;
   margin: 2px 3px;
-  padding: 5px 7px 5px 13px;
+  padding: 5px 13px;
   border-top: none;
   border-radius: 7px;
 }
@@ -598,9 +616,18 @@ window.slipstream-settings button.cap-button:hover .cap {
 }
 
 window.slipstream-settings .krow button.undo {
-  min-height: 22px;
-  padding: 0 9px;
+  min-height: 0;
+  padding: 1px 9px;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  background: #2a2e38;
+  color: #dfe2e9;
   font-size: 12.5px;
+}
+
+window.slipstream-settings .krow button.undo:hover {
+  background: #333846;
 }
 
 .krow .arrow {
@@ -617,12 +644,12 @@ window.slipstream-settings button.choice {
   border: none;
   border-radius: 7px;
   box-shadow: none;
-  background: #2a2e38;
+  background: rgba(255, 255, 255, 0.06);
   color: #dfe2e9;
 }
 
 window.slipstream-settings button.choice:hover {
-  background: #333846;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .choice-name {

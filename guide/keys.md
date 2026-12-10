@@ -101,7 +101,7 @@ Super is not tapped for the explorer, and Ctrl+Space stays with input methods. T
 
 Any key in your style can change. In Settings → Shortcuts, click a key, or the line it's on, and press the new keys there. As you hold keys down the keycap shows them, and Esc leaves it as it was. Backspace turns the key off, so it reaches your apps instead.
 
-- **Find a key** by typing what it does, or press Press keys and then the keys themselves to see what they do, or that they're free.
+- **Find a key** by typing what it does or its keys, such as "super h", or press Press keys and then the keys themselves to see what they do, or that they're free.
 - **Keys that go together change together.** For Super+arrows or Super+1–9, hold the keys to use with the arrows or numbers and let go, or pick from the ones offered.
 - **A key that's already taken** says what has it, and offers to swap the two, to take it and leave the other without a key, or to try other keys.
 - **Keys apps use too**, such as Ctrl+W, can be yours, and Settings says so: once a key is Slipstream's, it doesn't reach your apps.

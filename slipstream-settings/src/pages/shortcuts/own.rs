@@ -285,8 +285,13 @@ pub(super) fn fill_plugin_keys(card: &gtk::Box, store: &Store) {
     }
     let settings = store.get();
     let offered = plugin_actions(&settings);
+    // The card sits in its group, and the group in the page's own wrapper: hiding both keeps the
+    // page from spacing an empty slot.
     if let Some(group) = card.parent() {
         group.set_visible(!offered.is_empty());
+        if let Some(wrapper) = group.parent() {
+            wrapper.set_visible(!offered.is_empty());
+        }
     }
     let refill = refiller(card, store, fill_plugin_keys);
     let given: Vec<String> = settings
