@@ -93,7 +93,8 @@ impl KeyboardShortcutsInhibitHandler for Slipstream {
         &mut self.protocols.keyboard_shortcuts_inhibit_state
     }
 
-    fn new_inhibitor(&mut self, _inhibitor: KeyboardShortcutsInhibitor) {
+    fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
+        self.asked_again(&inhibitor.wl_surface().clone());
         self.update_shortcuts_inhibitor();
     }
 }

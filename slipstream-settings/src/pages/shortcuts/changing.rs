@@ -452,7 +452,11 @@ impl Section {
             .root
             .ancestor(gtk::ScrolledWindow::static_type())
             .and_downcast::<gtk::ScrolledWindow>()
-            .and_then(|scroller| scroller.child());
+            .and_then(|scroller| scroller.child())
+            .and_then(|child| match child.downcast::<gtk::Viewport>() {
+                Ok(viewport) => viewport.child(),
+                Err(child) => Some(child),
+            });
         let me = self.weak();
         gtk::glib::idle_add_local_once(move || {
             if let (Some(scroll), Some(kept)) = (&scroll, kept) {
@@ -877,7 +881,7 @@ impl Section {
             });
             controls.append(&button);
         }
-        let (button, live) = listening_cap(&format!("…+{together}"));
+        let (button, live) = listening_cap(&with_held("…", &together));
         let me = self.weak();
         button.connect_clicked(move |_| {
             if let Some(me) = me.upgrade() {
@@ -1035,18 +1039,8 @@ impl Section {
         self.hold_keys(false);
     }
 
-    /// While keys are pressed for a change or to find one, the window takes every key:
-    /// Slipstream's own, and the window's own Ctrl+W and Ctrl+Q, which would close it.
     fn hold_keys(&self, on: bool) {
-        if let Some(toplevel) = toplevel(&self.root) {
-            match on {
-                true => toplevel.inhibit_system_shortcuts(None::<&gtk::gdk::Event>),
-                false => toplevel.restore_system_shortcuts(),
-            }
-        }
-        if let Some(window) = self.root.root() {
-            window.action_set_enabled("window.close", !on);
-        }
+        super::hold_keys(&self.root, on);
     }
 
     fn cancel(&self) {
@@ -1219,6 +1213,17 @@ impl Section {
                 .collect();
             said = format!("{said} {} is as it came, too.", others.join(" and "));
         }
+        // Back on its keys, it wins them from any shortcut of your own there.
+        let apps = self.store.get().keys.apps;
+        if let Some(app) = keys
+            .iter()
+            .find(|key| apps.iter().any(|app| app.keys == key.was))
+        {
+            said = format!(
+                "{said} Your own shortcut on {} won't work now.",
+                app.was_label
+            );
+        }
         let mut lines = vec![(first.id.clone(), said)];
         lines.extend(
             also.iter()
@@ -1375,9 +1380,9 @@ impl Section {
             .filter(|changing| changing.key.set)
             .map(|changing| together(&changing.key));
         let text = match (held.is_empty(), set) {
-            (true, Some(together)) => format!("…+{together}"),
+            (true, Some(together)) => with_held("…", &together),
             (true, None) => "Press keys…".to_string(),
-            (false, Some(together)) => format!("{}+{together}", held_label(held)),
+            (false, Some(together)) => with_held(&held_label(held), &together),
             (false, None) => format!("{}+…", held_label(held)),
         };
         live.set_text(&listening_text(&text));
@@ -1416,6 +1421,7 @@ impl Section {
             );
             let choosing = matches!(changing.stage, Stage::Clash { .. }) || changing.key.set;
             if choosing && only_shift && moving.contains(&key) {
+                self.peak.borrow_mut().clear();
                 return Proceed;
             }
             let held = held_with(key, state, true);
@@ -1427,7 +1433,7 @@ impl Section {
                     let peak = union(&self.peak.borrow(), &held);
                     *self.peak.borrow_mut() = peak;
                     self.show_held(&held);
-                } else {
+                } else if self.is_set_key(&changing.key.id, key) {
                     // A set's own key pressed with the held keys: those are the ones.
                     self.peak.borrow_mut().clear();
                     self.attempt(&held);
@@ -1469,10 +1475,29 @@ impl Section {
         // A set takes the keys held once they're all let go.
         if changing.key.set && held.is_empty() {
             let peak = std::mem::take(&mut *self.peak.borrow_mut());
-            if !peak.is_empty() {
+            // Shift alone moves between the choices rather than choosing.
+            if peak.split('+').any(|held| held != "SHIFT") {
                 self.attempt(&peak);
             }
         }
+    }
+
+    /// Whether `key` is one of the set `id`'s own keys, as the arrows are Move focus's.
+    fn is_set_key(&self, id: &str, key: gtk::gdk::Key) -> bool {
+        let names: Vec<String> = [Some(key), Some(key.to_lower())]
+            .into_iter()
+            .flatten()
+            .filter_map(|key| key.name().map(|name| name.to_string()))
+            .map(|name| match name.as_str() {
+                "ISO_Left_Tab" => "Tab".to_string(),
+                _ => name,
+            })
+            .collect();
+        self.state.borrow().rows.as_ref().is_some_and(|rows| {
+            rows.binds
+                .iter()
+                .any(|bind| bind.id == id && names.contains(&bind.key))
+        })
     }
 
     fn found(&self, spec: String) {
@@ -1642,6 +1667,15 @@ fn shown(key: &Key) -> String {
         true => "Off".to_string(),
         false => key.label.clone(),
     }
+}
+
+/// A set's keys with `held` before each shortcut in it: `Super+Tab  Super+Shift+Tab`.
+fn with_held(held: &str, together: &str) -> String {
+    together
+        .split("  ")
+        .map(|part| format!("{held}+{part}"))
+        .collect::<Vec<_>>()
+        .join("  ")
 }
 
 /// The keys of a set that stay as they are, such as `← → ↑ ↓` or `1–9`.

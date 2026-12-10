@@ -296,13 +296,21 @@ pub fn check(
         return refused("Those keys can't be read.");
     };
     let label = cap(t.mods, t.key);
-    if let Some(why) = taken_elsewhere(t, style, keys, &locked, granted, name) {
+    // The keys it came with are always its own to go back to, Print alone included.
+    if t != was_t
+        && let Some(why) = taken_elsewhere(t, style, keys, &locked, granted, name)
+    {
         return refused(&why);
     }
-    let holder = keys::action_for(&in_force, t.mods, t.key);
-    if holder == Some(this.action) && t != was_t {
+    // Another of the same action's keys already there, moved or as it came.
+    let own_other_there = keys.changes_in(style).any(|change| {
+        change.action == id && change.was != was && Trigger::parse(&change.keys) == Some(t)
+    }) || (t != was_t
+        && keys::action_for(&in_force, t.mods, t.key) == Some(this.action));
+    if own_other_there {
         return refused(&format!("{label} is already one of its keys."));
     }
+    let holder = keys::action_for(&in_force, t.mods, t.key);
     if let Some(other) = holder
         && other != this.action
     {
@@ -367,6 +375,20 @@ pub fn put_back_together(
                     .collect()
             }
         };
+        // Another of its own keys moved onto the keys it goes back to goes back too.
+        for change in keys.changes_in(style) {
+            let on_mine = change.action == id
+                && change.was != was
+                && Trigger::parse(&change.keys).is_some_and(|t| {
+                    back.iter()
+                        .any(|mine| mine.mods == t.mods && mine.key == t.key)
+                });
+            let found = (change.action.clone(), change.was.clone());
+            if on_mine && !also.contains(&found) {
+                also.push(found.clone());
+                queue.push(found);
+            }
+        }
         let in_force = changed_keys::in_style(&keys, style).bindings;
         for mine in back {
             let on_them = in_force.iter().filter(|b| {
@@ -599,6 +621,26 @@ mod tests {
             );
             assert!(said.contains("already one of its keys"), "{said}");
         }
+    }
+
+    #[test]
+    fn a_key_with_no_held_keys_can_always_go_back_to_them() {
+        let mut keys = Keys::default();
+        keys.change_key(KeyStyle::Windows, "screenshot", "Print", "");
+        let said = judge(&keys, ("screenshot", "Print", "Print"));
+        assert!(said.starts_with("ok\t"), "{said}");
+    }
+
+    #[test]
+    fn a_key_cant_go_back_onto_its_own_other_key() {
+        let w = KeyStyle::Windows;
+        let mut keys = Keys::default();
+        keys.change_key(w, "screenshot", "LOGO+Print", "LOGO+SHIFT+Print");
+        keys.change_key(w, "screenshot", "Print", "LOGO+Print");
+        let said = judge(&keys, ("screenshot", "LOGO+Print", "LOGO+Print"));
+        assert!(said.contains("already one of its keys"), "{said}");
+        // Putting it back takes the other key off its place.
+        assert_eq!(together(&keys, "screenshot", "LOGO+Print"), ["screenshot"]);
     }
 
     #[test]

@@ -313,6 +313,24 @@ impl Slipstream {
         }
     }
 
+    /// A window asks for the shortcuts again. Slipstream's own settings app asks only when a key
+    /// is clicked to change, so its asking again undoes an earlier take-back; any other window
+    /// waits for the take-back key to be pressed again.
+    pub fn asked_again(&mut self, surface: &WlSurface) {
+        let root = root_of(surface);
+        let own_settings = root
+            .client()
+            .and_then(|client| {
+                client
+                    .get_data::<crate::state::ClientState>()
+                    .map(|data| data.own_settings)
+            })
+            .unwrap_or(false);
+        if own_settings && self.takeback.is_refused(&root) {
+            self.takeback.refuse(None);
+        }
+    }
+
     /// The keyboard moved to another window: grabs follow the rules for the new one, and a
     /// window that was refused may ask again once it has the keyboard back.
     pub fn grabs_after_focus_change(&mut self, focused: Option<&KeyboardFocus>) {

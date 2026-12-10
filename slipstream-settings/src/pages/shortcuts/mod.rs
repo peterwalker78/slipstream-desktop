@@ -200,6 +200,20 @@ fn is_modifier(name: &str) -> bool {
 }
 
 /// The window `widget` is in, to hold every key while keys are being pressed for a shortcut.
+/// While keys are pressed for a shortcut, or to find one, the window takes every key:
+/// Slipstream's own, and the window's own Ctrl+W and Ctrl+Q, which would close it.
+fn hold_keys(widget: &impl IsA<gtk::Widget>, on: bool) {
+    if let Some(toplevel) = toplevel(widget) {
+        match on {
+            true => toplevel.inhibit_system_shortcuts(None::<&gtk::gdk::Event>),
+            false => toplevel.restore_system_shortcuts(),
+        }
+    }
+    if let Some(window) = widget.root() {
+        window.action_set_enabled("window.close", !on);
+    }
+}
+
 fn toplevel(widget: &impl IsA<gtk::Widget>) -> Option<gtk::gdk::Toplevel> {
     widget
         .root()

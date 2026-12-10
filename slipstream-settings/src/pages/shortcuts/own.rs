@@ -147,21 +147,16 @@ fn add_own(
     let Some(sub) = row(card, "Add a shortcut", Some(ASK), &controls) else {
         return;
     };
-    let toplevel = {
+    let holder = {
         let card = card.downgrade();
-        move || {
-            card.upgrade()
-                .and_then(|card| card.root())
-                .and_then(|root| root.surface())
-                .and_then(|surface| surface.downcast::<gtk::gdk::Toplevel>().ok())
-        }
+        move || card.upgrade()
     };
     let chosen: Rc<Cell<Option<usize>>> = Rc::default();
     let stop = {
-        let (toplevel, refill) = (toplevel.clone(), refill.clone());
+        let (holder, refill) = (holder.clone(), refill.clone());
         move || {
-            if let Some(toplevel) = toplevel() {
-                toplevel.restore_system_shortcuts();
+            if let Some(holder) = holder() {
+                super::hold_keys(&holder, false);
             }
             refill();
         }
@@ -169,7 +164,7 @@ fn add_own(
     {
         let (apps, listen, sub, chosen) =
             (apps.clone(), listen.clone(), sub.clone(), chosen.clone());
-        let toplevel = toplevel.clone();
+        let holder = holder.clone();
         pick.connect_selected_notify(move |pick| {
             let Some(index) = (pick.selected() as usize).checked_sub(1) else {
                 return;
@@ -182,8 +177,8 @@ fn add_own(
                 "Press the keys that open {}. Esc stops.",
                 apps[index].1
             ));
-            if let Some(toplevel) = toplevel() {
-                toplevel.inhibit_system_shortcuts(None::<&gtk::gdk::Event>);
+            if let Some(holder) = holder() {
+                super::hold_keys(&holder, true);
             }
         });
     }
@@ -367,21 +362,15 @@ fn listen_for_keys(
     refill: impl Fn() + Clone + 'static,
 ) {
     let listening: Rc<Cell<bool>> = Rc::default();
-    let toplevel = {
+    let holder = {
         let choose = choose.downgrade();
-        move || {
-            choose
-                .upgrade()
-                .and_then(|choose| choose.root())
-                .and_then(|root| root.surface())
-                .and_then(|surface| surface.downcast::<gtk::gdk::Toplevel>().ok())
-        }
+        move || choose.upgrade()
     };
     let stop = {
-        let toplevel = toplevel.clone();
+        let holder = holder.clone();
         move || {
-            if let Some(toplevel) = toplevel() {
-                toplevel.restore_system_shortcuts();
+            if let Some(holder) = holder() {
+                super::hold_keys(&holder, false);
             }
             refill();
         }
@@ -396,8 +385,8 @@ fn listen_for_keys(
             }
             choose.set_label("Stop");
             line.set_text(&format!("Press the keys for {label}. Esc stops."));
-            if let Some(toplevel) = toplevel() {
-                toplevel.inhibit_system_shortcuts(None::<&gtk::gdk::Event>);
+            if let Some(holder) = holder() {
+                super::hold_keys(&holder, true);
             }
         });
     }
