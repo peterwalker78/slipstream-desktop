@@ -7,7 +7,7 @@ version = "1.0.0-rc.5"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/peterwalker78/slipstream-desktop"
-rust-version = "1.92"
+rust-version = "1.85"
 
 [workspace.dependencies]
 # Pinned: crates.io's last release (0.7.0) is from June 2025. Upgrade on purpose, between phases.

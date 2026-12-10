@@ -80,8 +80,7 @@ jobs:
         run: . ~/.cargo/env && cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # The packages build with the distribution's own Rust, as old as 1.92 (the spec's and
-      # debian/control's minimum, and Cargo.toml's rust-version): a newer language feature fails
-      # here rather than on release day.
+      # debian/control's minimum): a newer language feature fails here rather than on release day.
       - name: Oldest Rust the packages build with
         run: |
           . ~/.cargo/env
