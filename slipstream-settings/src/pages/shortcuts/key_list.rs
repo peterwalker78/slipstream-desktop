@@ -124,6 +124,9 @@ pub fn put_back_together(style: KeyStyle, id: &str, was: &str) -> Vec<(String, S
 }
 
 fn parse(text: &str) -> Rows {
+    // The desktop's own sheet draws Return as ⏎; the interface font has no such glyph, and a
+    // search for "enter" should find it.
+    let text = text.replace('⏎', "Enter");
     let mut rows = Rows::default();
     for line in text.lines() {
         let fields: Vec<&str> = line.split('\t').collect();

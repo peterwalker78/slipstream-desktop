@@ -145,8 +145,11 @@ impl Section {
         bar.add_css_class("keys-bar");
 
         let all_said_text = label("", "row-sub");
-        all_said_text.set_hexpand(true);
-        let all_undo = gtk::Button::with_label("Undo");
+        let all_undo = gtk::Button::builder()
+            .label("Undo")
+            .valign(gtk::Align::Center)
+            .css_classes(["undo"])
+            .build();
         let all_said = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(10)
@@ -518,6 +521,14 @@ impl Section {
             .and_then(|found| bind_at(rows, found))
             .map(|bind| bind.id.clone());
         let mut any = false;
+        // Keys typed in full find only the row they belong to, if one does.
+        let typed_keys = as_keys(&state.query);
+        let exact = typed_keys.as_ref().filter(|keys| {
+            rows.groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .any(|row| has_keys(row, keys))
+        });
         for (g, group_rows) in rows.groups.iter().enumerate() {
             let wanted = |row: &Row, at: At| -> bool {
                 if state.changing.as_ref().is_some_and(|c| c.at == at) {
@@ -538,6 +549,9 @@ impl Section {
                 }
                 if state.only_mine && !just_changed && !row.keys.iter().any(|key| key.changed) {
                     return false;
+                }
+                if let Some(keys) = exact {
+                    return has_keys(row, keys);
                 }
                 state.query.is_empty()
                     || matches(row, &state.query)
@@ -579,6 +593,14 @@ impl Section {
                 ),
                 _ if state.only_mine && state.query.is_empty() => {
                     "You haven't changed any key in this style.".to_string()
+                }
+                _ if !state.only_mine
+                    && let Some(keys) = &typed_keys =>
+                {
+                    format!(
+                        "Nothing in Slipstream uses {}, so it's free.",
+                        written(keys)
+                    )
                 }
                 _ if state.only_mine => format!(
                     "None of your changes is called \u{201c}{}\u{201d}.",
@@ -674,23 +696,19 @@ impl Section {
                 true => "You turned it off",
                 false => "You changed it",
             };
-            text.append(&label(
+            // Put back sits with what it puts back, as Undo sits with what it undoes.
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            line.append(&label(
                 &format!("{did}. It came as {}.", was.join(" and ")),
                 "row-sub",
             ));
-        } else if row.does.starts_with("zoom the screen") {
-            text.append(&label("Super and the scroll wheel zoom too.", "row-sub"));
-        }
-
-        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        if !changed.is_empty() {
             // Clicked while another row listens, it acts at once rather than only ending that.
             let back = gtk::Button::builder()
                 .label("Put back")
                 .focus_on_click(false)
+                .valign(gtk::Align::Center)
+                .css_classes(["undo"])
                 .build();
-            let was: Vec<&str> = changed.iter().map(|key| key.was_label.as_str()).collect();
-            back.set_tooltip_text(Some(&format!("Back to {}", was.join(" and "))));
             let (me, keys) = (
                 self.weak(),
                 changed.iter().map(|k| (*k).clone()).collect::<Vec<_>>(),
@@ -700,8 +718,13 @@ impl Section {
                     me.put_back(&keys);
                 }
             });
-            controls.append(&back);
+            line.append(&back);
+            text.append(&line);
+        } else if row.does.starts_with("zoom the screen") {
+            text.append(&label("Super and the scroll wheel zoom too.", "row-sub"));
         }
+
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let caps = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         for fixed in &row.fixed {
             if fixed == "Super" {
@@ -709,7 +732,7 @@ impl Section {
                 tap.set_wrap(false);
                 caps.append(&tap);
             }
-            caps.append(&cap(fixed, &[]));
+            caps.append(&cap(fixed, &["locked"]));
         }
         let landed = self.landing.get()
             && state
@@ -738,7 +761,7 @@ impl Section {
             }
             // Clicking another key while one listens moves to it, rather than leaving the row.
             let button = gtk::Button::builder()
-                .child(&cap(&shown, &classes))
+                .child(&caps_of(&shown, &classes))
                 .valign(gtk::Align::Center)
                 .focus_on_click(false)
                 .css_classes(["cap-button"])
@@ -810,7 +833,8 @@ impl Section {
         let together = together(key);
         let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
         text.append(&label(&sentence(&row.does), "row-title"));
-        let hint = format!("Hold the keys you'd like with {together}, then let go. Or pick one.");
+        let hint =
+            format!("Hold the keys you'd like with {together} and let go, or click one here.");
         let refused = match &changing.stage {
             Stage::Listen(refused) => refused.as_deref(),
             Stage::Clash { .. } => None,
@@ -929,7 +953,10 @@ impl Section {
         });
         first.get_or_insert(take.clone().upcast());
         choices.append(&take);
-        let retry = gtk::Button::with_label("Try other keys");
+        let retry = gtk::Button::builder()
+            .label("Try other keys")
+            .valign(gtk::Align::Center)
+            .build();
         let me = self.weak();
         retry.connect_clicked(move |_| {
             if let Some(me) = me.upgrade() {
@@ -940,7 +967,7 @@ impl Section {
         choices.append(&self.cancel_button());
         text.append(&choices);
         controls.set_valign(gtk::Align::Start);
-        controls.append(&cap(&shown(&changing.key), &[]));
+        controls.append(&caps_of(&shown(&changing.key), &[]));
         controls.append(&arrow());
         controls.append(&cap(taken, &["hit"]));
         *self.focus_next.borrow_mut() = first;
@@ -1051,6 +1078,8 @@ impl Section {
                 "Keys can't be checked, because Slipstream isn't installed.".to_string(),
             )),
             Some(Verdict::Refused(why)) => self.listen_again(Some(why)),
+            // The keys it already has: nothing changes.
+            Some(Verdict::Ok { now, .. }) if now == key.now => self.cancel(),
             Some(Verdict::Ok { now, warning, .. }) => {
                 let mut said = match key.off() {
                     true => format!("Back on, now {}.", key_list::cap(&now)),
@@ -1184,7 +1213,11 @@ impl Section {
             .collect();
         let mut said = format!("Back on {}.", was.join(" and "));
         if !others.is_empty() {
-            said = format!("{said} Also put back: {}.", others.join(" and "));
+            let others: Vec<String> = others
+                .iter()
+                .map(|other| format!("\u{201c}{other}\u{201d}"))
+                .collect();
+            said = format!("{said} {} is as it came, too.", others.join(" and "));
         }
         let mut lines = vec![(first.id.clone(), said)];
         lines.extend(
@@ -1209,6 +1242,8 @@ impl Section {
         let before = self.store.get().keys.changes;
         self.store
             .change(|settings| settings.keys.put_all_back(style));
+        // Nothing is left to show only the changed keys of.
+        self.only_mine.set_active(false);
         self.changed(
             Vec::new(),
             Some("Every key is back as it came.".to_string()),
@@ -1451,6 +1486,7 @@ impl Section {
 fn listening_cap(text: &str) -> (gtk::Button, gtk::Label) {
     let live = gtk::Label::new(Some(&listening_text(text)));
     live.set_xalign(0.5);
+    live.set_hexpand(true);
     let face = gtk::Box::builder()
         .valign(gtk::Align::Center)
         .css_classes(["cap", "listening"])
@@ -1494,21 +1530,33 @@ fn cap(text: &str, classes: &[&str]) -> gtk::Box {
     for class in classes {
         cap.add_css_class(class);
     }
-    cap.append(&gtk::Label::new(Some(&cap_text(text))));
+    cap.append(&gtk::Label::new(Some(&text.to_uppercase())));
     cap
 }
 
-/// A keycap's text, in capitals as keys are printed. The Return sign is spelt out: the interface
-/// font has no glyph for it.
-fn cap_text(text: &str) -> String {
-    text.replace('⏎', "Enter").to_uppercase()
+/// Keycaps for `text`, one for each shortcut in it: a set such as `Alt+Tab  Alt+Shift+Tab`
+/// lists two, which read as two keys.
+fn caps_of(text: &str, classes: &[&str]) -> gtk::Box {
+    let parts: Vec<&str> = text.split("  ").filter(|part| !part.is_empty()).collect();
+    if parts.len() < 2 {
+        return cap(text, classes);
+    }
+    let caps = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .valign(gtk::Align::Center)
+        .build();
+    for part in parts {
+        caps.append(&cap(part, classes));
+    }
+    caps
 }
 
 /// The listening keycap's text: keys held so far in capitals, the prompt as written.
 fn listening_text(text: &str) -> String {
     match text {
         "Press keys…" => text.to_string(),
-        keys => cap_text(keys),
+        keys => keys.to_uppercase(),
     }
 }
 
@@ -1580,7 +1628,7 @@ fn fixed_block(rows: &[&Row]) -> gtk::Widget {
         does.set_hexpand(true);
         line.append(&does);
         for fixed in &row.fixed {
-            line.append(&cap(fixed, &[]));
+            line.append(&cap(fixed, &["locked"]));
         }
         lines.append(&line);
     }
@@ -1679,6 +1727,53 @@ fn row_of<'a>(rows: &'a Rows, id: &str) -> Option<(At, &'a Row)> {
     })
 }
 
+/// The keys `query` names, when it reads as keys: held keys, then one more, as in `super h` or
+/// `alt+f4`. Each is lower case, the held ones sorted, so two ways of writing them compare.
+fn as_keys(query: &str) -> Option<Vec<String>> {
+    let named: Vec<String> = query
+        .split(|c: char| c.is_whitespace() || c == '+')
+        .filter(|word| !word.is_empty())
+        .map(|word| match word.to_lowercase().as_str() {
+            "win" | "windows" | "logo" | "meta" | "cmd" => "super".to_string(),
+            "control" => "ctrl".to_string(),
+            word => word.to_string(),
+        })
+        .collect();
+    let (last, held) = named.split_last()?;
+    let held_keys = ["super", "ctrl", "alt", "shift"];
+    if held.is_empty() || !held.iter().all(|word| held_keys.contains(&word.as_str())) {
+        return None;
+    }
+    let mut held = held.to_vec();
+    held.sort();
+    held.push(last.clone());
+    Some(held)
+}
+
+/// `keys` as a person would write them: `Alt+F4`.
+fn written(keys: &[String]) -> String {
+    keys.iter()
+        .map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Whether one of `row`'s keys is exactly `keys`.
+fn has_keys(row: &Row, keys: &[String]) -> bool {
+    row.keys
+        .iter()
+        .map(|key| &key.label)
+        .chain(&row.fixed)
+        .flat_map(|label| label.split("  "))
+        .any(|label| as_keys(label).as_deref() == Some(keys))
+}
+
 /// Whether `row` is what `query` looks for: words in what it does, or its keys written with or
 /// without the plus signs, as in `super h`.
 fn matches(row: &Row, query: &str) -> bool {
@@ -1749,5 +1844,27 @@ mod tests {
         assert!(matches(&row, "alt f4"), "keys typed with a space");
         assert!(matches(&row, "alt+f4"));
         assert!(!matches(&row, "zoom"));
+    }
+
+    #[test]
+    fn keys_typed_in_full_find_the_row_they_belong_to() {
+        let row = |label: &str| Row {
+            does: "x".into(),
+            keys: vec![Key {
+                label: label.into(),
+                ..key("x", "LOGO+e", false)
+            }],
+            fixed: vec![],
+        };
+        let typed = as_keys("super e").expect("keys");
+        assert!(has_keys(&row("Super+E"), &typed));
+        assert!(!has_keys(&row("Super+Esc"), &typed));
+        assert_eq!(as_keys("shift+ctrl q"), as_keys("Ctrl+Shift+Q"));
+        assert!(has_keys(
+            &row("Alt+Tab  Alt+Shift+Tab"),
+            &as_keys("alt shift tab").unwrap()
+        ));
+        assert!(as_keys("close window").is_none());
+        assert_eq!(written(&as_keys("alt f4").unwrap()), "Alt+F4");
     }
 }

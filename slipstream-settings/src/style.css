@@ -465,9 +465,9 @@ window.slipstream-settings button.style-pick:hover {
 
 /* The mark of a key you changed: its corner folded over, in the desktop's ink. */
 .fold {
-  min-width: 15px;
-  min-height: 12px;
-  border-radius: 3px;
+  min-width: 22px;
+  min-height: 13px;
+  border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   background-color: rgba(255, 255, 255, 0.07);
   border-top-right-radius: 0;
@@ -562,7 +562,7 @@ window.slipstream-settings button.only-mine:hover {
 .cap.off {
   border-style: dashed;
   border-color: rgba(255, 255, 255, 0.22);
-  background: none;
+  background-color: transparent;
   box-shadow: none;
   color: #aeb3bf;
 }
@@ -570,7 +570,7 @@ window.slipstream-settings button.only-mine:hover {
 /* A key that never changes: no fill, so it doesn't look like something to press. */
 .cap.locked {
   border-color: rgba(255, 255, 255, 0.08);
-  background: none;
+  background-color: transparent;
   box-shadow: none;
   color: #aeb3bf;
 }
@@ -615,9 +615,10 @@ window.slipstream-settings button.cap-button:hover .cap {
   color: #dfe2e9;
 }
 
-window.slipstream-settings .krow button.undo {
+window.slipstream-settings .krow button.undo,
+window.slipstream-settings .all-said button.undo {
   min-height: 0;
-  padding: 1px 9px;
+  padding: 0 9px;
   border: none;
   border-radius: 6px;
   box-shadow: none;
@@ -626,7 +627,8 @@ window.slipstream-settings .krow button.undo {
   font-size: 12.5px;
 }
 
-window.slipstream-settings .krow button.undo:hover {
+window.slipstream-settings .krow button.undo:hover,
+window.slipstream-settings .all-said button.undo:hover {
   background: #333846;
 }
 
@@ -649,6 +651,17 @@ window.slipstream-settings button.choice {
 }
 
 window.slipstream-settings button.choice:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* The clash row's other buttons take its tint as the choices do. */
+window.slipstream-settings .krow.clash button:not(.choice) {
+  border: none;
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+window.slipstream-settings .krow.clash button:not(.choice):hover {
   background: rgba(255, 255, 255, 0.1);
 }
 
