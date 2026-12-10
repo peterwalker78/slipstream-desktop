@@ -463,7 +463,14 @@ impl Section {
                 if state.changing.as_ref().is_some_and(|c| c.at == at) {
                     return true;
                 }
-                if state.only_mine && !row.keys.iter().any(|key| key.changed) {
+                // A row that has just changed stays in sight with what it says, even once it no
+                // longer counts as changed.
+                let just_changed = state.said.as_ref().is_some_and(|said| {
+                    said.lines
+                        .iter()
+                        .any(|(id, _)| row.keys.iter().any(|key| key.id == *id))
+                });
+                if state.only_mine && !just_changed && !row.keys.iter().any(|key| key.changed) {
                     return false;
                 }
                 if state.by_keys {
@@ -1042,21 +1049,47 @@ impl Section {
         );
     }
 
+    /// Puts `keys` back, and with them any key a swap or a take moved for them.
     fn put_back(&self, keys: &[Key]) {
         let style = self.state.borrow().style;
         let before = self.store.get().keys.changes;
+        let mut also: Vec<String> = Vec::new();
         self.store.change(|settings| {
             for key in keys {
-                settings.keys.put_back(style, &key.id, &key.was);
+                for other in settings.keys.put_back_together(style, &key.id, &key.was) {
+                    if !also.contains(&other) && !keys.iter().any(|key| key.id == other) {
+                        also.push(other);
+                    }
+                }
             }
         });
+        let Some(first) = keys.first() else { return };
+        let name = sentence(&self.does_at_key(&first.id));
         let was: Vec<&str> = keys.iter().map(|key| key.was_label.as_str()).collect();
-        let lines = keys
+        let others: Vec<String> = also
             .iter()
-            .map(|key| (key.id.clone(), format!("Back on {}.", was.join(" and "))))
-            .take(1)
+            .map(|other| sentence(&self.does_at_key(other)))
             .collect();
+        let mut said = format!("Back on {}.", was.join(" and "));
+        if !others.is_empty() {
+            said = format!("{said} {} went back too.", others.join(" and "));
+        }
+        let mut lines = vec![(first.id.clone(), said)];
+        lines.extend(
+            also.iter()
+                .map(|other| (other.clone(), format!("Back as it came, with {name}."))),
+        );
         self.changed(lines, None, before);
+    }
+
+    /// What the row with the key `id` does.
+    fn does_at_key(&self, id: &str) -> String {
+        self.state
+            .borrow()
+            .rows
+            .as_ref()
+            .and_then(|rows| row_of(rows, id))
+            .map_or(String::new(), |(_, row)| row.does.clone())
     }
 
     fn put_all_back(&self) {

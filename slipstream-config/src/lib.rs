@@ -254,6 +254,38 @@ impl Keys {
         });
     }
 
+    /// Puts one key of `style` back as the style has it, and with it every key a swap or a take
+    /// moved for it: one holding the keys it goes back to, which would clash, and one whose own
+    /// keys this one had taken. Each of those is put back the same way. Returns the others put
+    /// back, by what they do.
+    pub fn put_back_together(&mut self, style: KeyStyle, action: &str, was: &str) -> Vec<String> {
+        let mut also: Vec<String> = Vec::new();
+        let mut queue = vec![(action.to_string(), was.to_string())];
+        while let Some((action, was)) = queue.pop() {
+            let Some(now) = self
+                .changes_in(style)
+                .find(|change| change.action == action && change.was == was)
+                .map(|change| change.keys.clone())
+            else {
+                continue;
+            };
+            self.put_back(style, &action, &was);
+            let moved: Vec<(String, String)> = self
+                .changes_in(style)
+                .filter(|change| change.keys == was || (!now.is_empty() && change.was == now))
+                .map(|change| (change.action.clone(), change.was.clone()))
+                .collect();
+            for (other, other_was) in moved {
+                if !also.contains(&other) {
+                    also.push(other.clone());
+                }
+                queue.push((other, other_was));
+            }
+        }
+        also.retain(|other| other != action);
+        also
+    }
+
     /// Puts every key of `style` back as the style has it.
     pub fn put_all_back(&mut self, style: KeyStyle) {
         self.changes.retain(|change| change.style != style);
@@ -998,6 +1030,48 @@ mod tests {
         assert_eq!(keys.changes_in(KeyStyle::Windows).count(), 0);
         keys.put_all_back(KeyStyle::Mac);
         assert!(keys.changes.is_empty());
+    }
+
+    #[test]
+    fn putting_back_a_swapped_key_puts_back_the_other_too() {
+        let mut keys = Keys::default();
+        let w = KeyStyle::Windows;
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "ALT+F4");
+        keys.change_key(w, "focus", "LOGO", "ALT");
+        assert_eq!(keys.put_back_together(w, "close", "ALT+F4"), ["settings"]);
+        let left: Vec<_> = keys.changes_in(w).map(|c| &*c.action).collect();
+        assert_eq!(left, ["focus"], "an unrelated change stays");
+        // Either side of the swap puts back both.
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "ALT+F4");
+        assert_eq!(keys.put_back_together(w, "settings", "LOGO+i"), ["close"]);
+        assert_eq!(keys.changes_in(w).count(), 1);
+    }
+
+    #[test]
+    fn putting_back_a_key_that_took_anothers_gives_the_other_its_key_back() {
+        let mut keys = Keys::default();
+        let w = KeyStyle::Windows;
+        // Close took Super+I, and Settings was left without a key.
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "");
+        assert_eq!(keys.put_back_together(w, "close", "ALT+F4"), ["settings"]);
+        assert_eq!(keys.changes_in(w).count(), 0);
+        // A key turned off, whose keys another then took, takes them back from it.
+        keys.change_key(w, "settings", "LOGO+i", "");
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        assert_eq!(keys.put_back_together(w, "settings", "LOGO+i"), ["close"]);
+        assert_eq!(keys.changes_in(w).count(), 0);
+        // Keys swapped after one of them had already changed go back together too.
+        keys.change_key(w, "close", "ALT+F4", "CTRL+w");
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "CTRL+w");
+        assert_eq!(keys.put_back_together(w, "close", "ALT+F4"), ["settings"]);
+        assert_eq!(keys.changes_in(w).count(), 0);
+        // A key turned off on its own comes back alone.
+        keys.change_key(w, "settings", "LOGO+i", "");
+        assert!(keys.put_back_together(w, "settings", "LOGO+i").is_empty());
     }
 
     #[test]

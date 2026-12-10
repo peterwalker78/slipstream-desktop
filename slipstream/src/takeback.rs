@@ -229,6 +229,19 @@ impl Slipstream {
         if !self.takeback.first_time(root, taken) {
             return;
         }
+        // Slipstream's own settings app holds the keys only while it listens for new ones, and
+        // says so itself.
+        if root
+            .client()
+            .and_then(|client| {
+                client
+                    .get_data::<crate::state::ClientState>()
+                    .map(|data| data.own_settings)
+            })
+            .unwrap_or(false)
+        {
+            return;
+        }
         let name = self.window_name(window);
         let key = self.take_back_label();
         // Titles are fixed wording; the window's name goes in the body, which isn't logged.
