@@ -1103,7 +1103,7 @@ impl Sampler<'_> {
 fn light_colour(pixels: &[u8]) -> [f32; 3] {
     let mut sum = [0f32; 3];
     let mut weight = 0f32;
-    for pixel in pixels.chunks_exact(4) {
+    for pixel in pixels.as_chunks::<4>().0.iter() {
         let rgb: [f32; 3] = std::array::from_fn(|i| pixel[i] as f32 / 255.0);
         let brightest = rgb.into_iter().fold(0.0f32, f32::max);
         let dullest = rgb.into_iter().fold(1.0f32, f32::min);
@@ -1294,8 +1294,10 @@ fn light_pixmap(sum: &[f32], w: usize, h: usize) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
     for (pixel, light) in pixmap
         .data_mut()
-        .chunks_exact_mut(4)
-        .zip(sum.chunks_exact(3))
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(sum.as_chunks::<3>().0.iter())
     {
         let rgb: [f32; 3] = std::array::from_fn(|i| light[i].clamp(0.0, 1.0));
         let alpha = rgb.into_iter().fold(0.0f32, f32::max) * STREAK_COVER;
@@ -1542,7 +1544,7 @@ mod tests {
     /// A 60×60 picture in columns of `colours`, as RGBA.
     fn columns(colours: &[[u8; 3]]) -> Vec<u8> {
         let mut pixels = vec![255u8; 60 * 60 * 4];
-        for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let [r, g, b] = colours[(i % 60) * colours.len() / 60];
             pixel[..3].copy_from_slice(&[r, g, b]);
         }
@@ -1596,7 +1598,7 @@ mod tests {
         assert!(tail[3] < head[3]);
         assert_eq!(at(0.0, -streak.length - 2.0 * echo.thickness)[3], 0);
         assert!(anchor.y > 0.0 && anchor.y < logical.h as f64);
-        for pixel in pixmap.data().chunks_exact(4) {
+        for pixel in pixmap.data().as_chunks::<4>().0.iter() {
             assert!(pixel[1] <= pixel[0], "never greener than red");
         }
         // Painted at the screen's own pixels.

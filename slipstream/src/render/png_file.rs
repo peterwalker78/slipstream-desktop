@@ -33,7 +33,7 @@ pub fn copy_frame<E: smithay::backend::renderer::element::RenderElement<GlesRend
     let mapping =
         renderer.copy_framebuffer(&target, Rectangle::from_size(buffer_size), Fourcc::Abgr8888)?;
     let mut pixels = renderer.map_texture(&mapping)?.to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0.iter_mut() {
         pixel[3] = 255;
     }
     Ok(pixels)

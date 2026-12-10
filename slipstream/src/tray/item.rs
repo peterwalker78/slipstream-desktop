@@ -276,7 +276,7 @@ pub fn best_pixmap(list: &[WirePixmap]) -> Option<Pixmap> {
 fn from_argb(w: u32, h: u32, argb: &[u8]) -> Option<Pixmap> {
     let size = IntSize::from_wh(w, h)?;
     let mut rgba = Vec::with_capacity(argb.len());
-    for pixel in argb.chunks_exact(4).take((w * h) as usize) {
+    for pixel in argb.as_chunks::<4>().0.iter().take((w * h) as usize) {
         let [a, r, g, b] = [pixel[0], pixel[1], pixel[2], pixel[3]];
         let premultiply = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
         rgba.extend_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);

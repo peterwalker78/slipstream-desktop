@@ -207,19 +207,19 @@ fn compose(grid: &mut Grid, layout: &Layout, flows: &[Flow], elapsed: f64, clock
     if t < ARRIVE && arrive == Arrive::Shock {
         // The front: a bright wall a couple of cells thick, taller than the logo, with the air
         // behind it still shimmering.
-        if let Some(head) = shock_front(layout, (t / ARRIVE) as f32) {
-            if head < (lx + lw + 10) as f32 {
-                for row in ly - 3..ly + lh + 3 {
-                    let off = (row - ly) as f32 - lh as f32 / 2.0;
-                    let edge = 1.0 - off.abs() / (lh as f32 / 2.0 + 3.0);
-                    let light = 0.35 + 0.65 * edge.max(0.0);
-                    // Bowed like a shock standing off a nose: the middle leads, the ends trail.
-                    let x = (head - 0.08 * off * off).round();
-                    trails.push((x, row as f32, '█', mix(BG, WHITE, light)));
-                    trails.push((x - 1.0, row as f32, '▓', mix(BG, WHITE, light * 0.8)));
-                    trails.push((x - 2.0, row as f32, '▒', mix(BG, CYAN, light * 0.6)));
-                    trails.push((x - 3.0, row as f32, '░', mix(BG, CYAN, light * 0.4)));
-                }
+        if let Some(head) = shock_front(layout, (t / ARRIVE) as f32)
+            && head < (lx + lw + 10) as f32
+        {
+            for row in ly - 3..ly + lh + 3 {
+                let off = (row - ly) as f32 - lh as f32 / 2.0;
+                let edge = 1.0 - off.abs() / (lh as f32 / 2.0 + 3.0);
+                let light = 0.35 + 0.65 * edge.max(0.0);
+                // Bowed like a shock standing off a nose: the middle leads, the ends trail.
+                let x = (head - 0.08 * off * off).round();
+                trails.push((x, row as f32, '█', mix(BG, WHITE, light)));
+                trails.push((x - 1.0, row as f32, '▓', mix(BG, WHITE, light * 0.8)));
+                trails.push((x - 2.0, row as f32, '▒', mix(BG, CYAN, light * 0.6)));
+                trails.push((x - 3.0, row as f32, '░', mix(BG, CYAN, light * 0.4)));
             }
         }
     }

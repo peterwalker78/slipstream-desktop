@@ -463,7 +463,12 @@ fn zeroed(mut buffer: Vec<f32>, len: usize) -> Vec<f32> {
 /// Adds the float light `sum`, three channels a pixel, to RGBA `light`; only the colour channels
 /// are written.
 fn add_to(light: &mut [u8], sum: &[f32]) {
-    for (pixel, value) in light.chunks_exact_mut(4).zip(sum.chunks_exact(3)) {
+    for (pixel, value) in light
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(sum.as_chunks::<3>().0.iter())
+    {
         for (channel, v) in pixel[..3].iter_mut().zip(value) {
             // A half and a saturating cast round to nearest without calling `roundf`.
             *channel = (*channel as f32 + v * 255.0 + 0.5) as u8;
@@ -714,7 +719,9 @@ mod tests {
 
     fn brightness(light: &[u8]) -> u64 {
         light
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| p[..3].iter().map(|&c| c as u64).sum::<u64>())
             .sum()
     }

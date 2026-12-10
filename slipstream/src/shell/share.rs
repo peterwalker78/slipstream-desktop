@@ -266,12 +266,12 @@ impl Picker {
         } else {
             None
         };
-        if let Some(mut reply) = self.reply.take() {
-            if let Some(line) = line {
-                // A chooser that has gone away can't be told; the portal it belonged to has
-                // already given up on it.
-                let _ = reply.write_all(line.as_bytes());
-            }
+        if let Some(mut reply) = self.reply.take()
+            && let Some(line) = line
+        {
+            // A chooser that has gone away can't be told; the portal it belonged to has
+            // already given up on it.
+            let _ = reply.write_all(line.as_bytes());
         }
     }
 

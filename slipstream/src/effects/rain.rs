@@ -149,7 +149,14 @@ impl Card {
             (radius - inset as f32).max(0.0),
             0xffffffff,
         );
-        let cover = shape.pixmap.data().chunks_exact(4).map(|p| p[3]).collect();
+        let cover = shape
+            .pixmap
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect();
         Some(Self {
             base: base.pixmap,
             inset: inset as usize,
@@ -654,7 +661,7 @@ fn compose(light: &[u8], card: &Card, data: &mut [u8]) {
     }
     data.copy_from_slice(card.base.data());
     let (w, h) = (card.base.width() as usize, card.base.height() as usize);
-    for (i, (light, &cover)) in light.chunks_exact(4).zip(&card.cover).enumerate() {
+    for (i, (light, &cover)) in light.as_chunks::<4>().0.iter().zip(&card.cover).enumerate() {
         if cover == 0 || light[..3] == [0, 0, 0] {
             continue;
         }

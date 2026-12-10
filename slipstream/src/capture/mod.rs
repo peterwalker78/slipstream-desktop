@@ -299,20 +299,18 @@ impl ImageCopyCaptureHandler for Slipstream {
         };
         // A window that has been resized since the client allocated: tell it the new size, and
         // fail this frame so it asks again with a buffer that fits.
-        if let Some(size) = self.capture_size(&target) {
-            if let Some((open, told)) = self
+        if let Some(size) = self.capture_size(&target)
+            && let Some((open, told)) = self
                 .captures
                 .sessions
                 .iter_mut()
                 .find(|(open, _)| **open == *session)
-            {
-                if *told != size {
-                    *told = size;
-                    open.update_constraints(constraints(size));
-                    frame.fail(CaptureFailureReason::BufferConstraints);
-                    return;
-                }
-            }
+            && *told != size
+        {
+            *told = size;
+            open.update_constraints(constraints(size));
+            frame.fail(CaptureFailureReason::BufferConstraints);
+            return;
         }
         self.captures.pending.push((target, frame));
         // Nothing is asked of the backend here: both of them come round again within a frame's

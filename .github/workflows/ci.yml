@@ -79,13 +79,17 @@ jobs:
       - name: Clippy
         run: . ~/.cargo/env && cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # The packages build with the distribution's own Rust, as old as 1.92 (the spec's and
-      # debian/control's minimum): a newer language feature fails here rather than on release day.
+      # The packages build with the distribution's own Rust, so the oldest Rust they accept is
+      # the workspace's rust-version, and the build is checked with exactly that: a newer
+      # language feature fails here rather than on release day.
       - name: Oldest Rust the packages build with
         run: |
           . ~/.cargo/env
-          rustup toolchain install 1.92 --profile minimal
-          CARGO_TARGET_DIR=target/oldest cargo +1.92 check --workspace --all-targets --locked
+          oldest=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          grep -q "^BuildRequires: *rust >= $oldest$" packaging/slipstream-desktop.spec
+          grep -q "rustc (>= $oldest~)" packaging/debian/control
+          rustup toolchain install "$oldest" --profile minimal
+          CARGO_TARGET_DIR=target/oldest cargo "+$oldest" check --workspace --all-targets --locked
 
   test:
     runs-on: ubuntu-latest

@@ -312,14 +312,14 @@ fn desktop_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
     for (path, is_dir) in paths {
         if is_dir {
             desktop_files(root, &path, out);
-        } else if path.extension().is_some_and(|ext| ext == "desktop") {
-            if let Ok(relative) = path.strip_prefix(root) {
-                let id = relative
-                    .with_extension("")
-                    .to_string_lossy()
-                    .replace('/', "-");
-                out.push((id, path));
-            }
+        } else if path.extension().is_some_and(|ext| ext == "desktop")
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            let id = relative
+                .with_extension("")
+                .to_string_lossy()
+                .replace('/', "-");
+            out.push((id, path));
         }
     }
 }

@@ -271,10 +271,10 @@ pub fn run(
     handle
         .insert_source(udev, |event, _, state| match event {
             UdevEvent::Added { device_id, path } => {
-                if let Ok(node) = DrmNode::from_dev_id(device_id) {
-                    if let Err(err) = state.add_gpu(node, &path) {
-                        tracing::warn!(?path, "skipping GPU: {err}");
-                    }
+                if let Ok(node) = DrmNode::from_dev_id(device_id)
+                    && let Err(err) = state.add_gpu(node, &path)
+                {
+                    tracing::warn!(?path, "skipping GPU: {err}");
                 }
             }
             UdevEvent::Changed { device_id } => {

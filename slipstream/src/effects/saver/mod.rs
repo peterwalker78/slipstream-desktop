@@ -805,7 +805,7 @@ fn background(strip: &mut Vec<u8>, len: usize) -> &mut [u8] {
         strip.resize(len * 4, 0);
     }
     let pixels = &mut strip[..len * 4];
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0.iter_mut() {
         pixel.copy_from_slice(&[BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 255]);
     }
     pixels

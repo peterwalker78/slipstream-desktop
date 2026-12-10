@@ -211,7 +211,7 @@ impl Canvas {
         let (width, _) = self.device;
         let full = self.shown.len() != latest.cells.len();
         if full {
-            for pixel in self.pixels.chunks_exact_mut(4) {
+            for pixel in self.pixels.as_chunks_mut::<4>().0.iter_mut() {
                 pixel.copy_from_slice(&[BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 255]);
             }
             self.shown = vec![(BLANK, BLANK, TWEEN_LEVELS); latest.cells.len()];
@@ -257,7 +257,7 @@ fn shrink(pixels: &[u8], width: usize, factor: usize, small: &mut [u8], w: usize
             let mut sum = [0u32; 3];
             for dy in 0..factor {
                 let start = ((y * factor + dy) * width + x * factor) * 4;
-                for pixel in pixels[start..start + factor * 4].chunks_exact(4) {
+                for pixel in pixels[start..start + factor * 4].as_chunks::<4>().0.iter() {
                     for (total, &channel) in sum.iter_mut().zip(pixel) {
                         *total += channel as u32;
                     }

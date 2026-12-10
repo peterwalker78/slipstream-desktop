@@ -561,6 +561,13 @@ mod tests {
                 (size.h as f64 * 1.25).round() as u32
             )
         );
-        assert!(pixmap.data().chunks_exact(4).any(|pixel| pixel[3] == 255));
+        assert!(
+            pixmap
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 255)
+        );
     }
 }

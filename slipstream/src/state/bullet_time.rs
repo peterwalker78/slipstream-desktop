@@ -575,11 +575,11 @@ impl Slipstream {
 
     /// Closes a window from bullet time, which stays open.
     pub(super) fn bullet_close(&mut self, window: &Window) {
-        if let Some(mode) = self.bullet.as_mut() {
-            if mode.pointer.hover.as_ref() == Some(window) {
-                mode.pointer.hover = None;
-                mode.pointer.on_close = false;
-            }
+        if let Some(mode) = self.bullet.as_mut()
+            && mode.pointer.hover.as_ref() == Some(window)
+        {
+            mode.pointer.hover = None;
+            mode.pointer.on_close = false;
         }
         self.close_window(window);
     }

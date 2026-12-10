@@ -165,7 +165,9 @@ mod tests {
         draw(&mut pixmap, body, 0.0, 0.0, 48.0, ink);
         pixmap
             .data()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[3] > 0)
             .count()
     }

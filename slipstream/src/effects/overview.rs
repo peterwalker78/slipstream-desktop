@@ -328,7 +328,14 @@ impl Overview {
             let small = Size::from(((size.w / 4).max(1), (size.h / 4).max(1)));
             let mut painted = Painted::new(small, 1.0, |p| {
                 let (w, h) = (p.pixmap.width() as usize, p.pixmap.height() as usize);
-                for (i, pixel) in p.pixmap.data_mut().chunks_exact_mut(4).enumerate() {
+                for (i, pixel) in p
+                    .pixmap
+                    .data_mut()
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
                     let dx = ((i % w) as f32 + 0.5) / w as f32 * 2.0 - 1.0;
                     let dy = ((i / w) as f32 + 0.5) / h as f32 * 2.0 - 1.0;
                     let distance = (dx * dx + dy * dy).sqrt() / std::f32::consts::SQRT_2;

@@ -145,10 +145,10 @@ impl Slipstream {
         {
             let mut map = layer_map_for_output(&output);
             map.arrange();
-            if !initial_configure_sent {
-                if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
-                    layer.layer_surface().send_configure();
-                }
+            if !initial_configure_sent
+                && let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+            {
+                layer.layer_surface().send_configure();
             }
         }
         self.layers_changed();

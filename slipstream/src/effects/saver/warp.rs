@@ -149,25 +149,25 @@ impl Warp {
             self.buffer
                 .line(shortened(tail, head, STREAK), head, light, hue_byte(hue));
         }
-        if let (Some(scale), Some(was)) = (logo_scale(t), logo_scale(t - f64::from(step))) {
-            if scale > 1.2 {
-                // About a third of the letters leave streaks; all of them would draw a lattice of dashes.
-                let (lx, _, lw, _) = layout.logo;
-                for (i, letter) in layout.letters.iter().enumerate() {
-                    if hash01(i as u64 ^ 0x57ea) > 0.35 {
-                        continue;
-                    }
-                    let (dx, dy) = from_middle(layout, letter.col as f32, letter.row as f32);
-                    let across = (letter.col - lx) as f32 / lw.max(1) as f32;
-                    let head = to_cell(layout, dx * scale, dy * scale);
-                    let tail = to_cell(layout, dx * was, dy * was);
-                    self.buffer.line(
-                        shortened(tail, head, STREAK * 2.0),
-                        head,
-                        0.75 * envelope,
-                        hue_byte(across * 2.0 / 3.0),
-                    );
+        if let (Some(scale), Some(was)) = (logo_scale(t), logo_scale(t - f64::from(step)))
+            && scale > 1.2
+        {
+            // About a third of the letters leave streaks; all of them would draw a lattice of dashes.
+            let (lx, _, lw, _) = layout.logo;
+            for (i, letter) in layout.letters.iter().enumerate() {
+                if hash01(i as u64 ^ 0x57ea) > 0.35 {
+                    continue;
                 }
+                let (dx, dy) = from_middle(layout, letter.col as f32, letter.row as f32);
+                let across = (letter.col - lx) as f32 / lw.max(1) as f32;
+                let head = to_cell(layout, dx * scale, dy * scale);
+                let tail = to_cell(layout, dx * was, dy * was);
+                self.buffer.line(
+                    shortened(tail, head, STREAK * 2.0),
+                    head,
+                    0.75 * envelope,
+                    hue_byte(across * 2.0 / 3.0),
+                );
             }
         }
     }

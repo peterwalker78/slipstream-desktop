@@ -312,7 +312,7 @@ fn keep_between(light: &mut [u8], w: usize, (from, to): (u16, u16), reach: f32) 
         return;
     }
     for row in light.chunks_exact_mut(w * 4) {
-        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let at = x as f32 + 0.5;
             if to <= from {
                 pixel.fill(0);
@@ -397,7 +397,14 @@ impl Canvas {
         Some(Self {
             size: (device, inset, inner, scale),
             card: card.pixmap,
-            cover: shape.pixmap.data().chunks_exact(4).map(|p| p[3]).collect(),
+            cover: shape
+                .pixmap
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[3])
+                .collect(),
             painter: Painter::new(w, h, 1.0)?,
         })
     }
@@ -410,7 +417,7 @@ impl Canvas {
         let (w, h) = (p.pixmap.width(), p.pixmap.height());
         p.pixmap.data_mut().copy_from_slice(self.card.data());
         let data = p.pixmap.data_mut();
-        for (i, (light, &cover)) in light.chunks_exact(4).zip(&self.cover).enumerate() {
+        for (i, (light, &cover)) in light.as_chunks::<4>().0.iter().zip(&self.cover).enumerate() {
             let cover = cover as u32 * gain / 255;
             if cover == 0 || light[..3] == [0, 0, 0] {
                 continue;
@@ -465,7 +472,7 @@ mod tests {
     fn the_light_is_shown_quieter_than_a_streams_and_only_inside_the_edge() {
         let mut light = vec![0u8; 6 * 4 * 4];
         // Every pixel fully lit in red.
-        for pixel in light.chunks_exact_mut(4) {
+        for pixel in light.as_chunks_mut::<4>().0.iter_mut() {
             pixel[0] = 255;
         }
         let strip = paint_strip(&light, GAIN_RAIN, (8, 6), 1, (6, 4), 1.0, EDGE).unwrap();
@@ -496,7 +503,7 @@ mod tests {
     /// A strip `w` long and two rows high, every pixel lit green.
     fn lit_strip(w: usize) -> Vec<u8> {
         let mut light = vec![0u8; w * 2 * 4];
-        for pixel in light.chunks_exact_mut(4) {
+        for pixel in light.as_chunks_mut::<4>().0.iter_mut() {
             pixel[1] = 200;
             pixel[3] = 200;
         }

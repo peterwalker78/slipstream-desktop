@@ -66,7 +66,11 @@ pub(super) fn fill(
 ) {
     for row in y..y + h {
         let start = (row * width + x) * 4;
-        for pixel in pixels[start..start + w * 4].chunks_exact_mut(4) {
+        for pixel in pixels[start..start + w * 4]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+        {
             pixel.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
         }
     }
@@ -86,7 +90,11 @@ pub(super) fn ink_fill(
         std::array::from_fn(|c| (rgb[c] as f32 - BACKGROUND[c] as f32) * weight + 0.5);
     for row in y..y + h {
         let start = (row * width + x) * 4;
-        for pixel in pixels[start..start + w * 4].chunks_exact_mut(4) {
+        for pixel in pixels[start..start + w * 4]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+        {
             for (channel, step) in pixel[..3].iter_mut().zip(step) {
                 *channel = (*channel as f32 + step) as u8;
             }

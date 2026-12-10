@@ -245,10 +245,11 @@ impl Variation for Circuit {
                 }
                 // The carried pulse has landed: its pad sparks for a moment.
                 let since = along - (len - 1.0);
-                if index == carrier && (0.0..SPARK).contains(&since) {
-                    if let Some(pad) = track.steps.last() {
-                        spark = Some((pad.col, pad.row, 1.0 - since / SPARK));
-                    }
+                if index == carrier
+                    && (0.0..SPARK).contains(&since)
+                    && let Some(pad) = track.steps.last()
+                {
+                    spark = Some((pad.col, pad.row, 1.0 - since / SPARK));
                 }
             }
         }

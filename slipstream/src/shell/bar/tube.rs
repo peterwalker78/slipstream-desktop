@@ -1501,7 +1501,7 @@ mod tests {
             );
         }
         // Every one is seen in each whole round of them.
-        for round in runs.chunks_exact(Glitch::ALL.len()) {
+        for round in runs.as_chunks::<{ Glitch::ALL.len() }>().0 {
             let mut seen: Vec<f32> = round.iter().map(|run| run.2).collect();
             seen.sort_by(f32::total_cmp);
             seen.dedup();

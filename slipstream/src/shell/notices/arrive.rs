@@ -12,8 +12,10 @@ pub(super) fn picture(image: &Image, px: u32) -> Option<Pixmap> {
     let mut source = Pixmap::new(image.width, image.height)?;
     for (dst, src) in source
         .data_mut()
-        .chunks_exact_mut(4)
-        .zip(image.rgba.chunks_exact(4))
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(image.rgba.as_chunks::<4>().0.iter())
     {
         let alpha = src[3] as u16;
         let premultiply = |channel: u8| ((channel as u16 * alpha + 127) / 255) as u8;

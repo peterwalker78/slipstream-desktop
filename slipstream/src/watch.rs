@@ -92,10 +92,10 @@ pub fn watch_settings(handle: &LoopHandle<'static, Slipstream>) {
 pub fn watch_plugins(handle: &LoopHandle<'static, Slipstream>) {
     let dirs = slipstream_config::plugins::dirs();
     // The person's own folder is watched even before it holds anything.
-    if let Some(own) = dirs.first() {
-        if let Err(err) = std::fs::create_dir_all(own) {
-            tracing::warn!(dir = %own.display(), "can't watch for plugins: {err}");
-        }
+    if let Some(own) = dirs.first()
+        && let Err(err) = std::fs::create_dir_all(own)
+    {
+        tracing::warn!(dir = %own.display(), "can't watch for plugins: {err}");
     }
     watch(
         handle,

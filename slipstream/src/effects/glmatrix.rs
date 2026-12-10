@@ -748,7 +748,9 @@ mod tests {
             let mut pixels = vec![0u8; w * h * 4];
             band.draw(&mut pixels, w, h, 50.0, &mut glyphs);
             pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|pixel| pixel[1] > 0)
                 .fold((0u64, 0u64), |(r, g), p| (r + p[0] as u64, g + p[1] as u64))
         };
@@ -813,7 +815,9 @@ mod tests {
             let mut pixels = vec![0u8; w * h * 4];
             band.draw(&mut pixels, w, h, 50.0, &mut glyphs);
             pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|pixel| pixel[0] > 128 && pixel[1] == 0 && pixel[2] == 0)
         });
         assert!(red, "no name lit in red in five minutes of rain");
@@ -842,8 +846,10 @@ mod tests {
             "a busy app's still rain is brighter"
         );
         let moved = quiet
-            .chunks_exact(4)
-            .zip(busy.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(busy.as_chunks::<4>().0.iter())
             .filter(|(quiet, busy)| quiet[..3] != [0, 0, 0] && busy[..3] == [0, 0, 0])
             .count();
         assert_eq!(moved, 0, "the same glyphs, in the same places");
@@ -862,8 +868,10 @@ mod tests {
         let (w, h) = (100, 600);
         let mut pixels = vec![0u8; w * h * 4];
         band.draw(&mut pixels, w, h, 50.0, &mut glyphs);
-        let lit: Vec<(usize, &[u8])> = pixels
-            .chunks_exact(4)
+        let lit: Vec<(usize, &[u8; 4])> = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
             .filter(|(_, pixel)| pixel[1] > 0)
             .collect();

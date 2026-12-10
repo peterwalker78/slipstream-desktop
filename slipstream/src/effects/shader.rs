@@ -147,10 +147,10 @@ pub fn trim_when_due() {
 /// Lets the program marked by `K` go, if `renderer` keeps it, so the driver frees it; it is
 /// compiled again the next time it is asked for.
 pub fn release<K: 'static, P: 'static>(renderer: &GlesRenderer) {
-    if let Some(kept) = renderer.egl_context().user_data().get::<Compiled<K, P>>() {
-        if kept.0.borrow_mut().take().is_some() {
-            trim_soon();
-        }
+    if let Some(kept) = renderer.egl_context().user_data().get::<Compiled<K, P>>()
+        && kept.0.borrow_mut().take().is_some()
+    {
+        trim_soon();
     }
 }
 

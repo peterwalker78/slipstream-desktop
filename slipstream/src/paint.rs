@@ -661,8 +661,10 @@ impl Painter {
                     let at = (x * 4) as usize;
                     line[at..at + 4].copy_from_slice(&pixel_at(x as f32 + 0.5, py));
                 }
-                for pixel in
-                    line[(solid_from * 4) as usize..(solid_to * 4) as usize].chunks_exact_mut(4)
+                for pixel in line[(solid_from * 4) as usize..(solid_to * 4) as usize]
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
                 {
                     pixel.copy_from_slice(&solid);
                 }
@@ -1033,7 +1035,9 @@ pub(crate) fn decode_png(data: &[u8]) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(info.width, info.height)?;
     for (dst, src) in pixmap
         .data_mut()
-        .chunks_exact_mut(4)
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
         .zip(pixels.chunks_exact(channels))
     {
         let (r, g, b, a) = match *src {
@@ -1102,7 +1106,14 @@ mod layer_tests {
     ) {
         let f = p.f;
         let width = p.pixmap.width() as usize;
-        for (i, pixel) in p.pixmap.data_mut().chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in p
+            .pixmap
+            .data_mut()
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             let (px, py) = ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
             let mut clear = 1.0;
             for part in shadow.parts() {

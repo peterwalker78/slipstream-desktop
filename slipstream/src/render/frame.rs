@@ -632,10 +632,10 @@ fn pointer_elements(
         return Vec::new();
     }
     let pos = pointer - v.geo.loc.to_f64();
-    if let CursorImageStatus::Surface(surface) = &state.cursor_status {
-        if !surface.alive() {
-            state.cursor_status = CursorImageStatus::default_named();
-        }
+    if let CursorImageStatus::Surface(surface) = &state.cursor_status
+        && !surface.alive()
+    {
+        state.cursor_status = CursorImageStatus::default_named();
     }
     let status = match state.cursor_override {
         // Over the password card only the plain cursor: one a client drew could cover it.

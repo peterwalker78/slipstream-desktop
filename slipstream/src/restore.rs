@@ -404,10 +404,10 @@ impl<W: Clone + PartialEq> Plan<W> {
     pub fn touched(&self) -> Vec<usize> {
         let mut list = Vec::new();
         for (i, place) in self.places.iter().enumerate() {
-            if let (Some(index), true) = (place.workspace, self.taken[i].is_some()) {
-                if !list.contains(&index) {
-                    list.push(index);
-                }
+            if let (Some(index), true) = (place.workspace, self.taken[i].is_some())
+                && !list.contains(&index)
+            {
+                list.push(index);
             }
         }
         list.sort_unstable();

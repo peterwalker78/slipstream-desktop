@@ -838,7 +838,9 @@ mod tests {
         let lit = (0..height)
             .filter(|row| {
                 pixels[row * width * 4..(row + 1) * width * 4]
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .any(|pixel| pixel[3] > 0)
             })
             .collect();
@@ -861,7 +863,9 @@ mod tests {
     fn each_helper_gets_a_moving_wave_of_its_own_under_the_trace() {
         let below = |pixels: &[u8], width: usize, from: usize| {
             pixels[from * width * 4..]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|pixel| pixel[3] > 0)
                 .count()
         };
@@ -940,7 +944,9 @@ mod tests {
             let from = (under + row * HELPER as usize) * width * 4;
             let to = from + HELPER as usize * width * 4;
             let mut seen: Vec<[u8; 3]> = pixels[from..to]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|pixel| pixel[3] > 0)
                 .map(|pixel| [pixel[0], pixel[1], pixel[2]])
                 .collect();
@@ -1082,7 +1088,9 @@ mod tests {
             (under..under + HELPER as usize)
                 .filter(|row| {
                     pixels[row * width * 4..(row + 1) * width * 4]
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|pixel| pixel[3] > 0)
                 })
                 .count()
@@ -1115,7 +1123,12 @@ mod tests {
     #[test]
     fn a_stopped_trace_is_amber_and_a_working_one_cyan() {
         let colour = |pixels: &[u8]| {
-            let pixel = pixels.chunks_exact(4).find(|pixel| pixel[3] > 0).unwrap();
+            let pixel = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .find(|pixel| pixel[3] > 0)
+                .unwrap();
             (pixel[0] > pixel[2], pixel[2] > pixel[0])
         };
         assert_eq!(colour(&rows(0.0, 0.0, Some(0.0)).0), (true, false));

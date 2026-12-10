@@ -137,16 +137,16 @@ impl SelectionHandler for Slipstream {
         _seat: Seat<Self>,
     ) {
         // A copy an app made is read for the clipboard history once the selection is in place.
-        if ty == SelectionTarget::Clipboard {
-            if let Some(types) = source.as_ref().map(|source| source.mime_types()) {
-                self.loop_handle
-                    .insert_idle(move |state| state.clipboard_changed(types, false));
-            }
+        if ty == SelectionTarget::Clipboard
+            && let Some(types) = source.as_ref().map(|source| source.mime_types())
+        {
+            self.loop_handle
+                .insert_idle(move |state| state.clipboard_changed(types, false));
         }
-        if let Some(xwm) = self.xwm.as_mut() {
-            if let Err(err) = xwm.new_selection(ty, source.map(|source| source.mime_types())) {
-                tracing::warn!(?err, ?ty, "couldn't offer the selection to X11 apps");
-            }
+        if let Some(xwm) = self.xwm.as_mut()
+            && let Err(err) = xwm.new_selection(ty, source.map(|source| source.mime_types()))
+        {
+            tracing::warn!(?err, ?ty, "couldn't offer the selection to X11 apps");
         }
     }
 
@@ -174,10 +174,10 @@ impl SelectionHandler for Slipstream {
             }
             crate::screenshot::Selection::X11 => {}
         }
-        if let Some(xwm) = self.xwm.as_mut() {
-            if let Err(err) = xwm.send_selection(ty, mime_type, fd) {
-                tracing::warn!(?err, "couldn't pass an X11 app's selection on");
-            }
+        if let Some(xwm) = self.xwm.as_mut()
+            && let Err(err) = xwm.send_selection(ty, mime_type, fd)
+        {
+            tracing::warn!(?err, "couldn't pass an X11 app's selection on");
         }
     }
 }

@@ -409,7 +409,9 @@ const LABEL_CHARS: usize = 24;
 /// label cut short, and none without a label.
 fn buttons(actions: &[String]) -> Vec<(String, String)> {
     actions
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter(|pair| pair[0] != "default" && !pair[1].trim().is_empty())
         .take(BUTTONS)
         .map(|pair| {

@@ -257,11 +257,11 @@ impl XwmHandler for Slipstream {
         _above: Option<u32>,
     ) {
         // Only menus and tooltips place themselves.
-        if surface.is_override_redirect() {
-            if let Some(window) = self.x11_window(&surface) {
-                let location = self.on_a_screen(geometry).loc;
-                self.place_x11(window, location, false);
-            }
+        if surface.is_override_redirect()
+            && let Some(window) = self.x11_window(&surface)
+        {
+            let location = self.on_a_screen(geometry).loc;
+            self.place_x11(window, location, false);
         }
     }
 

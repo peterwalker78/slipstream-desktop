@@ -351,7 +351,12 @@ mod tests {
         let mut pixmap = Pixmap::new(60, 30).unwrap();
         let style = Style::new(Face::MonoBold, 20.0, 0xff0000ff);
         draw(&mut pixmap, "W", 5.0, 22.0, &style);
-        let solid = pixmap.data().chunks_exact(4).find(|pixel| pixel[3] == 255);
-        assert_eq!(solid, Some(&[255, 0, 0, 255][..]));
+        let solid = pixmap
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .find(|pixel| pixel[3] == 255);
+        assert_eq!(solid, Some(&[255, 0, 0, 255]));
     }
 }

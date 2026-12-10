@@ -316,7 +316,9 @@ fn rasterise(face: &Face, id: GlyphId, px: f32) -> Raster {
         height: height as usize,
         coverage: pixmap
             .data()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|pixel| pixel[3])
             .collect(),
     }
