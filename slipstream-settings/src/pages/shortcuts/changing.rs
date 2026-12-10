@@ -590,22 +590,19 @@ impl Section {
             }
         }
         if !any {
-            let text = match (&state.found, state.by_keys) {
-                (Some(found), true) => format!(
+            let free = typed_keys.as_ref().filter(|_| !state.only_mine);
+            let text = match (&state.found, state.by_keys, free) {
+                (Some(found), true, _) => format!(
                     "Nothing in Slipstream uses {}, so it's free.",
                     key_list::cap(found)
                 ),
                 _ if state.only_mine && state.query.is_empty() => {
                     "You haven't changed any key in this style.".to_string()
                 }
-                _ if !state.only_mine
-                    && let Some(keys) = &typed_keys =>
-                {
-                    format!(
-                        "Nothing in Slipstream uses {}, so it's free.",
-                        written(keys)
-                    )
-                }
+                (_, _, Some(keys)) => format!(
+                    "Nothing in Slipstream uses {}, so it's free.",
+                    written(keys)
+                ),
                 _ if state.only_mine => format!(
                     "None of your changes is called \u{201c}{}\u{201d}.",
                     state.query
