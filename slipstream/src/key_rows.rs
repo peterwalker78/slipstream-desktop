@@ -299,7 +299,11 @@ pub fn check(
     if let Some(why) = taken_elsewhere(t, style, keys, &locked, granted, name) {
         return refused(&why);
     }
-    if let Some(other) = keys::action_for(&in_force, t.mods, t.key)
+    let holder = keys::action_for(&in_force, t.mods, t.key);
+    if holder == Some(this.action) && t != was_t {
+        return refused(&format!("{label} is already one of its keys."));
+    }
+    if let Some(other) = holder
         && other != this.action
     {
         if other.set().is_some() {
@@ -324,6 +328,74 @@ pub fn check(
         false => warning(t.mods, &label),
     };
     format!("ok\t{}\t{label}\t{warn}\n", t.spec())
+}
+
+/// The other changes of `style` to put back with one: any left on keys it goes back to, which
+/// would leave two actions on the same keys, and any on keys those go back to, in turn. Each is
+/// `(action, was)`, as `slipstream --put-back` lists them.
+pub fn put_back_together(
+    keys: &Keys,
+    style: KeyStyle,
+    id: &str,
+    was: &str,
+) -> Vec<(String, String)> {
+    let defaults = keys::defaults(style);
+    let mut keys = keys.clone();
+    let mut also: Vec<(String, String)> = Vec::new();
+    let mut queue = vec![(id.to_string(), was.to_string())];
+    while let Some((id, was)) = queue.pop() {
+        if !keys
+            .changes_in(style)
+            .any(|change| change.action == id && change.was == was)
+        {
+            continue;
+        }
+        keys.put_back(style, &id, &was);
+        // The keys it has again, as the style has them.
+        let back: Vec<&Binding> = match trigger::parse_held(&was) {
+            Some(held) => defaults
+                .iter()
+                .filter(|b| b.action.set() == Some(id.as_str()) && in_base(b.mods, held))
+                .collect(),
+            None => {
+                let Some(t) = Trigger::parse(&was) else {
+                    continue;
+                };
+                defaults
+                    .iter()
+                    .filter(|b| b.action.id() == id && b.mods == t.mods && b.key == t.key)
+                    .collect()
+            }
+        };
+        let in_force = changed_keys::in_style(&keys, style).bindings;
+        for mine in back {
+            let on_them = in_force.iter().filter(|b| {
+                b.action != mine.action
+                    && b.mods == mine.mods
+                    && (b.key == mine.key || alias(mine.key) == Some(b.key))
+            });
+            for other in on_them {
+                let moved_there = keys
+                    .changes_in(style)
+                    .find(|change| match other.action.set() {
+                        Some(set) => change.action == set,
+                        None => {
+                            change.action == other.action.id()
+                                && Trigger::parse(&change.keys)
+                                    .is_some_and(|t| t.mods == other.mods && t.key == other.key)
+                        }
+                    });
+                if let Some(change) = moved_there {
+                    let found = (change.action.clone(), change.was.clone());
+                    if !also.contains(&found) {
+                        also.push(found.clone());
+                        queue.push(found);
+                    }
+                }
+            }
+        }
+    }
+    also
 }
 
 /// What an action does, as a sentence starts: "Fill the space, and back".
@@ -389,6 +461,14 @@ fn check_set(
             ));
         }
     }
+    // Shift already turns some sets round, so it can't be held for all of them.
+    if moved
+        .iter()
+        .enumerate()
+        .any(|(at, one)| moved[..at].contains(one))
+    {
+        return refused("Shift already goes the other way here, so hold keys without it.");
+    }
     let label = sheet::keycaps(&without_aliases(&moved)).join("  ");
     let warn = match now_held == held {
         true => String::new(),
@@ -446,6 +526,71 @@ mod tests {
             .find(|row| row.does == "close window")
             .expect("a row for closing the window");
         assert_eq!(close.keys, ["Super+C"]);
+    }
+
+    fn together(keys: &Keys, id: &str, was: &str) -> Vec<String> {
+        put_back_together(keys, KeyStyle::Windows, id, was)
+            .into_iter()
+            .map(|(action, _)| action)
+            .collect()
+    }
+
+    #[test]
+    fn putting_back_a_swapped_key_puts_back_the_other_too() {
+        let w = KeyStyle::Windows;
+        let mut keys = Keys::default();
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "ALT+F4");
+        keys.change_key(w, "fill", "LOGO+f", "CTRL+ALT+f");
+        assert_eq!(together(&keys, "close", "ALT+F4"), ["settings"]);
+        assert_eq!(together(&keys, "settings", "LOGO+i"), ["close"]);
+        // A key that took another's, put back, leaves the other where it is: it has a key of its
+        // own to put back.
+        let mut keys = Keys::default();
+        keys.change_key(w, "close", "ALT+F4", "LOGO+i");
+        keys.change_key(w, "settings", "LOGO+i", "");
+        assert!(together(&keys, "close", "ALT+F4").is_empty());
+        // The one left without a key takes its keys back from the taker.
+        assert_eq!(together(&keys, "settings", "LOGO+i"), ["close"]);
+    }
+
+    #[test]
+    fn putting_back_a_key_leaves_changes_that_never_clashed_with_it() {
+        let w = KeyStyle::Windows;
+        // Search moved onto the Alt+F4 that Close had left.
+        let mut keys = Keys::default();
+        keys.change_key(w, "close", "ALT+F4", "CTRL+w");
+        keys.change_key(w, "explorer", "LOGO+s", "ALT+F4");
+        assert!(together(&keys, "explorer", "LOGO+s").is_empty());
+        // Two sets on the same held keys, with different keys under them.
+        let mut keys = Keys::default();
+        keys.change_key(w, "move-window", "LOGO+ALT", "LOGO+ALT+SHIFT");
+        keys.change_key(w, "workspace", "LOGO", "LOGO+ALT");
+        assert!(together(&keys, "workspace", "LOGO").is_empty());
+        // Two sets on the same keys do go back together.
+        let mut keys = Keys::default();
+        keys.change_key(w, "move-window", "LOGO+ALT", "LOGO+CTRL+ALT");
+        keys.change_key(w, "focus", "LOGO", "LOGO+ALT");
+        assert_eq!(together(&keys, "move-window", "LOGO+ALT"), ["focus"]);
+    }
+
+    #[test]
+    fn a_key_cant_move_onto_its_own_other_key_or_turn_a_set_onto_itself() {
+        let said = judge(&Keys::default(), ("switch-window", "ALT", "LOGO+SHIFT"));
+        assert!(said.starts_with("refused\t"), "{said}");
+        let rows = rows(&Keys::default(), KeyStyle::Windows);
+        let two: Vec<&str> = rows
+            .lines()
+            .filter(|line| line.starts_with("key\tscreenshot\t"))
+            .collect();
+        if let [first, second, ..] = two[..] {
+            let spec = |line: &str| line.split('\t').nth(2).unwrap_or_default().to_string();
+            let said = judge(
+                &Keys::default(),
+                ("screenshot", &spec(first), &spec(second)),
+            );
+            assert!(said.contains("already one of its keys"), "{said}");
+        }
     }
 
     #[test]

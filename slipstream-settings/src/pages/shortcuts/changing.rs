@@ -286,6 +286,20 @@ impl Section {
                     }
                 });
             }
+            // The desktop's take-back key ends listening as well: the keys are its again.
+            if let Some(toplevel) = toplevel(root) {
+                let me = Rc::downgrade(&me);
+                toplevel.connect_shortcuts_inhibited_notify(move |toplevel| {
+                    let Some(me) = me.upgrade() else { return };
+                    let listening = {
+                        let state = me.state.borrow();
+                        state.changing.is_some() || state.by_keys
+                    };
+                    if !toplevel.is_shortcuts_inhibited() && listening {
+                        me.stop_listening();
+                    }
+                });
+            }
         });
         let me = self.weak();
         self.root.connect_unmap(move |_| {
@@ -470,15 +484,14 @@ impl Section {
                         .iter()
                         .any(|(id, _)| row.keys.iter().any(|key| key.id == *id))
                 });
+                // Keys looked up are found whether you changed them or not.
+                if state.by_keys && state.found.is_some() {
+                    return found_id
+                        .as_ref()
+                        .is_some_and(|id| row.keys.iter().any(|key| key.id == *id));
+                }
                 if state.only_mine && !just_changed && !row.keys.iter().any(|key| key.changed) {
                     return false;
-                }
-                if state.by_keys {
-                    return match (&state.found, &found_id) {
-                        (_, Some(id)) => row.keys.iter().any(|key| key.id == *id),
-                        (Some(_), None) => false,
-                        (None, None) => true,
-                    };
                 }
                 state.query.is_empty()
                     || matches(row, &state.query)
@@ -518,7 +531,13 @@ impl Section {
                     "Nothing in Slipstream uses {}, so it's free.",
                     key_list::cap(found)
                 ),
-                _ if state.only_mine => "You haven't changed any key in this style.".to_string(),
+                _ if state.only_mine && state.query.is_empty() => {
+                    "You haven't changed any key in this style.".to_string()
+                }
+                _ if state.only_mine => format!(
+                    "None of your changes is called \u{201c}{}\u{201d}.",
+                    state.query
+                ),
                 _ => format!(
                     "Nothing is called \u{201c}{}\u{201d}. To look up keys, choose Press keys and \
                      press them.",
@@ -619,7 +638,11 @@ impl Section {
 
         let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         if !changed.is_empty() {
-            let back = gtk::Button::with_label("Put back");
+            // Clicked while another row listens, it acts at once rather than only ending that.
+            let back = gtk::Button::builder()
+                .label("Put back")
+                .focus_on_click(false)
+                .build();
             let was: Vec<&str> = changed.iter().map(|key| key.was_label.as_str()).collect();
             back.set_tooltip_text(Some(&format!("Back to {}", was.join(" and "))));
             let (me, keys) = (
@@ -881,6 +904,7 @@ impl Section {
     fn undo_button(&self) -> gtk::Button {
         let undo = gtk::Button::builder()
             .label("Undo")
+            .focus_on_click(false)
             .valign(gtk::Align::Center)
             .css_classes(["undo"])
             .build();
@@ -926,7 +950,6 @@ impl Section {
                 key: key.clone(),
                 stage: Stage::Listen(None),
             });
-            state.said = None;
         }
         self.peak.borrow_mut().clear();
         if !was_changing {
@@ -1090,14 +1113,20 @@ impl Section {
     fn put_back(&self, keys: &[Key]) {
         let style = self.state.borrow().style;
         let before = self.store.get().keys.changes;
+        let mut back: Vec<(String, String)> = Vec::new();
         let mut also: Vec<String> = Vec::new();
-        self.store.change(|settings| {
-            for key in keys {
-                for other in settings.keys.put_back_together(style, &key.id, &key.was) {
-                    if !also.contains(&other) && !keys.iter().any(|key| key.id == other) {
-                        also.push(other);
-                    }
+        for key in keys {
+            back.push((key.id.clone(), key.was.clone()));
+            for (other, was) in key_list::put_back_together(style, &key.id, &key.was) {
+                if !keys.iter().any(|key| key.id == other) && !also.contains(&other) {
+                    also.push(other.clone());
                 }
+                back.push((other, was));
+            }
+        }
+        self.store.change(|settings| {
+            for (id, was) in &back {
+                settings.keys.put_back(style, id, was);
             }
         });
         let Some(first) = keys.first() else { return };
@@ -1189,6 +1218,9 @@ impl Section {
         let Some(said) = self.state.borrow_mut().said.take() else {
             return;
         };
+        if self.state.borrow_mut().changing.take().is_some() {
+            self.give_keys_back();
+        }
         self.store
             .change(move |settings| settings.keys.changes = said.before);
         self.reload();

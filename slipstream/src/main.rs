@@ -343,6 +343,20 @@ fn run_one_off(args: &[String]) {
         );
         std::process::exit(0);
     }
+    // The other changes that go back with one, for the Settings app.
+    if args.first().map(String::as_str) == Some("--put-back") {
+        let style = args
+            .get(1)
+            .and_then(|id| slipstream_config::KeyStyle::from_id(id));
+        let (Some(style), [id, was]) = (style, args.get(2..).unwrap_or_default()) else {
+            eprintln!("usage: slipstream --put-back windows|mac|omarchy ACTION WAS");
+            std::process::exit(2);
+        };
+        for (action, was) in key_rows::put_back_together(&settings_keys(), style, id, was) {
+            println!("also\t{action}\t{was}");
+        }
+        std::process::exit(0);
+    }
     // Whether keys can open an app in a style, and if not why, for the Settings app.
     if args.first().map(String::as_str) == Some("--check-keys") {
         let Some(style) = args

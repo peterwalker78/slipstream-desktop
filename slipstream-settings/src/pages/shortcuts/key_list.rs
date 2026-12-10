@@ -100,6 +100,29 @@ pub fn check(style: KeyStyle, id: &str, was: &str, now: &str) -> Option<Verdict>
     verdict(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// The other changes that go back with one, as `(action, was)`: any that would otherwise be left
+/// on the keys it goes back to.
+pub fn put_back_together(style: KeyStyle, id: &str, was: &str) -> Vec<(String, String)> {
+    let Some(compositor) = crate::previews::compositor() else {
+        return Vec::new();
+    };
+    let Some(output) = std::process::Command::new(compositor)
+        .args(["--put-back", style.id(), id, was])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| match line.split('\t').collect::<Vec<_>>()[..] {
+            ["also", action, was] => Some((action.to_string(), was.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
 fn parse(text: &str) -> Rows {
     let mut rows = Rows::default();
     for line in text.lines() {

@@ -26,10 +26,13 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
     own::fill_plugin_keys(&plugin_keys, store);
     let refill_plugins = refiller(&plugin_keys, store, own::fill_plugin_keys);
 
-    let styles = styles(store, &keys, move || {
+    // A change of style or of a key can leave your own keys on Slipstream's, or free them.
+    let refill = move || {
         refill_own();
         refill_plugins();
-    });
+    };
+    keys.on_change(refill.clone());
+    let styles = styles(store, &keys, refill);
     let heading = gtk::Box::new(gtk::Orientation::Vertical, 7);
     heading.append(&label("STYLE", "group-title"));
     heading.append(&styles);
