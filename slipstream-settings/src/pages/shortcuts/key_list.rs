@@ -4,14 +4,11 @@
 
 use slipstream_config::KeyStyle;
 
-/// The list: its groups, every key in force for the keyboard map, and the keys kept for typing
-/// aids, screen readers and games.
+/// The list: its groups, and every key in force, to find by pressing it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rows {
     pub groups: Vec<Group>,
     pub binds: Vec<Bind>,
-    /// The held keys and key of each kept combination, as the specification writes them.
-    pub kept: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -52,13 +49,11 @@ impl Key {
     }
 }
 
-/// A key in force, for the map.
+/// A key in force: the keys held with it and its name, as the specification writes them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bind {
     pub held: String,
     pub key: String,
-    pub short: String,
-    pub moved: bool,
     /// The id of its row's key.
     pub id: String,
 }
@@ -148,11 +143,8 @@ fn parse(text: &str) -> Rows {
             "bind" => rows.binds.push(Bind {
                 held: field(1),
                 key: field(2),
-                short: field(3),
-                moved: field(4) == "1",
-                id: field(5),
+                id: field(3),
             }),
-            "kept" => rows.kept.push((field(1), field(2))),
             _ => {}
         }
     }
@@ -198,6 +190,40 @@ pub fn held_label(spec: &str) -> String {
     names.join("+")
 }
 
+/// `spec`, as the specification writes it, as a keycap: `LOGO+SHIFT+s` as `Super+Shift+S`.
+pub fn cap(spec: &str) -> String {
+    let (held, name) = spec.rsplit_once('+').unwrap_or(("", spec));
+    let held = held_label(held);
+    match held.is_empty() {
+        true => key_name(name),
+        false => format!("{held}+{}", key_name(name)),
+    }
+}
+
+/// A key's name as people write it, as the desktop's keycaps do: `Esc`, `PgUp`, `←`, `A`.
+fn key_name(name: &str) -> String {
+    let named = match name {
+        "Escape" => "Esc",
+        "Return" | "KP_Enter" => "Enter",
+        "space" => "Space",
+        "Left" => "←",
+        "Right" => "→",
+        "Up" => "↑",
+        "Down" => "↓",
+        "Prior" | "Page_Up" => "PgUp",
+        "Next" | "Page_Down" => "PgDn",
+        "Delete" => "Del",
+        "BackSpace" => "Backspace",
+        _ => {
+            let typed = gtk4::gdk::Key::from_name(name)
+                .and_then(|key| key.to_unicode())
+                .filter(|typed| !typed.is_control() && !typed.is_whitespace());
+            return typed.map_or(name.to_string(), |typed| typed.to_uppercase().collect());
+        }
+    };
+    named.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,8 +240,7 @@ mod tests {
         row\tlock, log out, restart, shut down\n\
         key\tway-out\tCTRL+ALT+Delete\tCTRL+ALT+Delete\tCtrl+Alt+Del\tCtrl+Alt+Del\tlocked\n\
         key\tway-out\tLOGO+x\t\t\tSuper+X\tchanged\n\
-        bind\tCTRL\tw\tclose\t1\tclose\n\
-        kept\tCTRL\tspace\n";
+        bind\tCTRL\tw\tclose\n";
 
     #[test]
     fn the_compositors_list_is_read() {
@@ -229,9 +254,7 @@ mod tests {
         let way_out = &rows.groups[1].rows[0].keys;
         assert!(way_out[0].locked && !way_out[0].changed);
         assert!(way_out[1].off());
-        assert_eq!(rows.binds[0].short, "close");
-        assert!(rows.binds[0].moved);
-        assert_eq!(rows.kept, [("CTRL".to_string(), "space".to_string())]);
+        assert_eq!(rows.binds[0].id, "close");
     }
 
     #[test]
@@ -253,6 +276,15 @@ mod tests {
             Some(Verdict::Refused("No.".into()))
         );
         assert_eq!(verdict(""), None);
+    }
+
+    #[test]
+    fn keys_read_as_their_keycaps() {
+        assert_eq!(cap("LOGO+SHIFT+s"), "Super+Shift+S");
+        assert_eq!(cap("CTRL+ALT+Delete"), "Ctrl+Alt+Del");
+        assert_eq!(cap("LOGO+Return"), "Super+Enter");
+        assert_eq!(cap("ALT+F4"), "Alt+F4");
+        assert_eq!(cap("LOGO+bracketleft"), "Super+[");
     }
 
     #[test]

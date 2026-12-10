@@ -99,17 +99,18 @@ Super is not tapped for the explorer, and Ctrl+Space stays with input methods. T
 
 ## Changing a key
 
-Any key in your style can change. In Settings → Shortcuts, press Change beside what it does, or click its keys, then press the new keys or pick a glowing key on the keyboard map. Backspace turns the key off, so it reaches your apps instead, and Esc leaves it as it was.
+Any key in your style can change. In Settings → Shortcuts, click a key, or the line it's on, and press the new keys there. As you hold keys down the keycap shows them, and Esc leaves it as it was. Backspace turns the key off, so it reaches your apps instead.
 
-- **The keyboard map** shows what every key does while you hold Super, Alt or any other mix. Pick a key on it to see what it does, or find one by name or by pressing it. A key you changed has its corner folded over, on the map, in the list and in Super+/.
-- **Keys that go together change together.** Super+arrows to move between windows, or Super+1–9 for workspaces: you choose the key to hold, and the arrows or numbers stay.
-- **A key that's already taken** offers to swap the two, to take it and leave the other without a key, or to try other keys.
+- **Find a key** by typing what it does, or press Press keys and then the keys themselves to see what they do, or that they're free.
+- **Keys that go together change together.** For Super+arrows or Super+1–9, hold the keys to use with the arrows or numbers and let go, or pick from the ones offered.
+- **A key that's already taken** says what has it, and offers to swap the two, to take it and leave the other without a key, or to try other keys.
 - **Keys apps use too**, such as Ctrl+W, can be yours, and Settings says so: once a key is Slipstream's, it doesn't reach your apps.
-- **Keys kept for typing aids, screen readers and games** are hatched on the map and can't be taken.
+- **Keys kept for typing aids, screen readers and games** can't be taken, and Settings says why.
 - **Ctrl+Alt+Del and the key that takes the mouse and keys back from an app always work,** so you can always get out. Neither can change, and no other key can take their place.
-- **Each style keeps its own changes.** Switch style and back, and they're there again. Put back undoes one change, Put every key back undoes them all, and Undo takes back the last.
+- **What you changed shows.** A changed key has its corner folded over, here and in Super+/, and its line says what it came as, with Put back. Only changed lists just those, and Put every key back undoes them all. After any change, Undo takes it back.
+- **Each style keeps its own changes.** Switch style and back, and they're there again.
 
-Super+L and the zoom keys work whatever holds the keyboard, Settings included, so pick them on the map rather than pressing them.
+Super+L and the zoom keys work whatever holds the keyboard, Settings included, so pressing them while Settings listens locks the screen or zooms rather than choosing them.
 
 ## Your own shortcuts
 

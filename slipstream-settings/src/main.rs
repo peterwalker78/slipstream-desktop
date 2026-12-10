@@ -280,8 +280,8 @@ fn colours_css([primary, secondary, tertiary]: [[f32; 3]; 3]) -> String {
     )
 }
 
-/// The Shortcuts page's keys in the three colours: the tertiary for a key in use, the primary
-/// for a free key while you change one and for what's picked, the secondary for a key in the way.
+/// The Shortcuts page's keys in the three colours: the primary for a key waiting for new keys and
+/// one just changed, the tertiary for the keys a set holds now, the secondary for a key in the way.
 fn keys_css(primary: [f32; 3], secondary: [f32; 3], tertiary: [f32; 3]) -> String {
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     let hex = |rgb: [f32; 3]| {
@@ -300,34 +300,32 @@ fn keys_css(primary: [f32; 3], secondary: [f32; 3], tertiary: [f32; 3]) -> Strin
     } else {
         "#f2f4f8"
     };
-    let (glow, edge) = (faint(primary, 0.22), faint(primary, 0.65));
-    let (lit, clash, hit) = (
+    let (glow, lit, clash, hit) = (
+        faint(primary, 0.35),
         faint(primary, 0.10),
         faint(secondary, 0.08),
         faint(secondary, 0.2),
     );
+    // A keycap waiting for keys breathes in the primary colour; a key just changed lands with
+    // a ring that fades. Without animations both hold still.
     format!(
-        "window.slipstream-settings .keymap button.key.on {{ background-color: {t}; \
-         border-color: rgba(255, 255, 255, 0.12); color: {ink}; }}
-         window.slipstream-settings .keymap button.key.glow {{ background-color: {}; \
-         border-color: {edge}; color: {p}; box-shadow: 0 0 10px {glow}; }}
-         window.slipstream-settings .keymap button.key.ring {{ border-color: {p}; \
-         box-shadow: 0 0 0 1px {p}; }}
-         window.slipstream-settings .keymap button.key.hit {{ background-color: {hit}; \
-         border-color: {s}; color: {s}; box-shadow: 0 0 0 1px {s}; }}
-         .swatch-key.on, .cap.on, .cap.tab.on {{ background-color: {t}; border-color: {t}; \
-         color: {ink}; }}
+        "@keyframes keys-listen {{ from {{ box-shadow: 0 0 0 1px {p}; }} \
+         to {{ box-shadow: 0 0 0 1px {p}, 0 0 14px {glow}; }} }}
+         @keyframes keys-landed {{ from {{ box-shadow: 0 0 0 3px {p}; }} \
+         to {{ box-shadow: 0 0 0 0 {lit}; }} }}
+         .cap.listening {{ border-color: {p}; color: {p}; background-color: {lit}; \
+         box-shadow: 0 0 0 1px {p}; animation: keys-listen 0.9s ease-in-out infinite alternate; }}
+         .cap.landed {{ animation: keys-landed 0.7s ease-out 1; }}
+         .cap.on {{ background-color: {t}; border-color: {t}; color: {ink}; }}
          .cap.hit {{ background-color: {hit}; border-color: {s}; color: {s}; }}
          .style-pick:checked .dot {{ border-color: {t}; background: {t}; }}
          .style-pick:checked .dot-ink {{ background: {ink}; }}
          .findbox:focus-within {{ border-color: {p}; }}
-         window.slipstream-settings button.find-toggle:checked {{ border-color: {p}; color: {p}; }}
-         .krow.lit {{ background: {lit}; }}
-         .krow.clash {{ background: {clash}; }}
-         .alert, .alert .row-sub, .row-sub.partner, .readout-text.clash {{ color: {s}; }}
-         .readout-text.lit {{ color: {p}; }}
-         .toast {{ background: {t}; color: {ink}; }}",
-        faint(primary, 0.07),
+         window.slipstream-settings button.find-toggle:checked, \
+         window.slipstream-settings button.only-mine:checked {{ border-color: {p}; color: {p}; }}
+         .card > .row.krow.lit, .card > .row.krow.lit:hover {{ background: {lit}; }}
+         .card > .row.krow.clash, .card > .row.krow.clash:hover {{ background: {clash}; }}
+         .alert, .alert .row-sub {{ color: {s}; }}"
     )
 }
 

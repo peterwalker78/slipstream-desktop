@@ -1,18 +1,13 @@
-//! Every key of the chosen style, and changing any of them. A block pinned above the list holds
-//! a find field, the held keys to look at and a keyboard map of what they do; the list below has
-//! a row for each thing the desktop does, and a change happens in its row: press the new keys,
-//! or pick a free key on the map. A key something else has offers to swap them or take it.
+//! Every key of the chosen style, and changing any of them where it's listed. Each key is a
+//! keycap: click it, or its row, and press the new keys there. A key something else has offers
+//! to swap them or take it, and the row then says what changed, with Undo.
 
 use slipstream_config::{KeyChange, KeyStyle};
 
 use super::key_list::{self, Key, Row, Rows, Verdict, held_label};
-use super::keymap::{self, Kind, MapKey};
 use super::*;
 
-/// The held keys the map offers first: the ones people reach for.
-const TABS: [&str; 4] = ["LOGO", "LOGO+SHIFT", "ALT", "CTRL+ALT"];
-
-/// The held keys a set can move to, besides the one it has.
+/// The held keys offered for a set, besides the one it has.
 const SET_HELD: [&str; 3] = ["LOGO", "ALT", "LOGO+CTRL"];
 
 /// A row, by its group and its place in the group.
@@ -23,24 +18,14 @@ struct State {
     style: KeyStyle,
     /// The list, or none without the compositor to ask.
     rows: Option<Rows>,
-    /// The keys held on the map, as the specification writes them.
-    layer: String,
     query: String,
     /// Finding by pressing keys rather than by name, and the keys pressed.
     by_keys: bool,
     found: Option<String>,
     only_mine: bool,
-    picked: Option<Picked>,
     changing: Option<Changing>,
-    /// The changes before the last one, for Undo.
-    undo: Option<Vec<KeyChange>>,
-}
-
-#[derive(Clone, PartialEq)]
-enum Picked {
-    Row(At),
-    /// A key on the map, as the specification writes it with its held keys.
-    Key(String),
+    /// What the last change did, said in the rows it changed.
+    said: Option<Said>,
 }
 
 #[derive(Clone)]
@@ -64,82 +49,55 @@ enum Stage {
     },
 }
 
+#[derive(Clone)]
+struct Said {
+    /// Each key changed, by id, with what its row says; none for every key at once.
+    lines: Vec<(String, String)>,
+    everything: Option<String>,
+    /// The changes before, for Undo.
+    before: Vec<KeyChange>,
+}
+
 pub struct Section {
     /// Itself, for its handlers to hold weakly.
     me: std::rc::Weak<Section>,
     store: Store,
     state: RefCell<State>,
-    /// In the page: a place kept for the pinned block, then the list.
     root: gtk::Box,
-    place: gtk::Box,
-    pinned: gtk::Box,
     list: gtk::Box,
-    heading: gtk::Label,
-    changed: gtk::Box,
-    changed_label: gtk::Label,
-    as_came: gtk::Label,
-    reset: gtk::Button,
     find: gtk::Entry,
     find_keys: gtk::Button,
     find_toggle: gtk::ToggleButton,
-    tabs: gtk::FlowBox,
-    readout: gtk::Box,
-    map: gtk::Grid,
-    toast: gtk::Box,
-    toast_text: gtk::Label,
-    toast_turn: Cell<u32>,
+    only_mine: gtk::ToggleButton,
+    reset: gtk::Button,
+    /// Under the bar: what putting every key back did, with Undo.
+    all_said: gtk::Box,
+    all_said_text: gtk::Label,
+    /// The keycap that shows the keys held while new ones are pressed.
+    live: RefCell<Option<gtk::Label>>,
+    /// The most keys held at once for a set, which it takes when they're let go.
+    peak: RefCell<String>,
+    /// Whether the change just made should land with a flash.
+    landing: Cell<bool>,
     scroll: RefCell<Option<gtk::Adjustment>>,
-    overlay: RefCell<gtk::glib::WeakRef<gtk::Overlay>>,
-    /// Each row in the list, to go to.
+    /// Each row in the list, by where it is.
     shown: RefCell<Vec<(At, gtk::Widget)>>,
     /// What to focus once the list is built again.
     focus_next: RefCell<Option<gtk::Widget>>,
-    /// Whether the list was filtered afresh, so its top should show under the pinned block.
-    to_top: Cell<bool>,
+    /// While the list is built again, focus passing nowhere isn't leaving it.
+    rendering: Cell<bool>,
     hooks: RefCell<Vec<Box<dyn Fn()>>>,
 }
 
 impl Section {
     pub fn new(store: &Store) -> Rc<Self> {
         let style = store.get().keys.style;
-        let heading = label("", "group-title");
-        heading.set_wrap(false);
-        let changed = gtk::Box::new(gtk::Orientation::Horizontal, 7);
-        changed.append(&marker());
-        let changed_label = label("", "group-title");
-        changed_label.set_wrap(false);
-        changed_label.add_css_class("changed-note");
-        changed.append(&changed_label);
-        let as_came = label("EVERY KEY AS IT CAME", "group-title");
-        as_came.set_wrap(false);
-        let only_mine = gtk::Switch::builder().valign(gtk::Align::Center).build();
-        let reset = gtk::Button::with_label("Put every key back");
-        let line = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(10)
-            .css_classes(["keys-heading", "row"])
-            .build();
-        line.append(&heading);
-        line.append(&changed);
-        line.append(&as_came);
-        let mine_label = label("Show only my changes", "mine-label");
-        mine_label.set_hexpand(true);
-        mine_label.set_xalign(1.0);
-        line.append(&mine_label);
-        line.append(&only_mine);
-        only_mine.update_relation(&[gtk::accessible::Relation::LabelledBy(&[mine_label
-            .upcast_ref::<gtk::Accessible>(
-        )])]);
-        line.append(&reset);
-
         let find = gtk::Entry::builder()
-            .placeholder_text("Find a key by what it does")
+            .placeholder_text("Find a shortcut")
             .hexpand(true)
             .css_classes(["find"])
             .build();
-        find.update_property(&[gtk::accessible::Property::Label(
-            "Find a key by what it does",
-        )]);
+        find.update_property(&[gtk::accessible::Property::Label("Find a shortcut")]);
         let find_keys = gtk::Button::builder()
             .hexpand(true)
             .visible(false)
@@ -153,9 +111,10 @@ impl Section {
         let find_toggle = gtk::ToggleButton::builder()
             .child(&toggle_inside)
             .focus_on_click(false)
-            .css_classes(["cap", "find-toggle"])
+            .valign(gtk::Align::Center)
+            .css_classes(["find-toggle"])
             .build();
-        find_toggle.set_tooltip_text(Some("Find a key by pressing it"));
+        find_toggle.set_tooltip_text(Some("Find a shortcut by pressing it"));
         let find_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
@@ -168,153 +127,110 @@ impl Section {
         find_box.append(&find_keys);
         find_box.append(&find_toggle);
 
-        let tabs = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .column_spacing(6)
-            .row_spacing(6)
-            .max_children_per_line(12)
-            .valign(gtk::Align::Center)
-            .build();
-        let readout = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .hexpand(true)
-            .halign(gtk::Align::End)
-            .css_classes(["readout"])
-            .build();
-        let holding = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
-            .css_classes(["holding"])
-            .build();
-        let while_holding = label("WHILE HOLDING", "group-title");
-        while_holding.set_wrap(false);
-        holding.append(&while_holding);
-        holding.append(&tabs);
-        holding.append(&readout);
-
-        let map = gtk::Grid::builder()
-            .column_homogeneous(true)
-            .row_homogeneous(true)
-            .css_classes(["keymap"])
-            .build();
-        map.update_property(&[gtk::accessible::Property::Label("Keyboard map")]);
-
-        let card = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(0)
-            .css_classes(["card", "keys-card"])
-            .build();
-        card.append(&find_box);
-        card.append(&holding);
-        card.append(&map);
-        card.append(&legend());
-
-        let pinned = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .css_classes(["pinned"])
-            .build();
-        pinned.append(&line);
-        pinned.append(&card);
-
-        let place = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let list = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        root.append(&place);
-        root.append(&list);
-
-        let toast_text = label("", "toast-text");
-        let undo = gtk::Button::with_label("Undo");
-        let toast = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(14)
+        let only_mine = gtk::ToggleButton::builder()
+            .label("Only changed")
             .visible(false)
-            .css_classes(["toast"])
+            .css_classes(["only-mine"])
             .build();
-        toast.append(&toast_text);
-        toast.append(&undo);
-        toast.update_property(&[gtk::accessible::Property::Label("Key changed")]);
+        let reset = gtk::Button::builder()
+            .label("Put every key back")
+            .visible(false)
+            .build();
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        buttons.append(&only_mine);
+        buttons.append(&reset);
+        let bar = row_box::RowBox::new(&find_box, &buttons);
+        bar.add_css_class("keys-bar");
+
+        let all_said_text = label("", "row-sub");
+        all_said_text.set_hexpand(true);
+        let all_undo = gtk::Button::with_label("Undo");
+        let all_said = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(10)
+            .visible(false)
+            .css_classes(["all-said"])
+            .build();
+        all_said.append(&all_said_text);
+        all_said.append(&all_undo);
+
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        root.append(&bar);
+        root.append(&all_said);
+        root.append(&list);
 
         let section = Rc::new_cyclic(|me| Section {
             me: me.clone(),
             store: store.clone(),
             state: RefCell::new(State {
                 style,
-                layer: TABS[0].to_string(),
                 ..State::default()
             }),
             root,
-            place,
-            pinned,
             list,
-            heading,
-            changed,
-            changed_label,
-            as_came,
-            reset: reset.clone(),
             find: find.clone(),
             find_keys: find_keys.clone(),
             find_toggle: find_toggle.clone(),
-            tabs,
-            readout,
-            map,
-            toast,
-            toast_text,
-            toast_turn: Cell::new(0),
+            only_mine: only_mine.clone(),
+            reset: reset.clone(),
+            all_said,
+            all_said_text,
+            live: RefCell::default(),
+            peak: RefCell::default(),
+            landing: Cell::new(false),
             scroll: RefCell::default(),
-            overlay: RefCell::default(),
             shown: RefCell::default(),
             focus_next: RefCell::default(),
-            to_top: Cell::new(false),
+            rendering: Cell::new(false),
             hooks: RefCell::default(),
         });
 
-        let me = Rc::downgrade(&section);
-        only_mine.connect_active_notify(move |switch| {
+        let me = section.weak();
+        only_mine.connect_toggled(move |toggle| {
             if let Some(me) = me.upgrade() {
-                me.state.borrow_mut().only_mine = switch.is_active();
-                me.to_top.set(true);
+                me.state.borrow_mut().only_mine = toggle.is_active();
                 me.render();
             }
         });
-        let me = Rc::downgrade(&section);
+        let me = section.weak();
         reset.connect_clicked(move |_| {
             if let Some(me) = me.upgrade() {
                 me.put_all_back();
             }
         });
-        let me = Rc::downgrade(&section);
+        let me = section.weak();
+        all_undo.connect_clicked(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.undo();
+            }
+        });
+        let me = section.weak();
         find.connect_changed(move |find| {
             if let Some(me) = me.upgrade() {
                 me.state.borrow_mut().query = find.text().trim().to_lowercase();
-                me.to_top.set(true);
                 me.render_list();
             }
         });
-        let me = Rc::downgrade(&section);
+        let me = section.weak();
         find_toggle.connect_toggled(move |toggle| {
             if let Some(me) = me.upgrade() {
                 me.find_by_keys(toggle.is_active());
             }
         });
-        let me = Rc::downgrade(&section);
+        let me = section.weak();
         find_keys.connect_clicked(move |_| {
             if let Some(me) = me.upgrade() {
                 me.find_toggle.set_active(false);
             }
         });
-        let me = Rc::downgrade(&section);
-        undo.connect_clicked(move |_| {
-            if let Some(me) = me.upgrade() {
-                me.undo();
-            }
-        });
+        section.listen_for_keys();
         section.reload();
         section.render();
         section
     }
 
-    /// The part of the page in the list's place.
+    /// The part of the page with the keys.
     pub fn widget(&self) -> &gtk::Box {
         &self.root
     }
@@ -324,140 +240,85 @@ impl Section {
         self.hooks.borrow_mut().push(Box::new(hook));
     }
 
-    /// `page` with the find field and map pinned at the top of the window while the list
-    /// scrolls under them, and room for the line that says what changed.
-    pub fn hold_in_place(self: &Rc<Self>, page: &gtk::Box) -> gtk::Widget {
-        let overlay = gtk::Overlay::new();
-        overlay.set_child(Some(page));
-        overlay.add_overlay(&self.pinned);
-        overlay.add_overlay(&self.toast);
-        *self.overlay.borrow_mut() = overlay.downgrade();
-        let me = Rc::downgrade(self);
-        overlay.connect_get_child_position(move |overlay, child| {
-            me.upgrade()?.position(overlay, child)
-        });
-
+    /// Keys pressed for a change or to find one, and the window's keys given back whenever the
+    /// page is left half way through.
+    fn listen_for_keys(&self) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let me = Rc::downgrade(self);
+        let me = self.weak();
         keys.connect_key_pressed(move |controller, key, keycode, state| {
             me.upgrade().map_or(gtk::glib::Propagation::Proceed, |me| {
                 me.key_pressed(controller, key, keycode, state)
             })
         });
-        overlay.add_controller(keys);
-
-        // Scrolling moves the pinned block along, and focus moving down the list keeps the
-        // focused row out from under it.
-        let me = Rc::downgrade(self);
-        overlay.connect_map(move |overlay| {
-            let Some(me) = me.upgrade() else { return };
-            if me.scroll.borrow().is_none()
-                && let Some(scroller) = overlay
-                    .ancestor(gtk::ScrolledWindow::static_type())
-                    .and_downcast::<gtk::ScrolledWindow>()
-            {
-                let adjustment = scroller.vadjustment();
-                let weak = overlay.downgrade();
-                adjustment.connect_value_changed(move |_| {
-                    if let Some(overlay) = weak.upgrade() {
-                        overlay.queue_allocate();
-                    }
-                });
-                *me.scroll.borrow_mut() = Some(adjustment);
-                if let Some(window) = overlay.root().and_downcast::<gtk::Window>() {
-                    let me = Rc::downgrade(&me);
-                    window.connect_focus_widget_notify(move |window| {
-                        if let (Some(me), Some(focus)) = (me.upgrade(), GtkWindowExt::focus(window))
-                            && focus.is_ancestor(&me.list)
-                        {
-                            // The whole row comes into sight, not just the part focused.
-                            let mut row = focus.clone();
-                            while !row.has_css_class("krow")
-                                && let Some(parent) = row.parent()
-                                && parent != *me.list.upcast_ref::<gtk::Widget>()
-                            {
-                                row = parent;
-                            }
-                            gtk::glib::idle_add_local_once(move || me.reveal(&row));
-                        }
-                    });
-                }
-            }
-        });
-        // Leaving the page stops any change half made, and gives the window's keys back.
-        let me = Rc::downgrade(self);
-        overlay.connect_unmap(move |_| {
+        let me = self.weak();
+        keys.connect_key_released(move |_, key, _, state| {
             if let Some(me) = me.upgrade() {
-                me.find_toggle.set_active(false);
-                if me.state.borrow().changing.is_some() {
-                    me.cancel();
-                }
+                me.key_released(key, state);
             }
         });
-        overlay.upcast()
-    }
+        self.root.add_controller(keys);
 
-    /// Where the pinned block and the toast go: the block in its place in the page until the
-    /// page scrolls past it, then held at the top until the list ends; the toast at the foot.
-    fn position(&self, overlay: &gtk::Overlay, child: &gtk::Widget) -> Option<gtk::gdk::Rectangle> {
-        let (top, seen) = self
-            .scroll
-            .borrow()
-            .as_ref()
-            .map_or((0.0, overlay.height() as f64), |it| {
-                (it.value(), it.page_size())
-            });
-        if child == self.pinned.upcast_ref::<gtk::Widget>() {
-            let place = self.place.compute_bounds(overlay)?;
-            let end = self.root.compute_bounds(overlay)?;
-            let width = place.width() as i32;
-            let (_, height, ..) = self.pinned.measure(gtk::Orientation::Vertical, width);
-            if self.place.height_request() != height {
-                let place = self.place.downgrade();
-                gtk::glib::idle_add_local_once(move || {
-                    if let Some(place) = place.upgrade() {
-                        place.set_height_request(height);
+        let me = self.weak();
+        self.root.connect_map(move |root| {
+            let Some(me) = me.upgrade() else { return };
+            if me.scroll.borrow().is_some() {
+                return;
+            }
+            if let Some(scroller) = root
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+            {
+                *me.scroll.borrow_mut() = Some(scroller.vadjustment());
+            }
+            // Focus leaving the row being changed, or the field keys are found in, stops them,
+            // so the keys typed elsewhere go where they're typed and the window never keeps the
+            // desktop's keys.
+            if let Some(window) = root.root().and_downcast::<gtk::Window>() {
+                let me = Rc::downgrade(&me);
+                window.connect_focus_widget_notify(move |window| {
+                    let Some(me) = me.upgrade() else { return };
+                    let Some(focus) = GtkWindowExt::focus(window) else {
+                        return;
+                    };
+                    if !me.rendering.get() {
+                        me.focus_moved(&focus);
                     }
                 });
             }
-            let lowest = (end.y() + end.height()) as f64 - height as f64;
-            let y = (top.min(lowest)).max(place.y() as f64);
-            return Some(gtk::gdk::Rectangle::new(
-                place.x() as i32,
-                y as i32,
-                width,
-                height,
-            ));
-        }
-        let (_, width, ..) = child.measure(gtk::Orientation::Horizontal, -1);
-        let width = width.min(overlay.width() - 32);
-        let (_, height, ..) = child.measure(gtk::Orientation::Vertical, width);
-        let y = (top + seen) as i32 - height - 18;
-        Some(gtk::gdk::Rectangle::new(
-            (overlay.width() - width) / 2,
-            y,
-            width,
-            height,
-        ))
+        });
+        let me = self.weak();
+        self.root.connect_unmap(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.stop_listening();
+            }
+        });
     }
 
-    /// Scrolls so `widget`, in the list, is clear of the pinned block and in sight.
-    fn reveal(&self, widget: &gtk::Widget) {
-        let Some(overlay) = self.overlay.borrow().upgrade() else {
-            return;
-        };
-        let (Some(adjustment), Some(bounds)) = (
-            self.scroll.borrow().clone(),
-            widget.compute_bounds(&overlay),
-        ) else {
-            return;
-        };
-        let cover = self.pinned.height() as f64 + 8.0;
-        let (y, height) = (bounds.y() as f64, bounds.height() as f64);
-        let (top, seen) = (adjustment.value(), adjustment.page_size());
-        if y < top + cover || y + height > top + seen {
-            adjustment.set_value(y - cover);
+    fn focus_moved(&self, focus: &gtk::Widget) {
+        let inside = |widget: &gtk::Widget| focus == widget || focus.is_ancestor(widget);
+        let changing = self.state.borrow().changing.as_ref().map(|it| it.at);
+        let row = changing.and_then(|at| {
+            self.shown
+                .borrow()
+                .iter()
+                .find(|(shown, _)| *shown == at)
+                .map(|(_, widget)| widget.clone())
+        });
+        if let Some(row) = row
+            && !inside(&row)
+        {
+            self.cancel();
+        }
+        if self.state.borrow().by_keys && !inside(self.find_keys.upcast_ref()) {
+            self.find_toggle.set_active(false);
+        }
+    }
+
+    fn stop_listening(&self) {
+        self.find_toggle.set_active(false);
+        if self.state.borrow().changing.is_some() {
+            self.cancel();
         }
     }
 
@@ -476,36 +337,32 @@ impl Section {
             let mut state = self.state.borrow_mut();
             state.style = style;
             state.changing = None;
-            state.picked = None;
             state.found = None;
-            state.layer = TABS[0].to_string();
-            state.undo = None;
+            state.said = None;
         }
-        self.toast.set_visible(false);
         self.reload();
         self.render();
     }
 
     fn render(&self) {
-        self.render_heading();
+        self.render_bar();
         self.render_find();
-        self.render_tabs();
-        self.render_readout();
-        self.render_map();
         self.render_list();
     }
 
-    fn render_heading(&self) {
-        let style = self.state.borrow().style;
-        let count = self.store.get().keys.changes_in(style).count();
-        self.heading.set_text(&style.label().to_uppercase());
-        self.changed.set_visible(count > 0);
-        self.as_came.set_visible(count == 0);
-        self.changed_label.set_text(&match count {
-            1 => "1 KEY CHANGED".to_string(),
-            count => format!("{count} KEYS CHANGED"),
-        });
-        self.reset.set_sensitive(count > 0);
+    fn render_bar(&self) {
+        let state = self.state.borrow();
+        let count = self.store.get().keys.changes_in(state.style).count();
+        self.only_mine.set_visible(count > 0 || state.only_mine);
+        self.reset.set_visible(count > 0);
+        // With neither button, the find field takes the whole line.
+        if let Some(buttons) = self.reset.parent() {
+            buttons.set_visible(count > 0 || state.only_mine);
+        }
+        let everything = state.said.as_ref().and_then(|said| said.everything.clone());
+        self.all_said.set_visible(everything.is_some());
+        self.all_said_text
+            .set_text(everything.as_deref().unwrap_or_default());
     }
 
     fn render_find(&self) {
@@ -515,18 +372,15 @@ impl Section {
         let inside = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let says = match (&state.found, state.rows.as_ref()) {
             (Some(found), Some(rows)) => {
-                inside.append(&cap(&keymap::cap(found), &[]));
+                inside.append(&cap(&key_list::cap(found), &[]));
                 match bind_at(rows, found) {
                     Some(bind) => {
                         row_of(rows, &bind.id).map_or(String::new(), |(_, row)| sentence(&row.does))
                     }
-                    None if is_kept(rows, found) => {
-                        "is kept for typing, screen readers and games".to_string()
-                    }
-                    None => "is free".to_string(),
+                    None => "Free".to_string(),
                 }
             }
-            _ => "Press the keys you want to look up. Esc stops.".to_string(),
+            _ => "Press the keys to look up. Esc stops.".to_string(),
         };
         let says = gtk::Label::builder()
             .label(&says)
@@ -536,295 +390,8 @@ impl Section {
         self.find_keys.set_child(Some(&inside));
     }
 
-    fn render_tabs(&self) {
-        while let Some(child) = self.tabs.first_child() {
-            self.tabs.remove(&child);
-        }
-        let state = self.state.borrow();
-        let mut ids: Vec<String> = TABS.iter().map(|tab| tab.to_string()).collect();
-        let mut marked: Vec<String> = Vec::new();
-        for row in state
-            .rows
-            .iter()
-            .flat_map(|rows| rows.groups.iter())
-            .flat_map(|g| &g.rows)
-        {
-            for key in row.keys.iter().filter(|key| key.changed && !key.off()) {
-                let held = held_of(key);
-                if !ids.contains(&held) && !held.is_empty() {
-                    ids.push(held.clone());
-                }
-                marked.push(held);
-            }
-        }
-        if !ids.contains(&state.layer) {
-            ids.push(state.layer.clone());
-        }
-        for id in ids {
-            let shown = match held_label(&id) {
-                held if held.is_empty() => "No key".to_string(),
-                held => held,
-            };
-            let mut classes = vec!["tab"];
-            if id == state.layer {
-                classes.push("on");
-            }
-            if marked.contains(&id) {
-                classes.push("moved");
-            }
-            let tab = cap(&shown, &classes);
-            let tab = gtk::Button::builder()
-                .child(&tab)
-                .css_classes(["tab-button"])
-                .halign(gtk::Align::Start)
-                .focus_on_click(false)
-                .build();
-            tab.update_property(&[gtk::accessible::Property::Label(&format!(
-                "While holding {shown}"
-            ))]);
-            let me = self.weak();
-            tab.connect_clicked(move |_| {
-                if let Some(me) = me.upgrade() {
-                    let mut state = me.state.borrow_mut();
-                    state.layer = id.clone();
-                    if matches!(state.picked, Some(Picked::Key(_))) {
-                        state.picked = None;
-                    }
-                    drop(state);
-                    me.render_tabs();
-                    me.render_readout();
-                    me.render_map();
-                }
-            });
-            self.tabs.append(&tab);
-            // The tab is the stop for Tab, not the place the list puts it in.
-            if let Some(holder) = tab.parent() {
-                holder.set_focusable(false);
-            }
-        }
-    }
-
-    fn render_readout(&self) {
-        while let Some(child) = self.readout.first_child() {
-            self.readout.remove(&child);
-        }
-        let state = self.state.borrow();
-        let (caps, text, class): (Vec<String>, String, &str) =
-            match (&state.changing, &state.picked) {
-                (Some(changing), _) => match &changing.stage {
-                    Stage::Clash { label, .. } => (
-                        vec![label.clone()],
-                        "is taken. Glowing keys are free.".into(),
-                        "clash",
-                    ),
-                    Stage::Listen(_) if changing.key.set => {
-                        (vec![], "Choose the key to hold, in the row.".into(), "lit")
-                    }
-                    Stage::Listen(_) => (
-                        vec![],
-                        "Pick a glowing key, or press the new keys.".into(),
-                        "lit",
-                    ),
-                },
-                (None, Some(Picked::Key(chord))) => {
-                    let rows = state.rows.as_ref();
-                    match rows.and_then(|rows| bind_at(rows, chord)) {
-                        Some(bind) => (
-                            vec![keymap::cap(chord)],
-                            rows.and_then(|rows| row_of(rows, &bind.id))
-                                .map_or(String::new(), |(_, row)| sentence(&row.does)),
-                            "",
-                        ),
-                        None if rows.is_some_and(|rows| is_kept(rows, chord)) => (
-                            vec![],
-                            "Kept for typing, screen readers and games.".into(),
-                            "muted",
-                        ),
-                        None => (vec![keymap::cap(chord)], "is free.".into(), "muted"),
-                    }
-                }
-                (None, Some(Picked::Row(at))) => {
-                    match state.rows.as_ref().and_then(|rows| row_at(rows, *at)) {
-                        Some(row) => (
-                            row.keys
-                                .iter()
-                                .filter(|key| !key.off())
-                                .map(|key| key.label.clone())
-                                .chain(row.fixed.iter().cloned())
-                                .collect(),
-                            sentence(&row.does),
-                            "",
-                        ),
-                        None => (vec![], String::new(), "muted"),
-                    }
-                }
-                (None, None) => (vec![], "Pick a key to see what it does.".into(), "muted"),
-            };
-        for shown in caps {
-            self.readout.append(&cap(&shown, &[]));
-        }
-        let text = label(&text, "readout-text");
-        if !class.is_empty() {
-            text.add_css_class(class);
-        }
-        text.set_wrap(false);
-        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        self.readout.append(&text);
-        self.readout
-            .update_property(&[gtk::accessible::Property::Label(&text.text())]);
-    }
-
-    fn render_map(&self) {
-        let me = self.weak();
-        let look = {
-            let state = self.state.borrow();
-            let looks: Vec<keymap::Look> = keymap::ROWS
-                .iter()
-                .flat_map(|keys| keys.iter())
-                .map(|map_key| self.look(&state, map_key))
-                .collect();
-            let mut looks = looks.into_iter();
-            move |_: &'static MapKey| looks.next().unwrap_or_default()
-        };
-        keymap::fill(&self.map, look, move |map_key| {
-            if let Some(me) = me.upgrade() {
-                me.map_pressed(map_key);
-            }
-        });
-    }
-
-    /// How `map_key` looks with the held keys on the map.
-    fn look(&self, state: &State, map_key: &MapKey) -> keymap::Look {
-        let mut look = keymap::Look::default();
-        match map_key.kind {
-            Kind::Inert => {
-                look.classes.push("inert");
-                look.says = map_key.legend.to_string();
-            }
-            Kind::Held => {
-                let held = state.layer.split('+').any(|part| part == map_key.name);
-                look.classes.push("held-key");
-                if held {
-                    look.classes.push("held");
-                    look.short = "held".to_string();
-                }
-                look.says = format!(
-                    "{}, {}",
-                    map_key.legend,
-                    if held { "held" } else { "not held" }
-                );
-            }
-            Kind::Key => {
-                let Some(rows) = state.rows.as_ref() else {
-                    return look;
-                };
-                let chord = chord(&state.layer, map_key.name);
-                let shown = keymap::cap(&chord);
-                let changing = state.changing.as_ref();
-                if let Some(bind) = bind_at(rows, &chord) {
-                    look.classes.push("on");
-                    if bind.moved {
-                        look.classes.push("moved");
-                    }
-                    look.short = bind.short.clone();
-                    let key = key_for(rows, &bind.id, &chord);
-                    look.locked = key.is_some_and(|key| key.locked);
-                    let does = row_of(rows, &bind.id)
-                        .map_or(String::new(), |(_, row)| sentence(&row.does));
-                    look.says = format!(
-                        "{shown}, {does}{}{}",
-                        if bind.moved { ", changed by you" } else { "" },
-                        if look.locked { ", always works" } else { "" }
-                    );
-                    let ringed = match (changing, &state.picked) {
-                        (Some(changing), _) => {
-                            bind.id == changing.key.id
-                                && (changing.key.set || changing.key.now == chord)
-                        }
-                        (None, Some(Picked::Row(at))) => row_at(rows, *at)
-                            .is_some_and(|row| row.keys.iter().any(|key| key.id == bind.id)),
-                        (None, Some(Picked::Key(picked))) => *picked == chord,
-                        (None, None) => false,
-                    };
-                    if ringed {
-                        look.classes.push("ring");
-                    }
-                } else if is_kept(rows, &chord) {
-                    look.classes.push("kept");
-                    look.says = format!("{shown}, kept for typing, screen readers and games");
-                } else {
-                    if changing.is_some_and(|changing| !changing.key.set) {
-                        look.classes.push("glow");
-                    }
-                    if state.picked == Some(Picked::Key(chord.clone())) {
-                        look.classes.push("ring");
-                    }
-                    look.says = format!("{shown}, free");
-                }
-                if let Some(Changing {
-                    stage: Stage::Clash { now, .. },
-                    ..
-                }) = changing
-                    && *now == chord
-                {
-                    look.classes.push("hit");
-                }
-            }
-        }
-        look
-    }
-
-    fn map_pressed(self: &Rc<Self>, map_key: &'static MapKey) {
-        let layer = self.state.borrow().layer.clone();
-        if map_key.kind == Kind::Held {
-            self.state.borrow_mut().layer = keymap::toggle_held(&layer, map_key.name);
-            self.render_tabs();
-            self.render_readout();
-            self.render_map();
-            return;
-        }
-        let chord = chord(&layer, map_key.name);
-        let changing = self.state.borrow().changing.clone();
-        match changing {
-            Some(changing) if !changing.key.set => self.attempt(&chord),
-            Some(_) => {}
-            None => {
-                self.state.borrow_mut().picked = Some(Picked::Key(chord.clone()));
-                self.render_readout();
-                self.render_map();
-                self.render_list();
-                self.go_to_key(&chord);
-            }
-        }
-    }
-
-    /// Scrolls the list to the row of the key `chord`, if it has one.
-    fn go_to_key(&self, chord: &str) {
-        let at = {
-            let state = self.state.borrow();
-            let rows = state.rows.as_ref();
-            rows.and_then(|rows| bind_at(rows, chord))
-                .and_then(|bind| rows.and_then(|rows| row_of(rows, &bind.id)))
-                .map(|(at, _)| at)
-        };
-        let widget = at.and_then(|at| {
-            self.shown
-                .borrow()
-                .iter()
-                .find(|(shown, _)| *shown == at)
-                .map(|(_, widget)| widget.clone())
-        });
-        if let Some(widget) = widget {
-            let me = self.weak();
-            gtk::glib::idle_add_local_once(move || {
-                if let Some(me) = me.upgrade() {
-                    me.reveal(&widget);
-                }
-            });
-        }
-    }
-
     fn render_list(&self) {
+        self.rendering.set(true);
         // The list is built again: the row with focus keeps it, and the list keeps its place.
         let focused = self
             .root
@@ -834,41 +401,40 @@ impl Section {
                 self.shown
                     .borrow()
                     .iter()
-                    .find(|(_, widget)| focus.is_ancestor(widget) || focus == *widget)
+                    .find(|(_, widget)| focus.is_ancestor(widget))
                     .map(|(at, _)| *at)
             });
-        let mut kept = self.scroll.borrow().as_ref().map(|it| it.value());
-        // A list filtered afresh starts just under the pinned block, not hidden beneath it.
-        if self.to_top.take()
-            && let Some(overlay) = self.overlay.borrow().upgrade()
-            && let Some(place) = self.place.compute_bounds(&overlay)
-        {
-            kept = kept.map(|kept| kept.min(place.y() as f64));
-        }
+        let kept = self.scroll.borrow().as_ref().map(|it| it.value());
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
         self.shown.borrow_mut().clear();
+        *self.live.borrow_mut() = None;
         self.fill_list();
+        self.landing.set(false);
         if let Some(at) = focused
             && self.focus_next.borrow().is_none()
         {
-            let pick = self
+            let again = self
                 .shown
                 .borrow()
                 .iter()
                 .find(|(shown, _)| *shown == at)
-                .and_then(|(_, widget)| widget.first_child());
-            *self.focus_next.borrow_mut() = pick;
+                .and_then(|(_, widget)| first_focusable(widget));
+            *self.focus_next.borrow_mut() = again;
         }
         let focus = self.focus_next.borrow_mut().take();
         let scroll = self.scroll.borrow().clone();
+        let me = self.weak();
         gtk::glib::idle_add_local_once(move || {
             if let (Some(scroll), Some(kept)) = (scroll, kept) {
                 scroll.set_value(kept);
             }
             if let Some(focus) = focus {
                 focus.grab_focus();
+            }
+            if let Some(me) = me.upgrade() {
+                me.rendering.set(false);
             }
         });
     }
@@ -891,21 +457,10 @@ impl Section {
             .filter(|_| state.by_keys)
             .and_then(|found| bind_at(rows, found))
             .map(|bind| bind.id.clone());
-        let partner = match &state.changing {
-            Some(Changing {
-                stage: Stage::Clash { other_id, .. },
-                ..
-            }) => Some(other_id.clone()),
-            _ => None,
-        };
         let mut any = false;
         for (g, group_rows) in rows.groups.iter().enumerate() {
             let wanted = |row: &Row, at: At| -> bool {
-                let busy = state.changing.as_ref().is_some_and(|c| c.at == at)
-                    || partner
-                        .as_ref()
-                        .is_some_and(|id| row.keys.iter().any(|key| key.id == *id));
-                if busy {
+                if state.changing.as_ref().is_some_and(|c| c.at == at) {
                     return true;
                 }
                 if state.only_mine && !row.keys.iter().any(|key| key.changed) {
@@ -940,7 +495,7 @@ impl Section {
             any = true;
             let card = group(&self.list, &group_rows.title);
             for (at, row) in changeable {
-                let widget = self.row_widget(&state, at, row, partner.as_deref());
+                let widget = self.row_widget(&state, at, row);
                 card.append(&widget);
                 self.shown.borrow_mut().push((at, widget));
             }
@@ -950,11 +505,10 @@ impl Section {
         }
         if !any {
             let text = match (&state.found, state.by_keys) {
-                (Some(found), true) if is_kept(rows, found) => format!(
-                    "{} is kept for typing, screen readers and games.",
-                    keymap::cap(found)
+                (Some(found), true) => format!(
+                    "Nothing in Slipstream uses {}, so it's free.",
+                    key_list::cap(found)
                 ),
-                (Some(found), true) => format!("Nothing uses {}. It's free.", keymap::cap(found)),
                 _ if state.only_mine => "You haven't changed any key in this style.".to_string(),
                 _ => format!("Nothing here does \u{201c}{}\u{201d}.", state.query),
             };
@@ -965,122 +519,116 @@ impl Section {
     }
 
     /// The row for what `row` does, at `at`: in the middle of a change, or as it is.
-    fn row_widget(&self, state: &State, at: At, row: &Row, partner: Option<&str>) -> gtk::Widget {
-        let outer = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["krow"])
-            .build();
-        match state.changing.as_ref().filter(|changing| changing.at == at) {
-            Some(changing) if changing.key.set => self.set_row(&outer, row, changing),
-            Some(changing) => match &changing.stage {
-                Stage::Listen(refused) => {
-                    self.listen_row(&outer, row, changing, refused.as_deref())
+    fn row_widget(&self, state: &State, at: At, row: &Row) -> gtk::Widget {
+        let (text, controls, classes): (gtk::Box, gtk::Box, &[&str]) =
+            match state.changing.as_ref().filter(|changing| changing.at == at) {
+                Some(changing) if changing.key.set => {
+                    let (text, controls) = self.set_row(row, changing);
+                    (text, controls, &["lit"])
                 }
-                Stage::Clash { .. } => self.clash_row(&outer, row, changing),
-            },
-            None => {
-                let picked = state.picked == Some(Picked::Row(at))
-                    || matches!(&state.picked, Some(Picked::Key(chord))
-                        if state.rows.as_ref().and_then(|rows| bind_at(rows, chord))
-                            .is_some_and(|bind| row.keys.iter().any(|key| key.id == bind.id)));
-                if picked {
-                    outer.add_css_class("lit");
+                Some(changing) => match &changing.stage {
+                    Stage::Listen(refused) => {
+                        let (text, controls) = self.listen_row(row, changing, refused.as_deref());
+                        (text, controls, &["lit"])
+                    }
+                    Stage::Clash { .. } => {
+                        let (text, controls) = self.clash_row(row, changing);
+                        (text, controls, &["clash"])
+                    }
+                },
+                None => {
+                    let (text, controls) = self.plain_row(state, at, row);
+                    (text, controls, &[])
                 }
-                let partner = partner.is_some_and(|id| row.keys.iter().any(|key| key.id == id));
-                self.plain_row(&outer, at, row, partner);
-            }
+            };
+        text.set_hexpand(true);
+        text.set_valign(gtk::Align::Center);
+        controls.set_valign(gtk::Align::Center);
+        controls.set_halign(gtk::Align::End);
+        let widget = row_box::RowBox::new(&text, &controls);
+        widget.add_css_class("krow");
+        for class in classes {
+            widget.add_css_class(class);
         }
-        fold_when_narrow(&outer)
+        widget.upcast()
     }
 
-    fn plain_row(&self, outer: &gtk::Box, at: At, row: &Row, partner: bool) {
-        let all_locked = row.keys.iter().all(|key| key.locked);
-        let sub = if partner {
-            Some(("This is the key in the way.".to_string(), "partner"))
-        } else if all_locked {
-            Some(("Always works, so you can always get out.".to_string(), ""))
-        } else if let Some(locked) = row.keys.iter().find(|key| key.locked) {
-            Some((
-                format!("{} always works, so you can always get out.", locked.label),
-                "",
-            ))
-        } else if row.does.starts_with("zoom the screen") {
-            Some(("Super and the scroll wheel zoom too.".to_string(), ""))
-        } else {
-            None
-        };
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    fn plain_row(&self, state: &State, at: At, row: &Row) -> (gtk::Box, gtk::Box) {
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let title_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let all_locked = row.keys.iter().all(|key| key.locked);
         if all_locked {
             title_line.append(&lock_icon());
         }
         title_line.append(&label(&sentence(&row.does), "row-title"));
         text.append(&title_line);
-        if let Some((sub, class)) = &sub {
-            let sub = label(sub, "row-sub");
-            if !class.is_empty() {
-                sub.add_css_class(class);
-            }
-            text.append(&sub);
-        }
-        let pick = gtk::Button::builder()
-            .child(&text)
-            .hexpand(true)
-            .css_classes(["row-pick"])
-            .build();
-        pick.update_property(&[gtk::accessible::Property::Label(&sentence(&row.does))]);
-        let me = self.weak();
-        pick.connect_clicked(move |_| {
-            if let Some(me) = me.upgrade() {
-                me.pick_row(at);
-            }
-        });
-        outer.append(&pick);
 
-        if let Some(first) = row.keys.iter().find(|key| !key.locked) {
-            let change = gtk::Button::with_label("Change");
-            change.add_css_class("hov");
-            change.update_property(&[gtk::accessible::Property::Label(&format!(
-                "Change the keys for {}",
-                row.does
-            ))]);
-            let (me, key) = (self.weak(), first.clone());
-            change.connect_clicked(move |_| {
+        let said = state.said.as_ref().and_then(|said| {
+            said.lines
+                .iter()
+                .find(|(id, _)| row.keys.iter().any(|key| key.id == *id))
+                .map(|(_, text)| text.clone())
+        });
+        let changed: Vec<&Key> = row.keys.iter().filter(|key| key.changed).collect();
+        if let Some(said) = said {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            let words = label(&said, "row-sub");
+            words.add_css_class("said");
+            line.append(&words);
+            let undo = gtk::Button::builder()
+                .label("Undo")
+                .valign(gtk::Align::Center)
+                .css_classes(["undo"])
+                .build();
+            let me = self.weak();
+            undo.connect_clicked(move |_| {
                 if let Some(me) = me.upgrade() {
-                    me.start(at, &key);
+                    me.undo();
                 }
             });
-            outer.append(&change);
+            line.append(&undo);
+            text.append(&line);
+        } else if all_locked {
+            text.append(&label(
+                "Always works, so you can always get out.",
+                "row-sub",
+            ));
+        } else if let Some(locked) = row.keys.iter().find(|key| key.locked) {
+            text.append(&label(
+                &format!("{} always works, so you can always get out.", locked.label),
+                "row-sub",
+            ));
+        } else if !changed.is_empty() {
+            let was: Vec<&str> = changed.iter().map(|key| key.was_label.as_str()).collect();
+            let did = match changed.iter().all(|key| key.off()) {
+                true => "You turned it off",
+                false => "You changed it",
+            };
+            text.append(&label(
+                &format!("{did}. It came as {}.", was.join(" and ")),
+                "row-sub",
+            ));
+        } else if row.does.starts_with("zoom the screen") {
+            text.append(&label("Super and the scroll wheel zoom too.", "row-sub"));
         }
-        let changed: Vec<&Key> = row.keys.iter().filter(|key| key.changed).collect();
+
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         if !changed.is_empty() {
-            let was = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let was_label = label("was", "row-sub");
-            was_label.set_wrap(false);
-            was.append(&was_label);
-            for key in &changed {
-                was.append(&cap(&key.was_label, &["was"]));
-            }
-            outer.append(&was);
             let back = gtk::Button::with_label("Put back");
+            let was: Vec<&str> = changed.iter().map(|key| key.was_label.as_str()).collect();
+            back.set_tooltip_text(Some(&format!("Back to {}", was.join(" and "))));
             let (me, keys) = (
                 self.weak(),
                 changed.iter().map(|k| (*k).clone()).collect::<Vec<_>>(),
             );
-            let does = row.does.clone();
             back.connect_clicked(move |_| {
                 if let Some(me) = me.upgrade() {
-                    me.put_back(&does, &keys);
+                    me.put_back(&keys);
                 }
             });
-            outer.append(&back);
+            controls.append(&back);
         }
-        let caps = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
-            .css_classes(["caps"])
-            .build();
+        let caps = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         for fixed in &row.fixed {
             if fixed == "Super" {
                 let tap = label("tap", "row-sub");
@@ -1089,8 +637,14 @@ impl Section {
             }
             caps.append(&cap(fixed, &[]));
         }
+        let landed = self.landing.get()
+            && state
+                .said
+                .as_ref()
+                .and_then(|said| said.lines.first())
+                .is_some_and(|(id, _)| row.keys.iter().any(|key| key.id == *id));
         for key in &row.keys {
-            let shown = if key.off() { "Off" } else { &key.label };
+            let shown = shown(key);
             let mut classes = Vec::new();
             if key.changed {
                 classes.push("moved");
@@ -1098,18 +652,24 @@ impl Section {
             if key.off() {
                 classes.push("off");
             }
+            if landed && key.changed {
+                classes.push("landed");
+            }
             if key.locked {
-                let locked = cap(shown, &classes);
+                let locked = cap(&shown, &classes);
                 locked.prepend(&lock_icon());
                 caps.append(&locked);
                 continue;
             }
+            // Clicking another key while one listens moves to it, rather than leaving the row.
             let button = gtk::Button::builder()
-                .child(&cap(shown, &classes))
+                .child(&cap(&shown, &classes))
+                .valign(gtk::Align::Center)
+                .focus_on_click(false)
                 .css_classes(["cap-button"])
                 .build();
-            let says = format!("Change {shown}");
-            button.set_tooltip_text(Some(&says));
+            let says = format!("Change {shown}, {}", row.does);
+            button.set_tooltip_text(Some("Click, then press the new keys"));
             button.update_property(&[gtk::accessible::Property::Label(&says)]);
             let (me, key) = (self.weak(), key.clone());
             button.connect_clicked(move |_| {
@@ -1119,118 +679,124 @@ impl Section {
             });
             caps.append(&button);
         }
-        outer.append(&caps);
-    }
+        controls.append(&caps);
 
-    fn listen_row(&self, outer: &gtk::Box, row: &Row, changing: &Changing, refused: Option<&str>) {
-        outer.add_css_class("lit");
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        let ask = gtk::Button::builder()
-            .label(format!("Press the new keys for {}", row.does))
-            .css_classes(["listen"])
-            .build();
-        text.append(&ask);
-        text.append(&say_or_refuse("Or pick a glowing key on the map.", refused));
-        text.set_hexpand(true);
-        outer.append(&text);
-        if !changing.key.off() {
-            let off = gtk::Button::with_label("Turn it off");
-            let me = self.weak();
-            off.connect_clicked(move |_| {
+        // A click anywhere on the row changes its first key, as its keycap does.
+        if let Some(first) = row.keys.iter().find(|key| !key.locked) {
+            let click = gtk::GestureClick::new();
+            let (me, key) = (self.weak(), first.clone());
+            click.connect_released(move |click, _, _, _| {
                 if let Some(me) = me.upgrade() {
-                    me.turn_off();
+                    click.set_state(gtk::EventSequenceState::Claimed);
+                    me.start(at, &key);
                 }
             });
-            outer.append(&off);
+            text.add_controller(click);
+            text.set_cursor_from_name(Some("pointer"));
         }
-        outer.append(&self.cancel_button());
-        let caps = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        caps.append(&cap(&shown(&changing.key), &[]));
-        caps.append(&arrow());
-        caps.append(&cap("…", &["new"]));
-        outer.append(&caps);
-        *self.focus_next.borrow_mut() = Some(ask.upcast());
+        (text, controls)
     }
 
-    fn set_row(&self, outer: &gtk::Box, row: &Row, changing: &Changing) {
-        outer.add_css_class("lit");
-        let key = &changing.key;
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        text.set_hexpand(true);
-        text.append(&label(
-            &format!("Hold which key for {}?", row.does),
-            "row-title",
-        ));
-        let note = if key.was_label.contains("← → ↑ ↓") {
-            "The four arrows move together."
-        } else if key.was_label.contains("1–9") {
-            "All nine numbers move together."
+    fn listen_row(
+        &self,
+        row: &Row,
+        changing: &Changing,
+        refused: Option<&str>,
+    ) -> (gtk::Box, gtk::Box) {
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.append(&label(&sentence(&row.does), "row-title"));
+        let hint = if changing.key.off() {
+            "Press the new keys."
         } else {
-            "These keys move together."
+            "Press the new keys, or Backspace to turn it off."
         };
+        text.append(&say_or_refuse(hint, refused));
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        controls.append(&self.cancel_button());
+        let (button, live) = listening_cap("Press keys…");
+        let me = self.weak();
+        button.connect_clicked(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.cancel();
+            }
+        });
+        button.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Press the new keys for {}",
+            row.does
+        ))]);
+        controls.append(&button);
+        *self.live.borrow_mut() = Some(live);
+        *self.focus_next.borrow_mut() = Some(button.upcast());
+        (text, controls)
+    }
+
+    fn set_row(&self, row: &Row, changing: &Changing) -> (gtk::Box, gtk::Box) {
+        let key = &changing.key;
+        let together = together(key);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.append(&label(&sentence(&row.does), "row-title"));
+        let hint = format!("Hold the keys to use with {together}, then let go. Or pick some.");
         let refused = match &changing.stage {
             Stage::Listen(refused) => refused.as_deref(),
             Stage::Clash { .. } => None,
         };
-        text.append(&say_or_refuse(note, refused));
-        outer.append(&text);
-        outer.append(&self.cancel_button());
+        text.append(&say_or_refuse(&hint, refused));
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        controls.append(&self.cancel_button());
         let held = held_of(key);
         let mut offered: Vec<String> = SET_HELD.iter().map(|held| held.to_string()).collect();
         if !key.off() && !offered.contains(&held) {
             offered.push(held.clone());
         }
-        let options = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let mut first: Option<gtk::Widget> = None;
         for option in offered {
             let now = !key.off() && option == held;
             let shown = held_label(&option);
             let button = gtk::Button::builder()
                 .child(&cap(&shown, if now { &["on"] } else { &[] }))
+                .valign(gtk::Align::Center)
                 .css_classes(["cap-button"])
                 .build();
-            button.update_property(&[gtk::accessible::Property::Label(&format!("Hold {shown}"))]);
-            if now || first.is_none() {
-                first = Some(button.clone().upcast());
-            }
+            button.update_property(&[gtk::accessible::Property::Label(&format!(
+                "Hold {shown} with {together}"
+            ))]);
             let me = self.weak();
             button.connect_clicked(move |_| {
                 if let Some(me) = me.upgrade() {
                     me.attempt(&option);
                 }
             });
-            options.append(&button);
+            controls.append(&button);
         }
-        options.append(&label("+", "row-sub"));
-        let together = key
-            .was_label
-            .replace(&format!("{}+", held_label(&key.was)), "");
-        options.append(&cap(&together, &[]));
-        outer.append(&options);
-        *self.focus_next.borrow_mut() = first;
+        let (button, live) = listening_cap(&format!("…+{together}"));
+        let me = self.weak();
+        button.connect_clicked(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.cancel();
+            }
+        });
+        button.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Hold the new keys for {}",
+            row.does
+        ))]);
+        controls.append(&button);
+        *self.live.borrow_mut() = Some(live);
+        *self.focus_next.borrow_mut() = Some(button.upcast());
+        (text, controls)
     }
 
-    fn clash_row(&self, outer: &gtk::Box, row: &Row, changing: &Changing) {
+    fn clash_row(&self, row: &Row, changing: &Changing) -> (gtk::Box, gtk::Box) {
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let Stage::Clash {
             label: taken,
             other_does,
             ..
         } = &changing.stage
         else {
-            return;
+            return (text, controls);
         };
-        outer.add_css_class("clash");
         let other = sentence(other_does);
-        let inside = gtk::Box::new(gtk::Orientation::Vertical, 9);
-        inside.set_hexpand(true);
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let title = label(&sentence(&row.does), "row-title");
-        title.set_hexpand(true);
-        top.append(&title);
-        top.append(&cap(&shown(&changing.key), &[]));
-        top.append(&arrow());
-        top.append(&cap(taken, &["hit"]));
-        inside.append(&top);
+        text.append(&label(&sentence(&row.does), "row-title"));
         let alert = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(7)
@@ -1244,7 +810,7 @@ impl Section {
             .wrap(true)
             .xalign(0.0)
             .label(format!(
-                "{} already belongs to <b>{}</b>.",
+                "{} already does <b>{}</b>.",
                 gtk::glib::markup_escape_text(taken),
                 gtk::glib::markup_escape_text(&other)
             ))
@@ -1252,9 +818,9 @@ impl Section {
             .build();
         alert.append(&said);
         alert.update_property(&[gtk::accessible::Property::Label(&format!(
-            "{taken} already belongs to {other}."
+            "{taken} already does {other}."
         ))]);
-        inside.append(&alert);
+        text.append(&alert);
         let choices = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let mut first: Option<gtk::Widget> = None;
         if !changing.key.off() {
@@ -1285,23 +851,21 @@ impl Section {
             }
         });
         choices.append(&retry);
-        choices.set_hexpand(true);
-        let cancel = self.cancel_button();
-        cancel.set_halign(gtk::Align::End);
-        inside.append(&row_box::RowBox::new(&choices, &cancel));
-        outer.append(&inside);
+        text.append(&choices);
+        controls.append(&self.cancel_button());
+        controls.append(&cap(&shown(&changing.key), &[]));
+        controls.append(&arrow());
+        controls.append(&cap(taken, &["hit"]));
         *self.focus_next.borrow_mut() = first;
+        (text, controls)
     }
 
     fn cancel_button(&self) -> gtk::Button {
-        let inside = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        inside.append(&gtk::Label::new(Some("Cancel")));
-        inside.append(&cap("Esc", &["small"]));
         let cancel = gtk::Button::builder()
-            .child(&inside)
-            .css_classes(["text-button"])
+            .label("Cancel")
+            .valign(gtk::Align::Center)
             .build();
-        cancel.update_property(&[gtk::accessible::Property::Label("Cancel")]);
+        cancel.set_tooltip_text(Some("Esc"));
         let me = self.weak();
         cancel.connect_clicked(move |_| {
             if let Some(me) = me.upgrade() {
@@ -1315,48 +879,25 @@ impl Section {
         self.me.clone()
     }
 
-    fn pick_row(&self, at: At) {
-        {
-            let mut state = self.state.borrow_mut();
-            if let Some(key) = state
-                .rows
-                .as_ref()
-                .and_then(|rows| row_at(rows, at))
-                .and_then(|row| row.keys.first())
-            {
-                let held = held_of(key);
-                if !held.is_empty() {
-                    state.layer = held;
-                }
-            }
-            state.picked = Some(Picked::Row(at));
-        }
-        self.render();
-    }
-
     /// Starts changing `key`, in the row at `at`.
     fn start(&self, at: At, key: &Key) {
         if key.locked {
             return;
         }
         self.find_toggle.set_active(false);
+        let was_changing = self.state.borrow().changing.is_some();
         {
             let mut state = self.state.borrow_mut();
-            let held = held_of(key);
-            if !held.is_empty() {
-                state.layer = held;
-            }
-            state.picked = None;
             state.changing = Some(Changing {
                 at,
                 key: key.clone(),
                 stage: Stage::Listen(None),
             });
+            state.said = None;
         }
+        self.peak.borrow_mut().clear();
         // While keys are pressed for it the window takes every key, Slipstream's own included.
-        if !key.set
-            && let Some(toplevel) = toplevel(&self.root)
-        {
+        if !was_changing && let Some(toplevel) = toplevel(&self.root) {
             toplevel.inhibit_system_shortcuts(None::<&gtk::gdk::Event>);
         }
         self.render();
@@ -1378,6 +919,7 @@ impl Section {
         if let Some(changing) = self.state.borrow_mut().changing.as_mut() {
             changing.stage = Stage::Listen(refused);
         }
+        self.peak.borrow_mut().clear();
         self.render();
     }
 
@@ -1391,22 +933,23 @@ impl Section {
             (state.style, changing)
         };
         let key = &changing.key;
-        let name = sentence(&self.does_at(changing.at));
         match key_list::check(style, &key.id, &key.was, now) {
             None => self.listen_again(Some(
                 "Keys can't be checked, because Slipstream isn't installed.".to_string(),
             )),
             Some(Verdict::Refused(why)) => self.listen_again(Some(why)),
-            Some(Verdict::Ok {
-                now,
-                label,
-                warning,
-            }) => {
-                let said = match warning.is_empty() {
-                    true => format!("{name} is now {label}."),
-                    false => format!("{name} is now {label}. {warning}"),
+            Some(Verdict::Ok { now, warning, .. }) => {
+                let mut said = match key.off() {
+                    true => "Back on, with new keys.".to_string(),
+                    false => format!("It was {}.", key.label),
                 };
-                self.commit(&[(key.id.clone(), key.was.clone(), now)], &said);
+                if !warning.is_empty() {
+                    said = format!("{said} {warning}");
+                }
+                self.commit(
+                    &[(key.id.clone(), key.was.clone(), now)],
+                    vec![(key.id.clone(), said)],
+                );
             }
             Some(Verdict::Clash {
                 now,
@@ -1447,14 +990,32 @@ impl Section {
         let key = &changing.key;
         let name = sentence(&self.does_at(changing.at));
         let other = sentence(other_does);
-        let (theirs, said) = match swap {
+        let (theirs, lines) = match swap {
             true => (
                 key.now.clone(),
-                format!("Swapped: {name} is {label}, {other} is {}.", key.label),
+                vec![
+                    (
+                        key.id.clone(),
+                        format!("Swapped with {other}, which is {} now.", key.label),
+                    ),
+                    (
+                        other_id.clone(),
+                        format!("Swapped with {name}, which is {label} now."),
+                    ),
+                ],
             ),
             false => (
                 String::new(),
-                format!("{name} is now {label}. {other} has no key."),
+                vec![
+                    (
+                        key.id.clone(),
+                        format!("Taken from {other}, which has no key now."),
+                    ),
+                    (
+                        other_id.clone(),
+                        format!("{name} took {label}, so this has no key."),
+                    ),
+                ],
             ),
         };
         self.commit(
@@ -1462,7 +1023,7 @@ impl Section {
                 (key.id.clone(), key.was.clone(), now.clone()),
                 (other_id.clone(), other_was.clone(), theirs),
             ],
-            &said,
+            lines,
         );
     }
 
@@ -1474,12 +1035,14 @@ impl Section {
         if key.off() {
             return;
         }
-        let name = sentence(&self.does_at(changing.at));
-        let said = format!("{name} is off. {} is free for your apps.", key.label);
-        self.commit(&[(key.id.clone(), key.was.clone(), String::new())], &said);
+        let said = format!("Turned off. {} reaches your apps now.", key.label);
+        self.commit(
+            &[(key.id.clone(), key.was.clone(), String::new())],
+            vec![(key.id.clone(), said)],
+        );
     }
 
-    fn put_back(&self, does: &str, keys: &[Key]) {
+    fn put_back(&self, keys: &[Key]) {
         let style = self.state.borrow().style;
         let before = self.store.get().keys.changes;
         self.store.change(|settings| {
@@ -1488,8 +1051,12 @@ impl Section {
             }
         });
         let was: Vec<&str> = keys.iter().map(|key| key.was_label.as_str()).collect();
-        let said = format!("{} is back on {}.", sentence(does), was.join(" and "));
-        self.changed(&said, before);
+        let lines = keys
+            .iter()
+            .map(|key| (key.id.clone(), format!("Back on {}.", was.join(" and "))))
+            .take(1)
+            .collect();
+        self.changed(lines, None, before);
     }
 
     fn put_all_back(&self) {
@@ -1497,11 +1064,15 @@ impl Section {
         let before = self.store.get().keys.changes;
         self.store
             .change(|settings| settings.keys.put_all_back(style));
-        self.changed("Every key is back as it came.", before);
+        self.changed(
+            Vec::new(),
+            Some("Every key is back as it came.".to_string()),
+            before,
+        );
     }
 
-    /// Moves each `(id, was, now)`, then says `said`.
-    fn commit(&self, moves: &[(String, String, String)], said: &str) {
+    /// Moves each `(id, was, now)`, and says `lines` in the rows changed.
+    fn commit(&self, moves: &[(String, String, String)], lines: Vec<(String, String)>) {
         let style = self.state.borrow().style;
         let before = self.store.get().keys.changes;
         self.store.change(|settings| {
@@ -1509,55 +1080,54 @@ impl Section {
                 settings.keys.change_key(style, id, was, now);
             }
         });
-        self.changed(said, before);
+        self.changed(lines, None, before);
     }
 
-    /// After a change: the window's keys back, the list read again, and a toast that can undo
-    /// it, back to `before`.
-    fn changed(&self, said: &str, before: Vec<KeyChange>) {
-        let was_changing = self.state.borrow_mut().changing.take().is_some();
-        if was_changing {
+    /// After a change: the window's keys back, the list read again, and what changed said where
+    /// it happened, with Undo back to `before`.
+    fn changed(
+        &self,
+        lines: Vec<(String, String)>,
+        everything: Option<String>,
+        before: Vec<KeyChange>,
+    ) {
+        let was_changing = self.state.borrow_mut().changing.take();
+        if was_changing.is_some() {
             self.give_keys_back();
         }
-        self.state.borrow_mut().undo = Some(before);
+        let announced = everything
+            .clone()
+            .or_else(|| lines.first().map(|(_, text)| text.clone()));
+        self.state.borrow_mut().said = Some(Said {
+            lines,
+            everything,
+            before,
+        });
+        self.landing.set(true);
         self.reload();
         self.render();
-        self.show_toast(said);
+        if let Some(announced) = announced {
+            self.root
+                .announce(&announced, gtk::AccessibleAnnouncementPriority::Medium);
+        }
         for hook in self.hooks.borrow().iter() {
             hook();
         }
     }
 
     fn undo(&self) {
-        let Some(before) = self.state.borrow_mut().undo.take() else {
+        let Some(said) = self.state.borrow_mut().said.take() else {
             return;
         };
         self.store
-            .change(move |settings| settings.keys.changes = before);
-        self.toast.set_visible(false);
+            .change(move |settings| settings.keys.changes = said.before);
         self.reload();
         self.render();
+        self.root
+            .announce("Undone.", gtk::AccessibleAnnouncementPriority::Medium);
         for hook in self.hooks.borrow().iter() {
             hook();
         }
-    }
-
-    fn show_toast(&self, said: &str) {
-        self.toast_text.set_text(said);
-        self.toast.set_visible(true);
-        self.toast
-            .update_property(&[gtk::accessible::Property::Label(said)]);
-        let turn = self.toast_turn.get() + 1;
-        self.toast_turn.set(turn);
-        let me = self.weak();
-        let lasts = if said.len() > 60 { 14 } else { 9 };
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(lasts), move || {
-            if let Some(me) = me.upgrade()
-                && me.toast_turn.get() == turn
-            {
-                me.toast.set_visible(false);
-            }
-        });
     }
 
     fn does_at(&self, at: At) -> String {
@@ -1581,9 +1151,6 @@ impl Section {
             let mut state = self.state.borrow_mut();
             state.by_keys = on;
             state.found = None;
-            if !on && matches!(state.picked, Some(Picked::Key(_))) {
-                state.picked = None;
-            }
         }
         if let Some(toplevel) = toplevel(&self.root) {
             match on {
@@ -1598,17 +1165,25 @@ impl Section {
         };
     }
 
-    fn found(&self, spec: String) {
-        {
-            let mut state = self.state.borrow_mut();
-            state.layer = spec
-                .rsplit_once('+')
-                .map_or(String::new(), |(held, _)| held.to_string());
-            state.picked = Some(Picked::Key(spec.clone()));
-            state.found = Some(spec);
-        }
-        self.to_top.set(true);
-        self.render();
+    /// Shows the keys held while new ones are pressed for a change.
+    fn show_held(&self, held: &str) {
+        let Some(live) = self.live.borrow().clone() else {
+            return;
+        };
+        let set = self
+            .state
+            .borrow()
+            .changing
+            .as_ref()
+            .filter(|changing| changing.key.set)
+            .map(|changing| together(&changing.key));
+        let text = match (held.is_empty(), set) {
+            (true, Some(together)) => format!("…+{together}"),
+            (true, None) => "Press keys…".to_string(),
+            (false, Some(together)) => format!("{}+{together}", held_label(held)),
+            (false, None) => format!("{}+…", held_label(held)),
+        };
+        live.set_text(&text.to_uppercase());
     }
 
     fn key_pressed(
@@ -1626,10 +1201,8 @@ impl Section {
                 self.cancel();
                 return Stop;
             }
-            if changing.key.set {
-                return Proceed;
-            }
-            // While a clash is shown, the keys that move between its choices still do.
+            // While a clash is shown, or a set's keys are offered, the keys that move between the
+            // choices still do.
             let moving = [
                 K::Tab,
                 K::ISO_Left_Tab,
@@ -1644,16 +1217,33 @@ impl Section {
                     | gtk::gdk::ModifierType::ALT_MASK
                     | gtk::gdk::ModifierType::SUPER_MASK,
             );
-            if matches!(changing.stage, Stage::Clash { .. }) && only_shift && moving.contains(&key)
-            {
+            let choosing = matches!(changing.stage, Stage::Clash { .. }) || changing.key.set;
+            if choosing && only_shift && moving.contains(&key) {
                 return Proceed;
+            }
+            let held = held_with(key, state, true);
+            if changing.key.set {
+                if held.is_empty() {
+                    return Stop;
+                }
+                if is_modifier_key(key) {
+                    let peak = union(&self.peak.borrow(), &held);
+                    *self.peak.borrow_mut() = peak;
+                    self.show_held(&held);
+                } else {
+                    // A set's own key pressed with the held keys: those are the ones.
+                    self.peak.borrow_mut().clear();
+                    self.attempt(&held);
+                }
+                return Stop;
             }
             if is_plain(key, K::BackSpace, state) {
                 self.turn_off();
                 return Stop;
             }
-            if let Some(spec) = pressed(controller, key, keycode, state) {
-                self.attempt(&spec);
+            match pressed(controller, key, keycode, state) {
+                Some(spec) => self.attempt(&spec),
+                None => self.show_held(&held),
             }
             return Stop;
         }
@@ -1669,46 +1259,65 @@ impl Section {
         }
         Proceed
     }
+
+    fn key_released(&self, key: gtk::gdk::Key, state: gtk::gdk::ModifierType) {
+        let Some(changing) = self.state.borrow().changing.clone() else {
+            return;
+        };
+        if !matches!(changing.stage, Stage::Listen(_)) || !is_modifier_key(key) {
+            return;
+        }
+        let held = held_with(key, state, false);
+        self.show_held(&held);
+        // A set takes the keys held once they're all let go.
+        if changing.key.set && held.is_empty() {
+            let peak = std::mem::take(&mut *self.peak.borrow_mut());
+            if !peak.is_empty() {
+                self.attempt(&peak);
+            }
+        }
+    }
+
+    fn found(&self, spec: String) {
+        self.state.borrow_mut().found = Some(spec);
+        self.render_find();
+        self.render_list();
+    }
 }
 
-/// `outer`'s row laid out to fold in a narrow window. Its first child is its text, its last its
-/// keys and any between are buttons: the keys go beside the buttons or below them, and both go
-/// beside the text or below it, as the other pages' rows do.
-fn fold_when_narrow(outer: &gtk::Box) -> gtk::Widget {
-    let mut parts = Vec::new();
-    while let Some(child) = outer.first_child() {
-        outer.remove(&child);
-        parts.push(child);
+/// A keycap that listens: it shows the keys held as they're pressed.
+fn listening_cap(text: &str) -> (gtk::Button, gtk::Label) {
+    let live = gtk::Label::new(Some(&text.to_uppercase()));
+    let face = gtk::Box::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["cap", "listening"])
+        .build();
+    face.append(&live);
+    let button = gtk::Button::builder()
+        .child(&face)
+        .valign(gtk::Align::Center)
+        .css_classes(["cap-button"])
+        .build();
+    (button, live)
+}
+
+/// The keycap to focus in a row built again, or its first button: focus stays where it was.
+fn first_focusable(widget: &gtk::Widget) -> Option<gtk::Widget> {
+    find_button(widget, true).or_else(|| find_button(widget, false))
+}
+
+fn find_button(widget: &gtk::Widget, keycap: bool) -> Option<gtk::Widget> {
+    if widget.is::<gtk::Button>() && (!keycap || widget.has_css_class("cap-button")) {
+        return Some(widget.clone());
     }
-    let classes = outer.css_classes();
-    let Some((text, controls)) = parts.split_first() else {
-        return outer.clone().upcast();
-    };
-    let row: gtk::Widget = match controls.split_last() {
-        None => {
-            outer.append(text);
-            outer.clone().upcast()
+    let mut child = widget.first_child();
+    while let Some(inside) = child {
+        if let Some(found) = find_button(&inside, keycap) {
+            return Some(found);
         }
-        Some((keys, buttons)) => {
-            let control: gtk::Widget = match buttons.is_empty() {
-                true => keys.clone(),
-                false => {
-                    let beside = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                    for button in buttons {
-                        beside.append(button);
-                    }
-                    keys.set_halign(gtk::Align::End);
-                    row_box::RowBox::new(&beside, keys).upcast()
-                }
-            };
-            control.set_valign(gtk::Align::Center);
-            row_box::RowBox::new(text, &control).upcast()
-        }
-    };
-    for class in classes {
-        row.add_css_class(&class);
+        child = inside.next_sibling();
     }
-    row
+    None
 }
 
 /// A keycap, as in the shortcut sheet.
@@ -1758,17 +1367,16 @@ fn say_or_refuse(calm: &str, refused: Option<&str>) -> gtk::Widget {
     }
 }
 
-/// A button for one way out of a clash, with what it means beside its name.
+/// A button for one way out of a clash, with what it means under its name.
 fn choice(name: &str, means: &str) -> gtk::Button {
-    let inside = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let name_label = gtk::Label::new(Some(name));
+    let inside = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    let name_label = gtk::Label::builder().label(name).xalign(0.0).build();
     name_label.add_css_class("choice-name");
     inside.append(&name_label);
-    let means_label = label(means, "choice-means");
-    inside.append(&means_label);
+    inside.append(&label(means, "choice-means"));
     let button = gtk::Button::builder()
         .child(&inside)
-        .css_classes(["text-button"])
+        .css_classes(["choice"])
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&format!(
         "{name}: {means}"
@@ -1804,46 +1412,15 @@ fn fixed_block(rows: &[&Row]) -> gtk::Widget {
             line.append(&cap(fixed, &[]));
         }
         columns.append(&line);
+        if let Some(holder) = line.parent() {
+            holder.set_focusable(false);
+        }
     }
     block.append(&columns);
     block.upcast()
 }
 
-/// What the colours and marks on the map mean.
-fn legend() -> gtk::Widget {
-    let legend = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(20)
-        .css_classes(["map-legend"])
-        .build();
-    let item = |swatch: gtk::Widget, words: &str| {
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 7);
-        line.append(&swatch);
-        line.append(&label(words, "row-sub"));
-        line
-    };
-    let swatch = |classes: &[&str]| {
-        let swatch = gtk::Box::builder()
-            .css_classes(["swatch-key"])
-            .valign(gtk::Align::Center)
-            .build();
-        for class in classes {
-            swatch.add_css_class(class);
-        }
-        swatch
-    };
-    legend.append(&item(swatch(&["on"]).upcast(), "In use"));
-    legend.append(&item(swatch(&["on", "moved"]).upcast(), "Changed by you"));
-    legend.append(&item(swatch(&["free"]).upcast(), "Free"));
-    legend.append(&item(
-        swatch(&["kept"]).upcast(),
-        "Kept for typing, screen readers and games",
-    ));
-    legend.append(&item(lock_icon().upcast(), "Always works"));
-    legend.upcast()
-}
-
-/// What a key shows when it's being changed: its keys, or that it's off.
+/// What a key shows: its keys, or that it's off.
 fn shown(key: &Key) -> String {
     match key.off() {
         true => "Off".to_string(),
@@ -1851,12 +1428,10 @@ fn shown(key: &Key) -> String {
     }
 }
 
-/// `held` and `name` together, as the specification writes them.
-fn chord(held: &str, name: &str) -> String {
-    match held.is_empty() {
-        true => name.to_string(),
-        false => format!("{held}+{name}"),
-    }
+/// The keys of a set that stay as they are, such as `← → ↑ ↓` or `1–9`.
+fn together(key: &Key) -> String {
+    key.was_label
+        .replace(&format!("{}+", held_label(&key.was)), "")
 }
 
 /// The keys held for `key`, as the specification writes them: all of a set's keys, or those
@@ -1871,18 +1446,53 @@ fn held_of(key: &Key) -> String {
     }
 }
 
+/// The held keys as the specification writes them, as they are once `key` is pressed, or let go
+/// when not `down`.
+fn held_with(key: gtk::gdk::Key, state: gtk::gdk::ModifierType, down: bool) -> String {
+    use gtk::gdk::ModifierType as M;
+    let mut mask = state;
+    let own = match key.name().as_deref().unwrap_or_default() {
+        name if name.starts_with("Super") || name.starts_with("Hyper") => M::SUPER_MASK,
+        name if name.starts_with("Control") => M::CONTROL_MASK,
+        name if name.starts_with("Alt") || name.starts_with("Meta") => M::ALT_MASK,
+        name if name.starts_with("Shift") => M::SHIFT_MASK,
+        _ => M::empty(),
+    };
+    match down {
+        true => mask.insert(own),
+        false => mask.remove(own),
+    }
+    let parts: Vec<&str> = [
+        (M::SUPER_MASK, "LOGO"),
+        (M::CONTROL_MASK, "CTRL"),
+        (M::ALT_MASK, "ALT"),
+        (M::SHIFT_MASK, "SHIFT"),
+    ]
+    .into_iter()
+    .filter(|(bit, _)| mask.contains(*bit))
+    .map(|(_, part)| part)
+    .collect();
+    parts.join("+")
+}
+
+/// Both sets of held keys together, in the specification's order.
+fn union(one: &str, other: &str) -> String {
+    ["LOGO", "CTRL", "ALT", "SHIFT"]
+        .into_iter()
+        .filter(|part| one.split('+').chain(other.split('+')).any(|it| it == *part))
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+fn is_modifier_key(key: gtk::gdk::Key) -> bool {
+    key.name().is_some_and(|name| is_modifier(&name))
+}
+
 fn bind_at<'a>(rows: &'a Rows, chord: &str) -> Option<&'a key_list::Bind> {
     let (held, name) = chord.rsplit_once('+').unwrap_or(("", chord));
     rows.binds
         .iter()
         .find(|bind| bind.held == held && bind.key == name)
-}
-
-fn is_kept(rows: &Rows, chord: &str) -> bool {
-    let (held, name) = chord.rsplit_once('+').unwrap_or(("", chord));
-    rows.kept
-        .iter()
-        .any(|(kept_held, kept_name)| kept_held == held && kept_name == name)
 }
 
 fn row_at(rows: &Rows, (g, r): At) -> Option<&Row> {
@@ -1899,15 +1509,6 @@ fn row_of<'a>(rows: &'a Rows, id: &str) -> Option<(At, &'a Row)> {
             .find(|(_, row)| row.keys.iter().any(|key| key.id == id))
             .map(|(r, row)| ((g, r), row))
     })
-}
-
-/// The key `id` that `chord` belongs to.
-fn key_for<'a>(rows: &'a Rows, id: &str, chord: &str) -> Option<&'a Key> {
-    rows.groups
-        .iter()
-        .flat_map(|group| &group.rows)
-        .flat_map(|row| &row.keys)
-        .find(|key| key.id == id && (key.set || key.now == chord))
 }
 
 /// Whether `row` has `query` in what it does or in its keys.
@@ -1941,12 +1542,22 @@ mod tests {
     }
 
     #[test]
-    fn a_key_is_shown_on_the_map_under_the_keys_held_for_it() {
-        assert_eq!(held_of(&key("close", "ALT+F4", false)), "ALT");
+    fn a_set_offers_the_keys_held_with_it_and_keeps_the_rest() {
         assert_eq!(held_of(&key("focus", "LOGO+CTRL", true)), "LOGO+CTRL");
+        assert_eq!(held_of(&key("close", "ALT+F4", false)), "ALT");
         assert_eq!(held_of(&key("screenshot", "Print", false)), "");
-        assert_eq!(chord("", "Print"), "Print");
-        assert_eq!(chord("LOGO", "f"), "LOGO+f");
+        let focus = Key {
+            was_label: "Super+← → ↑ ↓".into(),
+            ..key("focus", "LOGO", true)
+        };
+        assert_eq!(together(&focus), "← → ↑ ↓");
+    }
+
+    #[test]
+    fn keys_held_together_are_counted_once_in_order() {
+        assert_eq!(union("CTRL", "LOGO"), "LOGO+CTRL");
+        assert_eq!(union("LOGO+ALT", "ALT"), "LOGO+ALT");
+        assert_eq!(union("", "SHIFT"), "SHIFT");
     }
 
     #[test]

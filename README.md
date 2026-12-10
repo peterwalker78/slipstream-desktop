@@ -70,7 +70,7 @@ Prefer falling green code? Settings → Appearance → Effects swaps the light f
 
 **Bullet time.** One shortcut tips the whole desktop back, with every workspace laid out in front of you and a letter on each window, and everything slows to a quarter of its speed while you look. Press a letter to land on that window. On a touchpad, swipe up with three fingers.
 
-- **Keys your hands already know.** Windows' keys from the start, or a Mac's or Omarchy's habits instead, and every hint on screen follows your choice. Change any key that gets in your way, on a keyboard map that shows what every key does, and give any app keys of its own in Settings.
+- **Keys your hands already know.** Windows' keys from the start, or a Mac's or Omarchy's habits instead, and every hint on screen follows your choice. Change any key that gets in your way, right where Settings lists it, and give any app keys of its own.
 - **Tiling that isn't all or nothing.** Hold Super+T and pick an arrangement - floating, grid, centre, wide, spotlight - from pictures of your own windows, which move as you choose. A floating workspace floats every window on it, new ones too, with a title bar on any app that doesn't draw its own.
 - **An explorer that answers.** Tap Super and type an app, a setting, a file, `15% of 80`, `5 km in miles` or `:fire`.
 - **One window that stays in view.** Super+W docks the window you're in to the bar as a pane of glass, on every workspace.

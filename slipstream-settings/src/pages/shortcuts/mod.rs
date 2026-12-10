@@ -2,7 +2,6 @@
 
 mod changing;
 mod key_list;
-mod keymap;
 mod own;
 
 use slipstream_config::KeyStyle;
@@ -39,7 +38,7 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
     page.append(&own_group);
     page.append(&plugin_group);
     own::fill_app_shortcuts(&group(&page, "Apps' own shortcuts"), store);
-    keys.hold_in_place(&page)
+    page.upcast()
 }
 
 /// The three styles side by side, as one choice: each with what it's like, and how many keys
@@ -54,6 +53,9 @@ fn styles(
         .homogeneous(true)
         .css_classes(["card", "styles"])
         .build();
+    // The summaries fill their cards to the same height, without the card growing to fill a
+    // short page.
+    card.set_vexpand(false);
     let chosen = store.get().keys.style;
     let mut first: Option<gtk::ToggleButton> = None;
     let notes: Rc<RefCell<Vec<(KeyStyle, gtk::Box, gtk::Label)>>> = Rc::default();

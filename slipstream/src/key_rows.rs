@@ -11,10 +11,8 @@
 //!   `NOW` is empty when it's turned off. The labels are the keycaps, now and as the style has
 //!   them. `FLAGS` is `-`, or a comma-separated list of `set`, `locked` and `changed`.
 //! - `fixed CAP`: a key of the row that never changes, such as a tapped Super or a swipe.
-//! - `bind HELD KEY SHORT MOVED ID`: a key in force, for the keyboard map: the keys held with
-//!   it, the key's name, a word or two for what it does, `1` when it was moved, and the `ID` of
-//!   its row's key.
-//! - `kept HELD KEY`: a key on the map kept for typing aids, screen readers and games.
+//! - `bind HELD KEY ID`: a key in force, to find by pressing it: the keys held with it, the
+//!   key's name, and the `ID` of its row's key.
 //!
 //! `slipstream --check-change STYLE ID WAS NOW` judges moving one key, or a set, to `NOW`:
 //!
@@ -31,99 +29,6 @@ use crate::changed_keys::{self, alias, is_locked};
 use crate::keys::{self, Action, Binding, Mods};
 use crate::sheet;
 use crate::shortcuts::trigger::{self, Refusal, Trigger};
-
-/// The keys on the Settings app's keyboard map, by name.
-const MAP_KEYS: &[&str] = &[
-    "Escape",
-    "Insert",
-    "Caps_Lock",
-    "F1",
-    "F2",
-    "F3",
-    "F4",
-    "F5",
-    "F6",
-    "F7",
-    "F8",
-    "F9",
-    "F10",
-    "F11",
-    "F12",
-    "Print",
-    "Delete",
-    "grave",
-    "1",
-    "2",
-    "3",
-    "4",
-    "5",
-    "6",
-    "7",
-    "8",
-    "9",
-    "0",
-    "minus",
-    "equal",
-    "BackSpace",
-    "Home",
-    "Tab",
-    "q",
-    "w",
-    "e",
-    "r",
-    "t",
-    "y",
-    "u",
-    "i",
-    "o",
-    "p",
-    "bracketleft",
-    "bracketright",
-    "backslash",
-    "Prior",
-    "a",
-    "s",
-    "d",
-    "f",
-    "g",
-    "h",
-    "j",
-    "k",
-    "l",
-    "semicolon",
-    "apostrophe",
-    "Return",
-    "Next",
-    "z",
-    "x",
-    "c",
-    "v",
-    "b",
-    "n",
-    "m",
-    "comma",
-    "period",
-    "slash",
-    "End",
-    "space",
-    "Left",
-    "Down",
-    "Up",
-    "Right",
-];
-
-/// Every combination of held keys that has Ctrl, Alt or Super in it.
-fn held_combinations() -> Vec<Mods> {
-    (0..16u8)
-        .map(|bits| Mods {
-            logo: bits & 1 != 0,
-            ctrl: bits & 2 != 0,
-            alt: bits & 4 != 0,
-            shift: bits & 8 != 0,
-        })
-        .filter(|mods| mods.logo || mods.ctrl || mods.alt)
-        .collect()
-}
 
 /// A key as a keycap: `Super+⏎`, `Alt+F4`.
 fn cap(mods: Mods, key: Keysym) -> String {
@@ -274,26 +179,15 @@ pub fn rows(keys: &Keys, style: KeyStyle) -> String {
         }
     }
     for binding in &in_force.bindings {
-        let moved = in_force.moved.contains(&(binding.mods, binding.key));
         line(&[
             "bind",
             &trigger::held_spec(binding.mods),
             &xkb::keysym_get_name(binding.key),
-            binding.action.short(),
-            if moved { "1" } else { "0" },
             &binding
                 .action
                 .set()
                 .map_or_else(|| binding.action.id(), str::to_string),
         ]);
-    }
-    for held in held_combinations() {
-        for name in MAP_KEYS {
-            let key = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
-            if keys::is_reserved_in(style, held, key) {
-                line(&["kept", &trigger::held_spec(held), name]);
-            }
-        }
     }
     text
 }
@@ -527,8 +421,7 @@ mod tests {
         assert!(rows.contains("\tlocked\n"));
         assert!(rows.contains("fixed\tSuper\n"));
         assert!(rows.contains("fixed\t3 fingers ← →\n"));
-        assert!(rows.contains("bind\tALT\tF4\tclose\t0\tclose\n"));
-        assert!(rows.contains("kept\tCTRL\tspace\n"));
+        assert!(rows.contains("bind\tALT\tF4\tclose\n"));
     }
 
     #[test]
@@ -542,7 +435,7 @@ mod tests {
             "{rows}"
         );
         assert!(rows.contains("key\tfocus\tLOGO\tALT+LOGO\tSuper+Alt+← → ↑ ↓\t"));
-        assert!(rows.contains("bind\tLOGO\tc\tclose\t1\tclose\n"));
+        assert!(rows.contains("bind\tLOGO\tc\tclose\n"));
         assert!(!rows.contains("bind\tALT\tF4\t"));
         // The shortcut sheet follows too.
         let bindings = changed_keys::in_force(&keys).bindings;
