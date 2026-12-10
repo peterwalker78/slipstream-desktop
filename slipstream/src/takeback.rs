@@ -207,6 +207,24 @@ impl Slipstream {
         self.seat.keyboard_shortcuts_inhibited()
     }
 
+    /// Whether Slipstream's own settings app holds the keys, which it does only while new keys
+    /// are pressed for a shortcut or to find one.
+    pub fn own_settings_holds_keys(&self) -> bool {
+        self.shortcuts_inhibited()
+            && self
+                .seat
+                .get_keyboard()
+                .and_then(|keyboard| keyboard.current_focus())
+                .and_then(|focus| focus.wl_surface().map(|surface| surface.into_owned()))
+                .and_then(|surface| surface.client())
+                .and_then(|client| {
+                    client
+                        .get_data::<crate::state::ClientState>()
+                        .map(|data| data.own_settings)
+                })
+                .unwrap_or(false)
+    }
+
     fn tell_taken(&mut self, window: &Window, root: &WlSurface, taken: Taken) {
         if !self.takeback.first_time(root, taken) {
             return;

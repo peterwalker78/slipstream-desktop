@@ -38,6 +38,11 @@ impl Peer {
         self.settled.then_some(self.exe.as_deref()).flatten()
     }
 
+    /// Whether it runs `program`, a path as the kernel resolves it.
+    pub fn runs(&self, program: &Path) -> bool {
+        self.exe.as_deref() == Some(program)
+    }
+
     /// What to call it on a card: the executable's own name, never the whole path.
     pub fn name(&self) -> Option<String> {
         self.exe

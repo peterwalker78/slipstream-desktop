@@ -378,6 +378,9 @@ impl Slipstream {
             .is_some_and(|window| self.is_fullscreen(&window));
         // An app holding the shortcuts gets Super on its own too.
         let inhibited = self.shortcuts_inhibited();
+        // Slipstream's own settings app, holding the keys to change one, gets the keys that work
+        // whatever holds the keyboard too, so that Super+L can be chosen rather than lock.
+        let always_working = !self.own_settings_holds_keys();
         let tap_allowed = keys::taps_super(self.settings.keys.style)
             && !let_go
             && !gamescope_focused
@@ -503,6 +506,7 @@ impl Slipstream {
                 // holding the shortcuts included: anyone who needs the zoom to read the screen
                 // needs it there too. They only change how the screen is drawn.
                 if pressed
+                    && always_working
                     && let Some(Action::Zoom(step)) = keys::action_for(&state.bindings, mods, key)
                 {
                     state.keys.suppressed_keys.push(key);
@@ -525,7 +529,10 @@ impl Slipstream {
                 }
                 // Super+L locks whatever holds the keys: the share picker, the cards and bullet
                 // time all take keys before bindings, and locking closes each of them.
-                if pressed && keys::action_for(&state.bindings, mods, key) == Some(Action::Lock) {
+                if pressed
+                    && always_working
+                    && keys::action_for(&state.bindings, mods, key) == Some(Action::Lock)
+                {
                     state.keys.suppressed_keys.push(key);
                     return FilterResult::Intercept(Some(KeyUse::Action(Action::Lock)));
                 }

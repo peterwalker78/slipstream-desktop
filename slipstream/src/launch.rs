@@ -239,6 +239,29 @@ fn settings_app() -> Option<Vec<String>> {
         .or_else(|| first_installed(&[&[SETTINGS_APP]]))
 }
 
+/// The program Slipstream's settings app runs from, as the kernel names it: the one beside this
+/// compositor, else the one on `PATH`, as `settings_app` picks. Looked up once.
+pub fn settings_program() -> Option<&'static Path> {
+    static PROGRAM: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PROGRAM
+        .get_or_init(|| {
+            let beside = std::env::current_exe()
+                .ok()
+                .map(|exe| exe.with_file_name(SETTINGS_APP));
+            let on_path = std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|dir| dir.join(SETTINGS_APP));
+            beside
+                .into_iter()
+                .chain(on_path)
+                .find(|path| executable(path))
+                .and_then(|path| std::fs::canonicalize(path).ok())
+        })
+        .as_deref()
+}
+
 /// Starts an app's command from its desktop entry, `id`. Terminal apps open inside a terminal.
 pub fn app(id: &str, exec: &[String], in_terminal: bool, done: Done) -> Result<(), Failure> {
     again(id, exec, in_terminal, None, done)

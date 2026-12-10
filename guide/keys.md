@@ -110,7 +110,7 @@ Any key in your style can change. In Settings → Shortcuts, click a key, or the
 - **What you changed shows.** A changed key has its corner folded over, here and in Super+/, and its line says what it came as, with Put back. Only changed lists just those, and Put every key back undoes them all. After any change, Undo takes it back.
 - **Each style keeps its own changes.** Switch style and back, and they're there again.
 
-Super+L and the zoom keys work whatever holds the keyboard, Settings included, so pressing them while Settings listens locks the screen or zooms rather than choosing them.
+Super+L and the zoom keys work whatever holds the keyboard, except while Settings is listening for new keys, so they can be chosen there too.
 
 ## Your own shortcuts
 

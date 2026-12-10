@@ -838,6 +838,22 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_that_always_work_reach_only_slipstreams_own_settings_app() {
+        // A client is Slipstream's settings app only when the kernel names the very program
+        // Slipstream would start for it: a name alone, or a program elsewhere, isn't it.
+        let (ours, _theirs) = UnixStream::pair().expect("a socket pair");
+        if !this_process_is_unconfined() {
+            return;
+        }
+        let peer = unsandboxed_peer(&ours).expect("this process can be looked at");
+        let own =
+            std::fs::canonicalize(std::env::current_exe().expect("a program")).expect("its path");
+        assert!(peer.runs(&own));
+        assert!(!peer.runs(&own.with_file_name("slipstream-settings")));
+        assert!(!peer.runs(Path::new("slipstream-settings")));
+    }
+
+    #[test]
     fn only_the_portal_captures() {
         let peer = |portal| Peer {
             pid: 4242,

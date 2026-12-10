@@ -1198,6 +1198,10 @@ pub struct ClientState {
     /// one whose executable anyone could rewrite — none of which can be asked about, because
     /// there is nothing to name and nothing safe to remember.
     pub asks_as: Option<(String, std::path::PathBuf)>,
+    /// Whether the client is Slipstream's own settings app, proven outside a sandbox and running
+    /// the program Slipstream would start for it: while it holds the keys to change one, even the
+    /// keys that work whatever holds the keyboard reach it, so they can be chosen.
+    pub own_settings: bool,
 }
 
 impl ClientState {
@@ -1214,6 +1218,9 @@ impl ClientState {
             may_control_clipboard: clipboard::client_may_control(peer.as_ref()),
             may_type: crate::ime::client_may_type(peer.as_ref()),
             unsandboxed: peer.is_some(),
+            own_settings: peer.as_ref().is_some_and(|peer| {
+                crate::launch::settings_program().is_some_and(|program| peer.runs(program))
+            }),
             ..Self::default()
         }
     }
