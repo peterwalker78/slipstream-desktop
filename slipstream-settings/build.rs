@@ -154,6 +154,7 @@ const PARTS: &[(&str, &[&str])] = &[
             "power",
             "logind",
             "session",
+            "autostart",
             "record_writer",
             "restore",
             "resume",

@@ -35,21 +35,7 @@ pub fn parse(
     desktops: &[String],
     installed: impl Fn(&str) -> bool,
 ) -> Option<App> {
-    let mut in_entry = false;
-    let mut fields: HashMap<&str, &str> = HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_entry = line == "[Desktop Entry]";
-            continue;
-        }
-        if !in_entry || line.starts_with('#') {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once('=') {
-            fields.entry(key.trim()).or_insert(value.trim());
-        }
-    }
+    let fields = entry_fields(text);
     let get = |key: &str| fields.get(key).copied();
     let yes = |key: &str| get(key) == Some("true");
     let list = |key: &str| get(key).map(split_list).unwrap_or_default();
@@ -92,7 +78,27 @@ pub fn parse(
     })
 }
 
-fn split_list(value: &str) -> Vec<String> {
+/// The keys of a desktop entry's `[Desktop Entry]` group, the first of each winning.
+pub(crate) fn entry_fields(text: &str) -> HashMap<&str, &str> {
+    let mut in_entry = false;
+    let mut fields: HashMap<&str, &str> = HashMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry || line.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            fields.entry(key.trim()).or_insert(value.trim());
+        }
+    }
+    fields
+}
+
+pub(crate) fn split_list(value: &str) -> Vec<String> {
     value
         .split(';')
         .map(str::trim)
@@ -176,7 +182,7 @@ pub fn run_query(query: &str, home: &Path, is_program: impl Fn(&Path) -> bool) -
 
 /// Splits an `Exec` line into words, honouring quotes, and drops the field codes that would
 /// have been files or URLs.
-fn command(exec: &str, name: &str, icon: Option<&str>) -> Vec<String> {
+pub(crate) fn command(exec: &str, name: &str, icon: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
     for word in split_args(exec) {
         match word.as_str() {
@@ -235,7 +241,7 @@ pub fn application_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-fn current_desktops() -> Vec<String> {
+pub(crate) fn current_desktops() -> Vec<String> {
     std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_else(|_| "Slipstream".to_string())
         .split(':')
