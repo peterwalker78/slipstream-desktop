@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-rc.6 - 2026-12-14
+
+The key list moves to Super+K, workspaces can live on F1–F9, and Slipstream runs on systems without systemd, Alpine included.
+
+**Upgrading:** a package comes with your next system update. Otherwise run the install command again, and it installs over the old one. Your settings carry over as they are, and the new version starts when you next log in.
+
+- **Every key is on Super+K now,** in every style, where it was Super+/ in the Windows and Mac styles. On German, Italian and Nordic keyboards `/` needs Shift, and Super+Shift+7 already sends a window to workspace 7, so Super+/ couldn't be pressed there. A letter is the same keys on every keyboard. If you had moved the key list to keys of your own, it stays there.
+- **Workspaces on F1–F9.** In Settings › Shortcuts, the rows for going to and sending to a workspace offer number keys or F-keys, for keyboards where the number row needs Shift, or hands that prefer them.
+- **Any key can be yours if you choose it.** A key you change may now take keys kept for typing aids, screen readers, games and apps, such as Super+Space, and Settings warns you first that they won't reach those any more. Slipstream's own keys still never use them, and the keys that switch to a text console and the kernel's emergency keys can never be shortcuts.
+- **A card when the keyboard layout changes,** naming the layout you're on now, whether you switched with Alt+Shift, a click on the bar, or a key your system sets up.
+- **Apps at login without systemd.** On systems run by OpenRC, runit, s6 or busybox init, Slipstream starts the apps in your autostart folders itself. Settings › Session › Apps at login can leave out the ones other programs add, so only your own in `~/.config/autostart` start.
+- **D-Bus without systemd.** Where nothing set up the session bus's address, Slipstream finds the bus your service manager started, and only starts one of its own when there is none.
+- **Alpine Linux:** the install script sets up the lock screen's password check the way Alpine's own lock screens do it.
+- **Sound keeps working after Settings has been opened many times.** Each visit to the Sound page left a small helper running, and after enough of them PipeWire turned new apps away, so nothing could play sound.
+
 ## 1.0.0-rc.5 - 2026-12-10
 
 Change any of Slipstream's own keys, right where Settings lists them, and set how fast your touchpad scrolls.
