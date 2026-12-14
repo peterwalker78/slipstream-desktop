@@ -142,4 +142,16 @@ if [ -r "$packaged_conf" ] && grep -qx 'default=\*' "$packaged_conf"; then
     fi
 fi
 
+# Apps find each other over the session's D-Bus. systemd's login points
+# DBUS_SESSION_BUS_ADDRESS at the user's bus in XDG_RUNTIME_DIR; where nothing did, a bus already
+# listening there (one a user service manager started) is pointed at the same way, and where there
+# is no bus at all, Slipstream runs inside one of its own for the length of the session.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    elif command -v dbus-run-session >/dev/null 2>&1; then
+        exec dbus-run-session -- "$bin" --session >"$log" 2>&1
+    fi
+fi
+
 exec "$bin" --session >"$log" 2>&1
