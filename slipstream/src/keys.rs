@@ -196,7 +196,7 @@ impl Action {
             Action::Zoom(Step::Off) => "stop zooming",
             Action::ClipboardHistory => "clipboard history",
             Action::ToggleFloating => "float the window, or tile it",
-            Action::SwitchFloatingFocus => "keyboard between floating and tiled",
+            Action::SwitchFloatingFocus => "move focus between floating and tiled windows",
         }
     }
 
@@ -1023,7 +1023,7 @@ pub fn checked(bindings: Vec<Binding>, style: KeyStyle) -> Vec<Binding> {
         .collect()
 }
 
-const F_KEYS: [Keysym; 12] = [
+pub const F_KEYS: [Keysym; 12] = [
     Keysym::F1,
     Keysym::F2,
     Keysym::F3,
@@ -1056,6 +1056,31 @@ const MODIFIER_KEYS: [Keysym; 9] = [
 pub fn is_reserved_in(style: KeyStyle, mods: Mods, key: Keysym) -> bool {
     let launcher = mods == MOD && key == Keysym::space && !taps_super(style);
     is_reserved(mods, key) && !launcher
+}
+
+/// Why no shortcut may ever take these keys, not even one a person chooses, as a sentence naming
+/// them by `label`; `None` for any other keys. The rest of `is_reserved` covers keys only Slipstream's
+/// own defaults stay off: a person who doesn't use what they belong to may take them.
+pub fn never_shortcut(mods: Mods, key: Keysym, label: &str) -> Option<String> {
+    if mods.ctrl && mods.alt && F_KEYS.contains(&key) {
+        return Some(format!(
+            "{label} switches to a text console, so it can't be a shortcut."
+        ));
+    }
+    if mods.alt && (key == Keysym::Sys_Req || key == Keysym::Print) {
+        return Some(format!(
+            "{label} is the kernel's emergency key, so it can't be a shortcut."
+        ));
+    }
+    if key == Keysym::Caps_Lock {
+        return Some(format!(
+            "{label} is kept for Caps Lock and Awake, so it can't be a shortcut."
+        ));
+    }
+    if MODIFIER_KEYS.contains(&key) {
+        return Some(format!("{label} only works held with another key."));
+    }
+    None
 }
 
 /// Combinations that belong to something other than the window manager.

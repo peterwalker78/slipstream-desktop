@@ -185,10 +185,16 @@ impl Trigger {
         if keys::action_for(bindings, mods, key).is_some() {
             return Err(Refusal::Slipstreams);
         }
-        if !(mods.ctrl || mods.alt || mods.logo) && !stands_alone(key) {
+        if self.types() {
             return Err(Refusal::Types);
         }
         Ok(())
+    }
+
+    /// Whether the keys type or move around in text: nothing held with them but Shift, and not
+    /// a key that does nothing in a text box.
+    pub fn types(&self) -> bool {
+        !(self.mods.ctrl || self.mods.alt || self.mods.logo) && !stands_alone(self.key)
     }
 
     /// The same, against the keys of `styles` only.

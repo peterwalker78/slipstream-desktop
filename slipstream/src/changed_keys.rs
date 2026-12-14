@@ -8,7 +8,7 @@
 
 use smithay::input::keyboard::Keysym;
 
-use slipstream_config::{KeyChange, KeyStyle, Keys};
+use slipstream_config::{KeyChange, KeyStyle, Keys, WORKSPACE_KEYS};
 
 use crate::keys::{self, Action, Binding, Mods};
 use crate::shortcuts::trigger::{self, Trigger};
@@ -26,15 +26,42 @@ pub fn in_force(keys: &Keys) -> InForce {
     in_style(keys, keys.style)
 }
 
-/// The keys of `style`, with the changes `keys` holds for it. Reserved keys are dropped last, so
-/// a change can't take one either.
+/// The keys of `style` before any key is moved: as the style has them, with the workspace keys on
+/// F1–F9 where the person put them there.
+pub fn base(keys: &Keys, style: KeyStyle) -> Vec<Binding> {
+    let mut bindings = keys::defaults(style);
+    if keys.workspaces_on_function_keys(style) {
+        for b in &mut bindings {
+            if let Action::Workspace(n) | Action::MoveToWorkspace(n) = b.action
+                && keys::DIGITS.contains(&b.key)
+            {
+                b.key = keys::F_KEYS[usize::from(n) - 1];
+            }
+        }
+    }
+    bindings
+}
+
+/// The keys of `style`, with the changes `keys` holds for it. Reserved keys are dropped last: a
+/// key the person moved there keeps one kept only by custom (Super+Space for an input method),
+/// since they chose it, but nothing keeps one no shortcut may take.
 pub fn in_style(keys: &Keys, style: KeyStyle) -> InForce {
     let changes: Vec<&KeyChange> = keys.changes_in(style).collect();
-    let mut found = apply(keys::defaults(style), style, &changes);
-    found.bindings = keys::checked(found.bindings, style);
+    let mut found = apply(base(keys, style), style, &changes);
+    let moved = found.moved.clone();
+    found.bindings.retain(|b| {
+        let kept = match moved.contains(&(b.mods, b.key)) {
+            true => keys::never_shortcut(b.mods, b.key, "").is_none(),
+            false => !keys::is_reserved_in(style, b.mods, b.key),
+        };
+        if !kept {
+            tracing::warn!(?b, "ignoring binding: kept for something else");
+        }
+        kept
+    });
     found
         .moved
-        .retain(|(mods, key)| !keys::is_reserved_in(style, *mods, *key));
+        .retain(|(mods, key)| keys::never_shortcut(*mods, *key, "").is_none());
     found
 }
 
@@ -80,6 +107,10 @@ fn apply(mut bindings: Vec<Binding>, style: KeyStyle, changes: &[&KeyChange]) ->
         .collect();
     let mut moved: Vec<Binding> = Vec::new();
     for change in changes {
+        // The workspace keys' row is in `base` already.
+        if change.action == WORKSPACE_KEYS {
+            continue;
+        }
         let found = match trigger::parse_held(&change.was) {
             Some(held) => change_set(&mut bindings, change, held, &locked),
             None => change_key(&mut bindings, change, &locked),
@@ -273,10 +304,45 @@ mod tests {
     }
 
     #[test]
-    fn a_change_never_takes_a_key_kept_for_typing_aids_screen_readers_and_games() {
-        let found = in_force(&keys_with(&[("close", "ALT+F4", "CTRL+SHIFT+w")]));
-        assert_eq!(does(&found, "CTRL+SHIFT+w"), None);
-        assert!(found.moved.is_empty());
+    fn a_key_kept_for_typing_aids_and_games_is_yours_if_you_choose_it() {
+        let found = in_force(&keys_with(&[("float", "LOGO+SHIFT+v", "LOGO+space")]));
+        assert_eq!(does(&found, "LOGO+space"), Some(Action::ToggleFloating));
+        let super_only = Mods {
+            logo: true,
+            ..Mods::default()
+        };
+        assert_eq!(found.moved, [(super_only, Keysym::space)]);
+    }
+
+    #[test]
+    fn the_workspace_keys_can_move_to_the_f_keys() {
+        let found = in_force(&keys_with(&[(WORKSPACE_KEYS, "numbers", "function-keys")]));
+        assert_eq!(does(&found, "LOGO+F3"), Some(Action::Workspace(3)));
+        assert_eq!(
+            does(&found, "LOGO+SHIFT+F9"),
+            Some(Action::MoveToWorkspace(9))
+        );
+        assert_eq!(does(&found, "LOGO+3"), None);
+        // The keys held with them change as before.
+        let found = in_force(&keys_with(&[
+            (WORKSPACE_KEYS, "numbers", "function-keys"),
+            ("workspace", "LOGO", "LOGO+CTRL"),
+        ]));
+        assert_eq!(does(&found, "LOGO+CTRL+F2"), Some(Action::Workspace(2)));
+        assert_eq!(does(&found, "LOGO+F2"), None);
+        assert_eq!(
+            does(&found, "LOGO+SHIFT+F2"),
+            Some(Action::MoveToWorkspace(2))
+        );
+    }
+
+    #[test]
+    fn a_change_never_takes_the_console_or_emergency_keys() {
+        for keys in ["CTRL+ALT+F2", "ALT+Print"] {
+            let found = in_force(&keys_with(&[("close", "ALT+F4", keys)]));
+            assert_eq!(does(&found, keys), None, "{keys}");
+            assert!(found.moved.is_empty(), "{keys}");
+        }
     }
 
     #[test]

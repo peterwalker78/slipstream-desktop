@@ -23,7 +23,9 @@
 
 use smithay::input::keyboard::{Keysym, xkb};
 
-use slipstream_config::{KeyStyle, Keys, shortcuts::Granted};
+use slipstream_config::{
+    FUNCTION_KEYS, KeyStyle, Keys, NUMBER_KEYS, WORKSPACE_KEYS, shortcuts::Granted,
+};
 
 use crate::changed_keys::{self, alias, is_locked};
 use crate::keys::{self, Action, Binding, Mods};
@@ -140,7 +142,11 @@ pub fn rows(keys: &Keys, style: KeyStyle) -> String {
                             })
                             .unwrap_or_default();
                         let was_label = sheet::keycaps(&without_aliases(&was_caps)).join("  ");
-                        let flags = if change.is_some() {
+                        // On F1–F9, the workspace keys count as changed, and Put back puts
+                        // them on the number keys again.
+                        let on_function_keys =
+                            keys.workspaces_on_function_keys(style) && is_workspace_set(set);
+                        let flags = if change.is_some() || on_function_keys {
                             "set,changed"
                         } else {
                             "set"
@@ -197,12 +203,10 @@ fn refused(sentence: &str) -> String {
     format!("refused\t{sentence}\n")
 }
 
-/// Why `t` can't be one of Slipstream's keys for anything: kept for typing aids, screen readers
-/// and games, typing, one of the two keys that always get the person out, or a shortcut of their
-/// own or an app's. `name` gives an app's name from its desktop file ID.
+/// Why `t` can't be one of Slipstream's keys for anything: a console or emergency key, typing,
+/// one of the two keys that always get the person out, or a shortcut of their own or an app's. `name` gives an app's name from its desktop file ID.
 fn taken_elsewhere(
     t: Trigger,
-    style: KeyStyle,
     keys: &Keys,
     locked: &[(Mods, Keysym)],
     granted: &Granted,
@@ -214,8 +218,12 @@ fn taken_elsewhere(
             "{label} always gets you out, so it can't do anything else."
         ));
     }
-    if let Err(refusal) = t.check_with(style, &[]) {
-        return Some(refusal.say(&label));
+    if let Some(why) = keys::never_shortcut(t.mods, t.key, &label) {
+        return Some(why);
+    }
+    // Keys kept for typing aids and the like are the person's to take, with a warning.
+    if t.types() {
+        return Some(Refusal::Types.say(&label));
     }
     if let Some(app) = keys
         .apps
@@ -236,8 +244,15 @@ fn taken_elsewhere(
         .map(|app| Refusal::Taken(app.to_string()).say(&label))
 }
 
-/// A warning for keys apps use for themselves: any without Super.
-fn warning(mods: Mods, label: &str) -> String {
+/// A warning for keys something else uses: those kept for typing aids, screen readers and games,
+/// and any without Super, which apps use for themselves.
+fn warning(style: KeyStyle, mods: Mods, key: Keysym, label: &str) -> String {
+    if keys::is_reserved_in(style, mods, key) {
+        return format!(
+            "Typing aids, screen readers, games and apps may use {label}. Once it's \
+             Slipstream's, it won't reach them."
+        );
+    }
     match mods.logo {
         true => String::new(),
         false => format!("Apps use {label} too. Once it's Slipstream's, it won't reach them."),
@@ -252,12 +267,15 @@ pub fn check(
     granted: &Granted,
     name: &dyn Fn(&str) -> String,
 ) -> String {
-    let defaults = keys::checked(keys::defaults(style), style);
+    let defaults = keys::checked(changed_keys::base(keys, style), style);
     let locked: Vec<(Mods, Keysym)> = defaults
         .iter()
         .filter(|b| is_locked(b))
         .map(|b| (b.mods, b.key))
         .collect();
+    if id == WORKSPACE_KEYS {
+        return check_workspace_keys(keys, style, now == FUNCTION_KEYS, &locked, granted, name);
+    }
     // The keys in force with this one put back, so its own place counts as free.
     let mut others = keys.clone();
     others.put_back(style, id, was);
@@ -298,7 +316,7 @@ pub fn check(
     let label = cap(t.mods, t.key);
     // The keys it came with are always its own to go back to, Print alone included.
     if t != was_t
-        && let Some(why) = taken_elsewhere(t, style, keys, &locked, granted, name)
+        && let Some(why) = taken_elsewhere(t, keys, &locked, granted, name)
     {
         return refused(&why);
     }
@@ -333,9 +351,81 @@ pub fn check(
     }
     let warn = match t == was_t {
         true => String::new(),
-        false => warning(t.mods, &label),
+        false => warning(style, t.mods, t.key, &label),
     };
     format!("ok\t{}\t{label}\t{warn}\n", t.spec())
+}
+
+/// Whether `set` is going to a workspace or sending a window there, whose keys can be F1–F9.
+fn is_workspace_set(set: &str) -> bool {
+    [Action::Workspace(1), Action::MoveToWorkspace(1)]
+        .iter()
+        .any(|action| action.set() == Some(set))
+}
+
+/// Moving the workspace keys to F1–F9, or back to the number keys, with whatever keys are held
+/// with them now: refused if any would land on keys no shortcut may take, or that something else
+/// has.
+fn check_workspace_keys(
+    keys: &Keys,
+    style: KeyStyle,
+    function_keys: bool,
+    locked: &[(Mods, Keysym)],
+    granted: &Granted,
+    name: &dyn Fn(&str) -> String,
+) -> String {
+    let now = match function_keys {
+        true => FUNCTION_KEYS,
+        false => NUMBER_KEYS,
+    };
+    let mut after = keys.clone();
+    after.change_key(style, WORKSPACE_KEYS, NUMBER_KEYS, now);
+    let is_workspace_key =
+        |b: &Binding| matches!(b.action, Action::Workspace(_) | Action::MoveToWorkspace(_));
+    // Their keys with the held keys as changed, before anything is dropped for being kept, as
+    // `changed_keys` moves a set.
+    let mut wanted: Vec<Binding> = changed_keys::base(&after, style)
+        .into_iter()
+        .filter(|b| is_workspace_key(b))
+        .collect();
+    for change in after.changes_in(style) {
+        let Some(held) = trigger::parse_held(&change.was) else {
+            continue;
+        };
+        let now = trigger::parse_held(&change.keys);
+        wanted.retain_mut(|b| {
+            if b.action.set() != Some(change.action.as_str()) || !in_base(b.mods, held) {
+                return true;
+            }
+            let Some(now) = now else {
+                return false;
+            };
+            b.mods = match b.mods == held {
+                true => now,
+                false => Mods { shift: true, ..now },
+            };
+            true
+        });
+    }
+    // The keys as they are, since moving keys onto others pushes those out.
+    let in_force = changed_keys::in_style(keys, style).bindings;
+    for b in &wanted {
+        let t = Trigger::from_press(b.mods, b.key);
+        if let Some(why) = taken_elsewhere(t, keys, locked, granted, name) {
+            return refused(&why);
+        }
+        if let Some(other) = in_force
+            .iter()
+            .find(|other| other.mods == b.mods && other.key == b.key && !is_workspace_key(other))
+        {
+            return refused(&format!(
+                "{} already belongs to {}. Change that first, or hold other keys with these.",
+                t.label(),
+                sheet_name(other.action)
+            ));
+        }
+    }
+    format!("ok\t{now}\t\t\n")
 }
 
 /// The other changes of `style` to put back with one: any left on keys it goes back to, which
@@ -347,10 +437,14 @@ pub fn put_back_together(
     id: &str,
     was: &str,
 ) -> Vec<(String, String)> {
-    let defaults = keys::defaults(style);
+    let defaults = changed_keys::base(keys, style);
     let mut keys = keys.clone();
     let mut also: Vec<(String, String)> = Vec::new();
     let mut queue = vec![(id.to_string(), was.to_string())];
+    if is_workspace_set(id) && keys.workspaces_on_function_keys(style) {
+        also.push((WORKSPACE_KEYS.to_string(), NUMBER_KEYS.to_string()));
+        keys.put_back(style, WORKSPACE_KEYS, NUMBER_KEYS);
+    }
     while let Some((id, was)) = queue.pop() {
         if !keys
             .changes_in(style)
@@ -478,7 +572,7 @@ fn check_set(
         .collect();
     for (mods, key) in &moved {
         let t = Trigger::from_press(*mods, *key);
-        if let Some(why) = taken_elsewhere(t, style, keys, locked, granted, name) {
+        if let Some(why) = taken_elsewhere(t, keys, locked, granted, name) {
             return refused(&why);
         }
         if let Some(other) = keys::action_for(in_force, *mods, *key)
@@ -502,7 +596,15 @@ fn check_set(
     let label = sheet::keycaps(&without_aliases(&moved)).join("  ");
     let warn = match now_held == held {
         true => String::new(),
-        false => warning(now_held, &label),
+        false => {
+            let kept = moved
+                .iter()
+                .find(|(mods, key)| keys::is_reserved_in(style, *mods, *key));
+            match kept {
+                Some((mods, key)) => warning(style, *mods, *key, &label),
+                None => warning(style, now_held, Keysym::NoSymbol, &label),
+            }
+        }
     };
     format!("ok\t{}\t{label}\t{warn}\n", trigger::held_spec(now_held))
 }
@@ -665,11 +767,13 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_takes_a_reserved_or_typing_key_is_refused() {
-        for keys in ["CTRL+SHIFT+w", "CTRL+space", "w", "SHIFT+w"] {
+    fn a_change_that_takes_a_console_emergency_or_typing_key_is_refused() {
+        for keys in ["CTRL+ALT+F2", "ALT+Print", "LOGO+Caps_Lock", "w", "SHIFT+w"] {
             let said = judge(&Keys::default(), ("close", "ALT+F4", keys));
             assert!(said.starts_with("refused\t"), "{keys}: {said}");
         }
+        let said = judge(&Keys::default(), ("close", "ALT+F4", "CTRL+ALT+F2"));
+        assert!(said.contains("switches to a text console"), "{said}");
         // Nor the two ways out.
         for keys in ["CTRL+ALT+Delete", "LOGO+Escape"] {
             let said = judge(&Keys::default(), ("close", "ALT+F4", keys));
@@ -677,6 +781,65 @@ mod tests {
         }
         let said = judge(&Keys::default(), ("way-out", "CTRL+ALT+Delete", "LOGO+End"));
         assert!(said.starts_with("refused\t"), "{said}");
+    }
+
+    #[test]
+    fn keys_kept_for_typing_aids_and_games_are_yours_with_a_warning() {
+        for (keys, label) in [
+            ("LOGO+space", "Super+Space"),
+            ("CTRL+space", "Ctrl+Space"),
+            ("CTRL+SHIFT+w", "Ctrl+Shift+W"),
+        ] {
+            let said = judge(&Keys::default(), ("float", "LOGO+SHIFT+v", keys));
+            assert!(
+                said.starts_with(&format!(
+                    "ok\t{keys}\t{label}\tTyping aids, screen readers, games and apps may use"
+                )),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_workspace_keys_go_to_the_f_keys_unless_something_has_them() {
+        let to_f = (WORKSPACE_KEYS, NUMBER_KEYS, FUNCTION_KEYS);
+        assert_eq!(judge(&Keys::default(), to_f), "ok\tfunction-keys\t\t\n");
+        let w = KeyStyle::Windows;
+        // Alt+F4 closes the window.
+        let mut keys = Keys::default();
+        keys.change_key(w, "workspace", "LOGO", "ALT");
+        let said = judge(&keys, to_f);
+        assert!(said.contains("Alt+F4 already belongs to"), "{said}");
+        // Ctrl+Alt+F-keys switch consoles.
+        let mut keys = Keys::default();
+        keys.change_key(w, "send-to-workspace", "LOGO+SHIFT", "CTRL+ALT");
+        let said = judge(&keys, to_f);
+        assert!(said.contains("switches to a text console"), "{said}");
+        // Back to the number keys is always fine.
+        let mut keys = Keys::default();
+        keys.change_key(w, WORKSPACE_KEYS, NUMBER_KEYS, FUNCTION_KEYS);
+        let said = judge(&keys, (WORKSPACE_KEYS, NUMBER_KEYS, NUMBER_KEYS));
+        assert!(said.starts_with("ok\t"), "{said}");
+    }
+
+    #[test]
+    fn workspaces_on_the_f_keys_show_as_a_changed_run_and_go_back_together() {
+        let mut keys = Keys::default();
+        keys.change_key(
+            KeyStyle::Windows,
+            WORKSPACE_KEYS,
+            NUMBER_KEYS,
+            FUNCTION_KEYS,
+        );
+        let rows = rows(&keys, KeyStyle::Windows);
+        assert!(
+            rows.contains("key\tworkspace\tLOGO\tLOGO\tSuper+F1–F9\tSuper+1–9\tset,changed\n"),
+            "{rows}"
+        );
+        assert_eq!(
+            put_back_together(&keys, KeyStyle::Windows, "send-to-workspace", "LOGO+SHIFT"),
+            [(WORKSPACE_KEYS.to_string(), NUMBER_KEYS.to_string())]
+        );
     }
 
     #[test]

@@ -2,13 +2,17 @@
 //! keycap: click it, or its row, and press the new keys there. A key something else has offers
 //! to swap them or take it, and the row then says what changed, with Undo.
 
-use slipstream_config::{KeyChange, KeyStyle};
+use slipstream_config::{FUNCTION_KEYS, KeyChange, KeyStyle, NUMBER_KEYS, WORKSPACE_KEYS};
 
 use super::key_list::{self, Key, Row, Rows, Verdict, held_label};
 use super::*;
 
 /// The held keys offered for a set, besides the one it has.
 const SET_HELD: [&str; 3] = ["LOGO", "ALT", "LOGO+CTRL"];
+
+/// The sets whose keys can be the number keys or F1–F9: going to a workspace, and sending a
+/// window there.
+const WORKSPACE_SETS: [&str; 2] = ["workspace", "send-to-workspace"];
 
 /// A row, by its group and its place in the group.
 type At = (usize, usize);
@@ -841,11 +845,14 @@ impl Section {
             Stage::Clash { .. } => None,
         };
         text.append(&say_or_refuse(&hint, refused));
+        let style = self.state.borrow().style;
+        if WORKSPACE_SETS.contains(&key.id.as_str()) {
+            text.append(&self.workspace_row_choice(style));
+        }
         let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         controls.append(&self.cancel_button());
         let held = held_of(key);
         // Only choices Slipstream would take are offered.
-        let style = self.state.borrow().style;
         let mut offered: Vec<String> = SET_HELD
             .iter()
             .map(|held| held.to_string())
@@ -893,6 +900,64 @@ impl Section {
         *self.live.borrow_mut() = Some(live);
         *self.focus_next.borrow_mut() = Some(button.upcast());
         (text, controls)
+    }
+
+    /// The keyboard row the workspace keys are on, the number keys or F1–F9, for going to a
+    /// workspace and sending a window there alike.
+    fn workspace_row_choice(&self, style: KeyStyle) -> gtk::Box {
+        let on_function_keys = self.store.get().keys.workspaces_on_function_keys(style);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let said = label("Number keys or F-keys:", "row-sub");
+        said.set_valign(gtk::Align::Center);
+        line.append(&said);
+        for (keys, shown) in [(NUMBER_KEYS, "1–9"), (FUNCTION_KEYS, "F1–F9")] {
+            let now = (keys == FUNCTION_KEYS) == on_function_keys;
+            let button = gtk::Button::builder()
+                .child(&cap(shown, if now { &["on"] } else { &[] }))
+                .valign(gtk::Align::Center)
+                .css_classes(["cap-button"])
+                .build();
+            button.update_property(&[gtk::accessible::Property::Label(&format!(
+                "Workspace keys on {shown}"
+            ))]);
+            let me = self.weak();
+            button.connect_clicked(move |_| {
+                if let Some(me) = me.upgrade() {
+                    me.choose_workspace_row(keys, shown);
+                }
+            });
+            line.append(&button);
+        }
+        line
+    }
+
+    /// Puts the workspace keys on `keys`, shown as `shown`, if Slipstream would take them there.
+    fn choose_workspace_row(&self, keys: &str, shown: &str) {
+        let style = self.state.borrow().style;
+        if self.store.get().keys.workspaces_on_function_keys(style) == (keys == FUNCTION_KEYS) {
+            self.cancel();
+            return;
+        }
+        match key_list::check(style, WORKSPACE_KEYS, NUMBER_KEYS, keys) {
+            None => self.listen_again(Some(
+                "Keys can't be checked, because Slipstream isn't installed.".to_string(),
+            )),
+            Some(Verdict::Refused(why)) => self.listen_again(Some(why)),
+            Some(_) => {
+                let said = format!("Going to and sending to a workspace are on {shown} now.");
+                self.commit(
+                    &[(
+                        WORKSPACE_KEYS.to_string(),
+                        NUMBER_KEYS.to_string(),
+                        keys.to_string(),
+                    )],
+                    WORKSPACE_SETS
+                        .iter()
+                        .map(|id| (id.to_string(), said.clone()))
+                        .collect(),
+                );
+            }
+        }
     }
 
     fn clash_row(&self, row: &Row, changing: &Changing) -> (gtk::Box, gtk::Box) {
@@ -1184,7 +1249,12 @@ impl Section {
         for key in keys {
             back.push((key.id.clone(), key.was.clone()));
             for (other, was) in key_list::put_back_together(style, &key.id, &key.was) {
-                if !keys.iter().any(|key| key.id == other) && !also.contains(&other) {
+                // The workspace keys' row of the keyboard goes back with them, unannounced: it
+                // has no row of its own.
+                if other != WORKSPACE_KEYS
+                    && !keys.iter().any(|key| key.id == other)
+                    && !also.contains(&other)
+                {
                     also.push(other.clone());
                 }
                 back.push((other, was));
@@ -1675,10 +1745,15 @@ fn with_held(held: &str, together: &str) -> String {
         .join("  ")
 }
 
-/// The keys of a set that stay as they are, such as `← → ↑ ↓` or `1–9`.
+/// The keys of a set that stay as they are, such as `← → ↑ ↓` or `1–9`: as they are now, which
+/// for the workspace keys may be F1–F9.
 fn together(key: &Key) -> String {
-    key.was_label
-        .replace(&format!("{}+", held_label(&key.was)), "")
+    match key.off() {
+        true => key
+            .was_label
+            .replace(&format!("{}+", held_label(&key.was)), ""),
+        false => key.label.replace(&format!("{}+", held_label(&key.now)), ""),
+    }
 }
 
 /// The keys held for `key`, as the specification writes them: all of a set's keys, or those
@@ -1847,10 +1922,27 @@ mod tests {
         assert_eq!(held_of(&key("close", "ALT+F4", false)), "ALT");
         assert_eq!(held_of(&key("screenshot", "Print", false)), "");
         let focus = Key {
+            label: "Super+← → ↑ ↓".into(),
             was_label: "Super+← → ↑ ↓".into(),
             ..key("focus", "LOGO", true)
         };
         assert_eq!(together(&focus), "← → ↑ ↓");
+    }
+
+    #[test]
+    fn a_set_moved_to_the_f_keys_names_them() {
+        let workspaces = Key {
+            now: "ALT".into(),
+            label: "Alt+F1–F9".into(),
+            was_label: "Super+1–9".into(),
+            ..key("workspace", "LOGO", true)
+        };
+        assert_eq!(together(&workspaces), "F1–F9");
+        let off = Key {
+            now: String::new(),
+            ..workspaces
+        };
+        assert_eq!(together(&off), "1–9");
     }
 
     #[test]

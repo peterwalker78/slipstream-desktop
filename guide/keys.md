@@ -103,9 +103,11 @@ Any key in your style can change. In Settings → Shortcuts, click a key, or the
 
 - **Find a key** by typing what it does or its keys, such as "super h", or press Press keys and then the keys themselves to see what they do, or that they're free.
 - **Keys that go together change together.** For Super+arrows or Super+1–9, hold the keys to use with the arrows or numbers and let go, or pick from the ones offered.
+- **The workspace keys can be F1–F9** instead of the number keys: while changing either workspace row, pick F1–F9 under it. Going to a workspace and sending a window there move together.
 - **A key that's already taken** says what has it, and offers to swap the two, to take it and leave the other without a key, or to try other keys.
 - **Keys apps use too**, such as Ctrl+W, can be yours, and Settings says so: once a key is Slipstream's, it doesn't reach your apps.
-- **Keys kept for typing aids, screen readers and games** can't be taken, and Settings says why.
+- **Keys kept for typing aids, screen readers and games**, such as Super+Space, which switches input language with IBus, can be yours too, and Settings says what they're kept for. Slipstream's own keys never use them.
+- **The keys that switch to a text console (Ctrl+Alt+F1–F12) and the kernel's emergency keys (Alt+SysRq)** can never be shortcuts.
 - **Ctrl+Alt+Del and the key that takes the mouse and keys back from an app always work,** so you can always get out. Neither can change, and no other key can take their place.
 - **What you changed shows.** A changed key has its corner folded over, here and in Super+/, and its line says what it came as, with Put back. Only changed lists just those, and Put every key back undoes them all. After any change, Undo takes it back.
 - **Each style keeps its own changes.** Switch style and back, and they're there again.

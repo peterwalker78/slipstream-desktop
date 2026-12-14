@@ -81,7 +81,10 @@ fn set_rank(key: Keysym) -> Option<u32> {
         Keysym::bracketright | Keysym::braceright => 5,
         Keysym::minus | Keysym::underscore => 6,
         Keysym::equal | Keysym::plus => 7,
-        _ => 10 + keys::DIGITS.iter().position(|digit| *digit == key)? as u32,
+        _ => match keys::DIGITS.iter().position(|digit| *digit == key) {
+            Some(at) => 10 + at as u32,
+            None => 30 + keys::F_KEYS.iter().position(|f| *f == key)? as u32,
+        },
     };
     Some(rank)
 }
@@ -107,12 +110,20 @@ pub fn keycaps(bindings: &[(Mods, Keysym)]) -> Vec<String> {
                     names.push(name);
                 }
             }
-            let digits: Vec<u32> = names.iter().filter_map(|name| name.parse().ok()).collect();
+            // A run of digits or of F-keys reads as its ends: `1–9`, `F1–F9`.
+            let prefix = match names.iter().all(|name| name.starts_with('F')) {
+                true => "F",
+                false => "",
+            };
+            let digits: Vec<u32> = names
+                .iter()
+                .filter_map(|name| name.strip_prefix(prefix)?.parse().ok())
+                .collect();
             let run = digits.len() == names.len()
                 && digits.len() > 2
                 && digits.windows(2).all(|pair| pair[1] == pair[0] + 1);
             let joined = if run {
-                format!("{}–{}", digits[0], digits[digits.len() - 1])
+                format!("{prefix}{}–{prefix}{}", digits[0], digits[digits.len() - 1])
             } else {
                 names.join(" ")
             };

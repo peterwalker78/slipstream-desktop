@@ -187,11 +187,19 @@ pub struct Keys {
     pub changes: Vec<KeyChange>,
 }
 
+/// The change that puts the workspace keys, for going to a workspace and sending a window there
+/// alike, on F1–F9 rather than the number keys: `action = "workspace-keys"`, `was = "numbers"`,
+/// `keys = "function-keys"`.
+pub const WORKSPACE_KEYS: &str = "workspace-keys";
+pub const NUMBER_KEYS: &str = "numbers";
+pub const FUNCTION_KEYS: &str = "function-keys";
+
 /// One of Slipstream's own keys, moved or turned off.
 ///
 /// Keys are written as the XDG shortcuts specification writes them (`ALT+F4`). A set of keys that
 /// changes together, such as Super and the arrows, is named by the set and written by the keys
-/// held with it alone: `action = "focus"`, `was = "LOGO"`, `keys = "ALT"`.
+/// held with it alone: `action = "focus"`, `was = "LOGO"`, `keys = "ALT"`. The workspace keys'
+/// row of the keyboard is a change of its own (`WORKSPACE_KEYS`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct KeyChange {
@@ -252,6 +260,15 @@ impl Keys {
         self.changes.retain(|change| {
             !(change.style == style && change.action == action && change.was == was)
         });
+    }
+
+    /// Whether the workspace keys are on F1–F9 in `style`.
+    pub fn workspaces_on_function_keys(&self, style: KeyStyle) -> bool {
+        self.changes_in(style).any(|change| {
+            change.action == WORKSPACE_KEYS
+                && change.was == NUMBER_KEYS
+                && change.keys == FUNCTION_KEYS
+        })
     }
 
     /// Puts every key of `style` back as the style has it.
