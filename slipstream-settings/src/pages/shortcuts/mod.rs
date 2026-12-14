@@ -147,17 +147,23 @@ fn pressed(
     keycode: u32,
     state: gtk::gdk::ModifierType,
 ) -> Option<String> {
-    // The key's own symbol, as it reads without Shift: Shift+1 is 1 held with Shift.
-    let plain = controller
-        .widget()
-        .and_then(|widget| {
-            widget.display().translate_key(
-                keycode,
-                gtk::gdk::ModifierType::empty(),
-                controller.group() as i32,
-            )
+    // The key's own symbol, as it reads without Shift: Shift+1 is 1 held with Shift. On a number
+    // row that types digits only with Shift (French, Czech), the key is its digit, as Slipstream
+    // reads it, so the keys recorded here are the keys that work.
+    let translate = |held| {
+        controller.widget().and_then(|widget| {
+            widget
+                .display()
+                .translate_key(keycode, held, controller.group() as i32)
+                .map(|(sym, ..)| sym)
         })
-        .map_or(key, |(plain, ..)| plain);
+    };
+    let plain = translate(gtk::gdk::ModifierType::empty()).unwrap_or(key);
+    let is_digit = |sym: gtk::gdk::Key| sym.to_unicode().is_some_and(|c| c.is_ascii_digit());
+    let plain = match translate(gtk::gdk::ModifierType::SHIFT_MASK) {
+        Some(shifted) if is_digit(shifted) && !is_digit(plain) => shifted,
+        _ => plain,
+    };
     let name = plain.name().filter(|name| !is_modifier(name))?;
     let mut spec = String::new();
     for (mask, part) in [

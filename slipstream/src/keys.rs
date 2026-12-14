@@ -998,6 +998,20 @@ pub fn is_hardware_key(key: Keysym) -> bool {
     (0x1008_ff00..=0x1008_ffff).contains(&key.raw())
 }
 
+/// Whether `key` is one of the digits 0–9 on the number row.
+pub fn is_digit(key: Keysym) -> bool {
+    (Keysym::_0.raw()..=Keysym::_9.raw()).contains(&key.raw())
+}
+
+/// The digit a key stands for in shortcuts when it types `plain` on its own and `shifted` with
+/// Shift: a digit only with Shift, as on the French number row, where the key marked 3 types `"`.
+pub fn digit_on_key(plain: Keysym, shifted: &[Keysym]) -> Option<Keysym> {
+    match shifted {
+        [digit] if is_digit(*digit) && !is_digit(plain) => Some(*digit),
+        _ => None,
+    }
+}
+
 pub fn action_for(bindings: &[Binding], mods: Mods, key: Keysym) -> Option<Action> {
     bindings
         .iter()
@@ -1528,6 +1542,27 @@ mod tests {
             action_for(&defaults(), Mods::from_state(&logo), Keysym::Right),
             Some(Action::Focus(Direction::Right))
         );
+    }
+
+    #[test]
+    fn the_number_row_is_digits_on_every_layout() {
+        // French: the key marked 3 types `"`, and 3 with Shift.
+        assert_eq!(
+            digit_on_key(Keysym::quotedbl, &[Keysym::_3]),
+            Some(Keysym::_3)
+        );
+        // Czech: the key marked 2 types ě, and 2 with Shift.
+        assert_eq!(
+            digit_on_key(Keysym::ecaron, &[Keysym::_2]),
+            Some(Keysym::_2)
+        );
+        // US, UK, German: digits without Shift already, and Shift gives a mark.
+        assert_eq!(digit_on_key(Keysym::_7, &[Keysym::slash]), None);
+        assert_eq!(digit_on_key(Keysym::_3, &[Keysym::numbersign]), None);
+        // Keys that aren't on the number row stay as they are.
+        assert_eq!(digit_on_key(Keysym::a, &[Keysym::A]), None);
+        assert_eq!(digit_on_key(Keysym::equal, &[Keysym::plus]), None);
+        assert_eq!(digit_on_key(Keysym::F1, &[]), None);
     }
 
     #[test]

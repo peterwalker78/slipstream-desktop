@@ -410,10 +410,7 @@ impl Slipstream {
             serial,
             time,
             |state, modifiers, handle| {
-                // Latin symbols keep bindings working on non-Latin layouts.
-                let key = handle
-                    .raw_latin_sym_or_raw_current_sym()
-                    .unwrap_or_else(|| handle.modified_sym());
+                let key = shortcut_key(&handle);
                 let mods = Mods::from_state(modifiers);
                 // F7 on its own, while the wallpaper is showing, saves a picture of it as it is
                 // and leaves it showing: any other key brings the desktop back, so a screenshot's
@@ -831,4 +828,27 @@ pub struct KeyTracking {
     pub layout_tap: keys::LayoutTap,
     /// A virtual keyboard's keymap the seat is reading keys with instead of its own.
     pub stand_in: Option<crate::ime::StandIn>,
+}
+
+/// The key a press is for, as shortcuts read it: the key's own symbol without Shift, the Latin
+/// one on a non-Latin layout, so bindings work the same on every layout. On layouts whose number
+/// row types digits only with Shift (French, Belgian, Czech, Slovak), a key that gives a digit with
+/// Shift is that digit, as the number row is on Windows: Super and the key marked 3 goes to
+/// workspace 3, and with Shift too sends the window there.
+fn shortcut_key(handle: &smithay::input::keyboard::KeysymHandle<'_>) -> Keysym {
+    let key = handle
+        .raw_latin_sym_or_raw_current_sym()
+        .unwrap_or_else(|| handle.modified_sym());
+    if keys::is_digit(key) {
+        return key;
+    }
+    let Ok(xkb) = handle.xkb().lock() else {
+        return key;
+    };
+    let code = handle.raw_code();
+    // SAFETY: the keymap and state are only borrowed while the lock is held, and no reference
+    // to either is kept.
+    let (keymap, state) = unsafe { (xkb.keymap(), xkb.state()) };
+    let shifted = keymap.key_get_syms_by_level(code, state.key_get_layout(code), 1);
+    keys::digit_on_key(key, shifted).unwrap_or(key)
 }
