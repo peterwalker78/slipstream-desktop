@@ -196,7 +196,7 @@ impl Action {
             Action::Zoom(Step::Off) => "stop zooming",
             Action::ClipboardHistory => "clipboard history",
             Action::ToggleFloating => "float the window, or tile it",
-            Action::SwitchFloatingFocus => "move focus between floating and tiled windows",
+            Action::SwitchFloatingFocus => "move focus between floating and tiled",
         }
     }
 
@@ -1005,6 +1005,28 @@ pub fn action_for(bindings: &[Binding], mods: Mods, key: Keysym) -> Option<Actio
         .map(|b| b.action)
 }
 
+/// The action for a press of `key`, the keyboard's plain symbol, which `typed` with the layout's
+/// Shift applied. Failing the plain key, a press with Shift tries what it typed without Shift, so
+/// Super+/ works on layouts where `/` takes Shift. Whatever the plain key reaches keeps it: on a
+/// layout where `/` is Shift+7, Super+Shift+7 still sends the window to workspace 7.
+pub fn action_for_press(
+    bindings: &[Binding],
+    mods: Mods,
+    key: Keysym,
+    typed: Keysym,
+) -> Option<Action> {
+    action_for(bindings, mods, key).or_else(|| {
+        if !mods.shift || typed == key || typed == Keysym::NoSymbol {
+            return None;
+        }
+        let unshifted = Mods {
+            shift: false,
+            ..mods
+        };
+        action_for(bindings, unshifted, typed)
+    })
+}
+
 /// Drops any binding that takes a combination `style` reserves, with a warning. Every binding
 /// goes through this, so a future config file can't break input methods, screen readers or games.
 pub fn checked(bindings: Vec<Binding>, style: KeyStyle) -> Vec<Binding> {
@@ -1526,6 +1548,34 @@ mod tests {
         assert_eq!(
             action_for(&defaults(), Mods::from_state(&logo), Keysym::Right),
             Some(Action::Focus(Direction::Right))
+        );
+    }
+
+    #[test]
+    fn a_shifted_slash_opens_the_key_list_unless_the_plain_key_is_bound() {
+        let windows = super::defaults(KeyStyle::Windows);
+        let super_shift = Mods {
+            shift: true,
+            ..SUPER
+        };
+        // French: `/` is Shift with the `:` key, which nothing else uses.
+        assert_eq!(
+            action_for_press(&windows, super_shift, Keysym::colon, Keysym::slash),
+            Some(Action::ShortcutSheet)
+        );
+        // German: `/` is Shift+7, and Super+Shift+7 already sends a window to workspace 7.
+        assert_eq!(
+            action_for_press(&windows, super_shift, Keysym::_7, Keysym::slash),
+            Some(Action::MoveToWorkspace(7))
+        );
+        // Nothing changes for a key that types the same with or without Shift.
+        assert_eq!(
+            action_for_press(&windows, SUPER, Keysym::slash, Keysym::slash),
+            Some(Action::ShortcutSheet)
+        );
+        assert_eq!(
+            action_for_press(&windows, super_shift, Keysym::slash, Keysym::question),
+            None
         );
     }
 

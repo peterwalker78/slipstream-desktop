@@ -573,7 +573,9 @@ impl Slipstream {
                     return FilterResult::Forward;
                 }
                 if pressed {
-                    if let Some(action) = keys::action_for(&state.bindings, mods, key) {
+                    let typed = handle.modified_sym();
+                    if let Some(action) = keys::action_for_press(&state.bindings, mods, key, typed)
+                    {
                         state.keys.suppressed_keys.push(key);
                         return FilterResult::Intercept(Some(KeyUse::Action(action)));
                     }
@@ -631,6 +633,7 @@ impl Slipstream {
         if switch_layout {
             self.next_layout();
         }
+        self.say_layout_change();
         // The switcher settles when the modifier it was opened with is let go: Alt for Alt+Tab,
         // Super for a Mac's ⌘Tab.
         let held = keyboard.modifier_state();
@@ -658,7 +661,7 @@ impl Slipstream {
         mods: Mods,
         modifiers: &smithay::input::keyboard::ModifiersState,
     ) -> Option<KeyUse> {
-        let bound = || keys::action_for(&self.bindings, mods, key).map(KeyUse::Action);
+        let bound = || keys::action_for_press(&self.bindings, mods, key, sym).map(KeyUse::Action);
         // The password card takes every key, before any other card: what is typed there is a
         // password, and must reach nothing else. So does a card that has just gone by itself,
         // until typing stops: the rest of a password goes nowhere.

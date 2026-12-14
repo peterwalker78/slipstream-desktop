@@ -96,7 +96,8 @@ Slipstream is a complete desktop session of its own, written in Rust on [Smithay
 - **Screenshots and snips** (Print, Super+Shift+S), saved to Pictures/Screenshots and copied, and F7 while the wallpaper is showing for a screenshot of it.
 - **Zoom** (Super+= and Super+-, or Super and the wheel): the whole screen magnified around the pointer, so moving the pointer moves the view. Super+0 puts it back.
 - **Three-finger swipes** on a touchpad follow your fingers: left and right for the next or previous workspace, up for bullet time and down to leave it. In bullet time, swiping sideways looks at the next workspace.
-- **Mouse & keyboard** (Settings): pointer speed, scrolling and tap to click, and keyboard layouts, taking effect straight away. Alt+Shift switches layout.
+- **Mouse & keyboard** (Settings): pointer speed, scrolling and tap to click, and keyboard layouts, taking effect straight away. Alt+Shift switches layout, and a card says which one you're on now.
+- **Apps at login:** whatever is in your own `~/.config/autostart` starts when you log in, with or without systemd. Programs you install can add theirs to the system's folder too; Settings → Session can leave those out.
 - **Shortcuts that open apps.** Settings → Shortcuts gives any app keys of its own. An app that asks the system for a shortcut gets a card for you to approve, and Settings lists what each app was given, with a way to take it back.
 - **Games:** a fullscreen game can vary the refresh rate on screens that support it, explicit sync is offered on GPUs that do, and fullscreen windows are offered formats the screen can show directly.
 - **Screens** (Settings → Screens): resolution, refresh rate and scale per screen, and where each one sits so the pointer and Super+arrows cross between them the way they really are on your desk. A screen is remembered by what it reports about itself, so moving it to another port keeps its settings.

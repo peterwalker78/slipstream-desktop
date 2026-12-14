@@ -2,8 +2,7 @@
 //! layouts.
 
 use slipstream_config::{
-    Acceleration, KeyboardLayout, LAYOUT_LISTS, LayoutChoice, Scrolling, layout_catalogue,
-    system_layouts_from_env,
+    Acceleration, Scrolling, layout_name, read_layout_catalogue, system_layouts_from_env,
 };
 
 use super::*;
@@ -203,7 +202,7 @@ fn fill_layouts(card: &gtk::Box, store: &Store) {
     let refill = refiller(card, store, fill_layouts);
     let system = system_layouts_from_env();
     let in_use = store.get().keyboard.layouts_or(&system);
-    let catalogue = read_catalogue();
+    let catalogue = read_layout_catalogue();
     for (index, layout) in in_use.iter().enumerate() {
         let sub = (index == 0).then_some("Used when you log in");
         let control: gtk::Widget = if in_use.len() > 1 {
@@ -318,29 +317,6 @@ fn seconds(ms: u64) -> String {
     )
 }
 
-fn read_catalogue() -> Vec<LayoutChoice> {
-    LAYOUT_LISTS
-        .iter()
-        .find_map(|path| std::fs::read_to_string(path).ok())
-        .map(|text| layout_catalogue(&text))
-        .unwrap_or_default()
-}
-
-/// A layout's name as the catalogue has it, or its xkb names when it isn't listed.
-fn layout_name(catalogue: &[LayoutChoice], layout: &KeyboardLayout) -> String {
-    catalogue
-        .iter()
-        .find(|choice| choice.layout == *layout)
-        .map(|choice| choice.name.clone())
-        .unwrap_or_else(|| {
-            if layout.variant.is_empty() {
-                layout.layout.clone()
-            } else {
-                format!("{} ({})", layout.layout, layout.variant)
-            }
-        })
-}
-
 /// The input devices udev knows of, as the text of their records.
 fn udev_input_records() -> Vec<String> {
     let Ok(entries) = std::fs::read_dir("/run/udev/data") else {
@@ -386,21 +362,5 @@ mod tests {
         let pad = "E:ID_INPUT=1\nE:ID_INPUT_TOUCHPAD=1\n".to_string();
         assert_eq!(touchpad_present(vec![mouse.clone()]), Some(false));
         assert_eq!(touchpad_present(vec![mouse, pad]), Some(true));
-    }
-
-    #[test]
-    fn an_unlisted_layout_goes_by_its_xkb_names() {
-        let catalogue = [LayoutChoice {
-            layout: KeyboardLayout::new("gb", ""),
-            name: "English (UK)".into(),
-        }];
-        assert_eq!(
-            layout_name(&catalogue, &KeyboardLayout::new("gb", "")),
-            "English (UK)"
-        );
-        assert_eq!(
-            layout_name(&catalogue, &KeyboardLayout::new("xx", "yy")),
-            "xx (yy)"
-        );
     }
 }

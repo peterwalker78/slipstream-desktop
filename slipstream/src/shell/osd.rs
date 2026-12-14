@@ -1,5 +1,5 @@
-//! The on-screen display for the volume and brightness keys, and for a charger plugged in or
-//! pulled out: one card low on the screen with an
+//! The on-screen display for the volume and brightness keys, the lock keys, a change of keyboard
+//! layout, and a charger plugged in or pulled out: one card low on the screen with an
 //! icon, a filled bar and the number. The media keys change the machine and say nothing otherwise
 //! — the bar's tray icon is small, and brightness isn't in it at all — and on a keyboard-first
 //! desktop that feedback is the whole answer to "did that key do anything?".
@@ -85,6 +85,8 @@ pub enum Kind {
     Awake {
         on: bool,
     },
+    /// The keyboard layout changed. Its name goes in the detail.
+    Layout,
     /// A charger was plugged in or pulled out. The level is the battery's charge.
     Power {
         plugged: bool,
@@ -95,7 +97,7 @@ impl Kind {
     /// How long its card stays up after the last press.
     fn shown(self) -> f64 {
         match self {
-            Kind::NumLock { .. } | Kind::Awake { .. } => SHOWN_LOCK_KEY,
+            Kind::NumLock { .. } | Kind::Awake { .. } | Kind::Layout => SHOWN_LOCK_KEY,
             Kind::Power { .. } => SHOWN_POWER,
             _ => SHOWN,
         }
@@ -111,7 +113,7 @@ impl Kind {
             Kind::Brightness => icons::SUN,
             Kind::Media { playing: true } => icons::PLAY,
             Kind::Media { playing: false } => icons::PAUSE,
-            Kind::NumLock { .. } => icons::KEYBOARD,
+            Kind::NumLock { .. } | Kind::Layout => icons::KEYBOARD,
             Kind::Awake { .. } => icons::EYE,
             Kind::Power { plugged } => return icons::battery(level, plugged.then_some(charging)),
         };
@@ -136,6 +138,7 @@ impl Kind {
             Kind::Media { playing: false } => "Paused".into(),
             Kind::NumLock { on } => format!("Num Lock {}", if on { "on" } else { "off" }),
             Kind::Awake { on } => format!("Awake {}", if on { "on" } else { "off" }),
+            Kind::Layout => "Keyboard layout".into(),
             _ => format!("{level}%"),
         }
     }

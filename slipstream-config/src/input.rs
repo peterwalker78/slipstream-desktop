@@ -318,10 +318,50 @@ pub fn layout_catalogue(text: &str) -> Vec<LayoutChoice> {
     choices
 }
 
+/// The catalogue from the first of `LAYOUT_LISTS` there is, or none.
+pub fn read_layout_catalogue() -> Vec<LayoutChoice> {
+    LAYOUT_LISTS
+        .iter()
+        .find_map(|path| std::fs::read_to_string(path).ok())
+        .map(|text| layout_catalogue(&text))
+        .unwrap_or_default()
+}
+
+/// A layout's name as the catalogue has it, or its xkb names when it isn't listed.
+pub fn layout_name(catalogue: &[LayoutChoice], layout: &KeyboardLayout) -> String {
+    catalogue
+        .iter()
+        .find(|choice| choice.layout == *layout)
+        .map(|choice| choice.name.clone())
+        .unwrap_or_else(|| {
+            if layout.variant.is_empty() {
+                layout.layout.clone()
+            } else {
+                format!("{} ({})", layout.layout, layout.variant)
+            }
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::file::parse;
+
+    #[test]
+    fn an_unlisted_layout_goes_by_its_xkb_names() {
+        let catalogue = [LayoutChoice {
+            layout: KeyboardLayout::new("gb", ""),
+            name: "English (UK)".into(),
+        }];
+        assert_eq!(
+            layout_name(&catalogue, &KeyboardLayout::new("gb", "")),
+            "English (UK)"
+        );
+        assert_eq!(
+            layout_name(&catalogue, &KeyboardLayout::new("xx", "yy")),
+            "xx (yy)"
+        );
+    }
 
     #[test]
     fn defaults_keep_the_keyboard_as_it_was_and_scroll_touchpads_naturally() {

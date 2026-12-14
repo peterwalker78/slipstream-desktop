@@ -18,6 +18,8 @@ pub struct Layouts {
     system: Vec<KeyboardLayout>,
     /// The system's xkb options switch layouts with a key of their own already.
     system_switches: bool,
+    /// The layout in use when a key was last pressed, to say so when a key changes it.
+    last: Option<u32>,
 }
 
 impl Layouts {
@@ -27,6 +29,7 @@ impl Layouts {
             system_switches: slipstream_config::options_switch_layouts(
                 &std::env::var("XKB_DEFAULT_OPTIONS").unwrap_or_default(),
             ),
+            last: None,
         }
     }
 
@@ -89,6 +92,8 @@ impl Slipstream {
             // The new keymap replaces a virtual keyboard's standing in, rather than being undone
             // by the next key.
             self.keys.stand_in = None;
+            // A new keymap starts on its first layout, which isn't a key changing it.
+            self.layouts.last = None;
             let names = new.xkb_names();
             let config = names.as_ref().map(xkb_config).unwrap_or_default();
             if handle.set_xkb_config(self, config).is_err() {
@@ -106,6 +111,26 @@ impl Slipstream {
         };
         handle.with_xkb_state(self, |mut context| context.cycle_next_layout());
         tracing::info!(label = ?self.layout_label(), "keyboard layout switched");
+    }
+
+    /// After a key: when it changed the layout, by Alt+Shift or a key the system's own options
+    /// give, a card says which is in use now, as the lock keys' cards say what they did.
+    pub fn say_layout_change(&mut self) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let active = keyboard.modifier_state().serialized.layout_effective;
+        let before = self.layouts.last.replace(active);
+        if before.is_none_or(|before| before == active) {
+            return;
+        }
+        let layouts = self.layouts.in_use(&self.settings.keyboard);
+        let Some(layout) = layouts.get(active as usize) else {
+            return;
+        };
+        let name =
+            slipstream_config::layout_name(&slipstream_config::read_layout_catalogue(), layout);
+        self.show_osd_with(crate::osd::Kind::Layout, &name);
     }
 
     /// What the bar shows for the layout in use, when there is more than one to switch between.
