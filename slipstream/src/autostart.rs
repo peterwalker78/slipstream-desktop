@@ -8,6 +8,9 @@
 //! an entry skipped when it is hidden, meant for other desktops, missing its program
 //! (`TryExec`), or turned off with `X-GNOME-Autostart-enabled=false`. Unlike the explorer,
 //! `NoDisplay` doesn't matter: it only keeps an entry out of menus.
+//!
+//! With `others-autostart` off in `[session]`, only the person's own folder is read, with or
+//! without systemd: Slipstream starts those itself and never asks systemd for the rest.
 
 use std::{
     collections::HashSet,
@@ -25,20 +28,23 @@ pub struct Entry {
     pub terminal: bool,
 }
 
-/// The autostart folders, most important first: the user's, then the system's.
-pub fn dirs() -> Vec<PathBuf> {
+/// The autostart folders, most important first: the user's, then the system's unless `own_only`.
+pub fn dirs(own_only: bool) -> Vec<PathBuf> {
     let mut bases = vec![slipstream_config::xdg_home("XDG_CONFIG_HOME", ".config")];
-    bases.extend(slipstream_config::xdg_dirs("XDG_CONFIG_DIRS", "/etc/xdg"));
+    if !own_only {
+        bases.extend(slipstream_config::xdg_dirs("XDG_CONFIG_DIRS", "/etc/xdg"));
+    }
     bases
         .into_iter()
         .map(|base| base.join("autostart"))
         .collect()
 }
 
-/// Starts every app the autostart folders hold for this desktop.
-pub fn start_all() {
+/// Starts every app the autostart folders hold for this desktop: the person's own alone when
+/// `own_only`.
+pub fn start_all(own_only: bool) {
     let entries = entries(
-        &dirs(),
+        &dirs(own_only),
         &apps::current_desktops(),
         &read_entry,
         launch::installed,
@@ -173,6 +179,16 @@ mod tests {
         assert!(started("TryExec=missing").is_none());
         assert!(started("OnlyShowIn=GNOME;Slipstream;").is_some());
         assert!(started("X-GNOME-Autostart-enabled=true").is_some());
+    }
+
+    #[test]
+    fn only_your_own_folder_when_others_are_off() {
+        let own = dirs(true);
+        assert_eq!(own.len(), 1);
+        assert!(own[0].ends_with("autostart"));
+        let all = dirs(false);
+        assert_eq!(all[0], own[0]);
+        assert!(all.len() > 1);
     }
 
     #[test]

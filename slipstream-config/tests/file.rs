@@ -63,6 +63,7 @@ fn written_settings_read_back_and_leave_nothing_else_behind() {
         session: Session {
             remember: true,
             reopen_without_asking: true,
+            others_autostart: true,
         },
         lock: Lock {
             after_idle_mins: 15,

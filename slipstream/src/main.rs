@@ -696,7 +696,8 @@ fn start_session_target() {
 /// Starts the session's autostart apps, once: when XWayland is ready, with its `DISPLAY`
 /// imported first so they all have it, or without one when XWayland is off, failed or slow. Off
 /// the event loop, since the import waits on the user manager and on D-Bus. Where no user manager
-/// takes the target, Slipstream reads the autostart folders itself.
+/// takes the target, or only the person's own apps are to start, Slipstream reads the autostart
+/// folders itself.
 pub(crate) fn start_autostart(display: Option<String>) {
     if !SESSION.load(Ordering::Relaxed) || AUTOSTARTED.swap(true, Ordering::SeqCst) {
         return;
@@ -714,6 +715,11 @@ pub(crate) fn start_autostart(display: Option<String>) {
                 .env("DISPLAY", display)
                 .status();
         }
+        if !settings::startup().session.others_autostart {
+            tracing::info!("starting only your own autostart apps");
+            autostart::start_all(true);
+            return;
+        }
         let result = launch::command("systemctl")
             .args(["--user", "start", "--no-block", AUTOSTART_TARGET])
             .status();
@@ -722,11 +728,11 @@ pub(crate) fn start_autostart(display: Option<String>) {
             Ok(status) if status.success() => tracing::info!("the autostart apps are starting"),
             Ok(status) => {
                 tracing::info!("no user manager started {AUTOSTART_TARGET} ({status})");
-                autostart::start_all();
+                autostart::start_all(false);
             }
             Err(err) => {
                 tracing::info!("no systemctl to start {AUTOSTART_TARGET} ({err})");
-                autostart::start_all();
+                autostart::start_all(false);
             }
         }
     });

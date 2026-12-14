@@ -78,6 +78,7 @@
 //! [session]
 //! remember = false
 //! reopen-without-asking = false
+//! others-autostart = true
 //!
 //! [borders]
 //! selected-tile = "#42d3ff"
@@ -133,8 +134,8 @@ pub use file::{
 };
 pub use input::{
     Acceleration, Keyboard, KeyboardLayout, LAYOUT_LISTS, LayoutChoice, Mouse, Scrolling, Touchpad,
-    layout_catalogue, layout_label, options_switch_layouts, system_layouts,
-    system_layouts_from_env,
+    layout_catalogue, layout_label, layout_name, options_switch_layouts, read_layout_catalogue,
+    system_layouts, system_layouts_from_env,
 };
 pub use pages::{SETTINGS_PAGES, SettingsPage};
 pub use wallpaper::{
@@ -549,8 +550,8 @@ impl Sound {
     }
 }
 
-/// What's open when the session ends.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What's open when the session ends, and what starts with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Session {
     /// Record which apps were open, on which workspace and in which tiling place, so the layout
@@ -560,6 +561,20 @@ pub struct Session {
     /// Put the layout back at the next login without offering first. Only means anything with
     /// `remember` on, since with it off there is nothing recorded to put back.
     pub reopen_without_asking: bool,
+    /// Start the apps other programs add to the system's autostart folders (`/etc/xdg/autostart`)
+    /// at login, as well as the person's own in `~/.config/autostart`, which always start. On, as
+    /// on every desktop; off, only the person's own start.
+    pub others_autostart: bool,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session {
+            remember: false,
+            reopen_without_asking: false,
+            others_autostart: true,
+        }
+    }
 }
 
 /// What programs are allowed to do without being asked again.
@@ -839,6 +854,7 @@ mod tests {
             session: Session {
                 remember: true,
                 reopen_without_asking: true,
+                others_autostart: true,
             },
             lock: Lock {
                 after_idle_mins: 10,

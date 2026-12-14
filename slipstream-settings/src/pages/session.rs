@@ -1,9 +1,10 @@
-//! The session: restoring the layout, clipboard history, and programs allowed to record the
-//! screen.
+//! The session: restoring the layout, apps at login, clipboard history, and programs allowed to
+//! record the screen.
 
 use super::*;
 
-/// Restoring the layout, clipboard history, and programs allowed to record the screen.
+/// Restoring the layout, apps at login, clipboard history, and programs allowed to record the
+/// screen.
 pub(super) fn build(store: &Store) -> gtk::Widget {
     let page = page(
         "Session",
@@ -48,6 +49,24 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
         let on = straight.is_active();
         store_straight.change(move |settings| settings.session.reopen_without_asking = on);
     });
+
+    let login = group(&page, "Apps at login");
+    let others = gtk::Switch::new();
+    others.set_active(store.get().session.others_autostart);
+    let others_store = store.clone();
+    others.connect_active_notify(move |switch| {
+        let on = switch.is_active();
+        others_store.change(move |settings| settings.session.others_autostart = on);
+    });
+    row(
+        &login,
+        "Also start apps other programs add",
+        Some(
+            "Your own, in ~/.config/autostart, always start. Programs you install can add theirs \
+             too; turn this off to start only yours. From your next login.",
+        ),
+        &others,
+    );
 
     let clipboard = group(&page, "Clipboard");
     let history = gtk::Switch::new();
