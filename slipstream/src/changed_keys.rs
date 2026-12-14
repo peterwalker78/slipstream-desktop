@@ -137,6 +137,23 @@ fn apply(mut bindings: Vec<Binding>, style: KeyStyle, changes: &[&KeyChange]) ->
     }
 }
 
+/// A default key that has since moved, read as the key now in its place, so a change made
+/// before the move still finds its key. The key list was Super+/ in the Windows and Mac styles;
+/// `/` takes Shift on many layouts, and Super+Shift with a digit is already a workspace key.
+fn retired(action: &str, was: Trigger) -> Trigger {
+    let logo = Mods {
+        logo: true,
+        ..Mods::default()
+    };
+    if action == "every-key" && was.mods == logo && was.key == Keysym::slash {
+        return Trigger {
+            key: Keysym::k,
+            ..was
+        };
+    }
+    was
+}
+
 /// One key moved or turned off: takes it out of `bindings` and gives where it was and what goes
 /// in its place. `None` when the style has no such key, or it never changes.
 fn change_key(
@@ -144,7 +161,7 @@ fn change_key(
     change: &KeyChange,
     locked: &[(Mods, Keysym)],
 ) -> Option<(usize, Vec<Binding>)> {
-    let was = Trigger::parse(&change.was)?;
+    let was = retired(&change.action, Trigger::parse(&change.was)?);
     let hit = |b: &Binding| {
         b.action.set().is_none()
             && b.action.id() == change.action
@@ -246,6 +263,14 @@ mod tests {
     fn does(found: &InForce, spec: &str) -> Option<Action> {
         let t = Trigger::parse(spec).unwrap();
         keys::action_for(&found.bindings, t.mods, t.key)
+    }
+
+    #[test]
+    fn a_key_list_change_made_on_super_slash_still_applies() {
+        let found = in_force(&keys_with(&[("every-key", "LOGO+slash", "LOGO+j")]));
+        assert_eq!(does(&found, "LOGO+j"), Some(Action::ShortcutSheet));
+        assert_eq!(does(&found, "LOGO+k"), None);
+        assert_eq!(does(&found, "LOGO+slash"), None);
     }
 
     #[test]

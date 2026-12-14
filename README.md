@@ -75,7 +75,7 @@ Prefer falling green code? Settings → Appearance → Effects swaps the light f
 - **An explorer that answers.** Tap Super and type an app, a setting, a file, `15% of 80`, `5 km in miles` or `:fire`.
 - **One window that stays in view.** Super+W docks the window you're in to the bar as a pane of glass, on every workspace.
 
-**New to tiling? Take the tour.** Press Super+/, then Enter. Fourteen short lessons start from the keys your hands already know, say why before what to press, and play out on a miniature of your own desktop, never on your real windows.
+**New to tiling? Take the tour.** Press Super+K, then Enter. Fourteen short lessons start from the keys your hands already know, say why before what to press, and play out on a miniature of your own desktop, never on your real windows.
 
 <img src="assets/readme/tour.webp" alt="The tour's card over the desktop. On the left, a miniature of the desktop plays each lesson: windows opening and sharing the screen, gravity arranging them round the one in use, and bullet time tipping the workspaces back with a letter on each window. On the right, each lesson's title, why it works that way, and the keys to try." width="960">
 
@@ -141,7 +141,7 @@ Everywhere else, Bazzite, Silverblue and Kinoite included, it's one command. It 
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-desktop/main/install.sh)"
 ```
 
-Then log out and choose **Slipstream** on the login screen. Tap Super for your apps, Super+Enter for a terminal, Super and the arrows to move around, Super+Tab for bullet time, and Super+/ for every key and the tour.
+Then log out and choose **Slipstream** on the login screen. Tap Super for your apps, Super+Enter for a terminal, Super and the arrows to move around, Super+Tab for bullet time, and Super+K for every key and the tour.
 
 - **Updating** is the same command again, or your package manager's usual update. Your settings carry over, and the new version starts at your next login.
 - **Check it.** Read [`install.sh`](install.sh) before you run it, or confirm a download was built here: `gh attestation verify slipstream-*.tar.gz --repo peterwalker78/slipstream-desktop`.
@@ -187,7 +187,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-d
 - No telemetry, ever. What you do on your computer stays on your computer.
 - Nothing in Slipstream is built to keep you looking at it for longer than you meant to.
 - No AI features, ever.
-- Slipstream's keys never take keys that input methods, screen readers, games or apps rely on. Keys you change can't take the first three, and Settings says so when one takes a key apps use.
+- Slipstream's keys never take keys that input methods, screen readers, games or apps rely on. A key you change can take one if you choose it, and Settings warns you first. The keys that switch to a text console and the kernel's emergency keys are never shortcuts.
 - Every effect has a reduced-motion version, switched live from Settings.
 
 ## Questions
@@ -228,7 +228,7 @@ Every change is built and tested in CI, and every release is installed and start
 | | |
 |---|---|
 | [**Installing**](guide/install.md) | what you need, every install route, which distributions, updating, uninstalling, building from source |
-| [**Every key**](guide/keys.md) | the whole table - Super+/ shows it in the desktop too |
+| [**Every key**](guide/keys.md) | the whole table - Super+K shows it in the desktop too |
 | [**Help**](guide/help.md) | when something goes wrong, a program asking to record your screen, plugins beside the clock, apps that come with your desktop, bringing an AI agent's session back, keeping one working while you're logged out, and seeing one at work from across the room |
 | [**The living wallpapers**](guide/wallpapers.md) | all twenty, and how they behave |
 | [**Everything a desktop needs**](guide/features.md) | the full feature list |

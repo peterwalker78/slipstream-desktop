@@ -204,7 +204,8 @@ fn refused(sentence: &str) -> String {
 }
 
 /// Why `t` can't be one of Slipstream's keys for anything: a console or emergency key, typing,
-/// one of the two keys that always get the person out, or a shortcut of their own or an app's. `name` gives an app's name from its desktop file ID.
+/// one of the two keys that always get the person out, or a shortcut of their own or an app's.
+/// `name` gives an app's name from its desktop file ID.
 fn taken_elsewhere(
     t: Trigger,
     keys: &Keys,
@@ -425,7 +426,20 @@ fn check_workspace_keys(
             ));
         }
     }
-    format!("ok\t{now}\t\t\n")
+    // Moving onto keys apps may use is allowed, with the warning any other change gives.
+    let warn = wanted
+        .iter()
+        .map(|b| {
+            warning(
+                style,
+                b.mods,
+                b.key,
+                &Trigger::from_press(b.mods, b.key).label(),
+            )
+        })
+        .find(|warn| !warn.is_empty())
+        .unwrap_or_default();
+    format!("ok\t{now}\t\t{warn}\n")
 }
 
 /// The other changes of `style` to put back with one: any left on keys it goes back to, which
@@ -815,6 +829,12 @@ mod tests {
         keys.change_key(w, "send-to-workspace", "LOGO+SHIFT", "CTRL+ALT");
         let said = judge(&keys, to_f);
         assert!(said.contains("switches to a text console"), "{said}");
+        // Keys apps use are allowed, with the same warning as any other change.
+        let mut keys = Keys::default();
+        keys.change_key(w, "send-to-workspace", "LOGO+SHIFT", "ALT+SHIFT");
+        let said = judge(&keys, to_f);
+        assert!(said.starts_with("ok\t"), "{said}");
+        assert!(said.contains("won't reach them"), "{said}");
         // Back to the number keys is always fine.
         let mut keys = Keys::default();
         keys.change_key(w, WORKSPACE_KEYS, NUMBER_KEYS, FUNCTION_KEYS);

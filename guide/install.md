@@ -60,7 +60,7 @@ On any other distribution, and on atomic ones such as Bazzite, Silverblue and Ki
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/peterwalker78/slipstream-desktop/main/install.sh)"
 ```
 
-Then log out and choose **Slipstream** on the login screen. Super+/ shows every key.
+Then log out and choose **Slipstream** on the login screen. Super+K shows every key.
 
 To look before you leap, put an option after `--`. `--try` opens Slipstream in a window on the desktop you're using now; `--check` says what installing would do and installs nothing:
 

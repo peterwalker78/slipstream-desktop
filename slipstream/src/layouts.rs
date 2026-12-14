@@ -18,8 +18,9 @@ pub struct Layouts {
     system: Vec<KeyboardLayout>,
     /// The system's xkb options switch layouts with a key of their own already.
     system_switches: bool,
-    /// The layout in use when a key was last pressed, to say so when a key changes it.
-    last: Option<u32>,
+    /// The layout in use when last looked at, to say so when it changes. Every keymap starts on
+    /// its first.
+    last: u32,
 }
 
 impl Layouts {
@@ -29,7 +30,7 @@ impl Layouts {
             system_switches: slipstream_config::options_switch_layouts(
                 &std::env::var("XKB_DEFAULT_OPTIONS").unwrap_or_default(),
             ),
-            last: None,
+            last: 0,
         }
     }
 
@@ -93,7 +94,7 @@ impl Slipstream {
             // by the next key.
             self.keys.stand_in = None;
             // A new keymap starts on its first layout, which isn't a key changing it.
-            self.layouts.last = None;
+            self.layouts.last = 0;
             let names = new.xkb_names();
             let config = names.as_ref().map(xkb_config).unwrap_or_default();
             if handle.set_xkb_config(self, config).is_err() {
@@ -111,17 +112,18 @@ impl Slipstream {
         };
         handle.with_xkb_state(self, |mut context| context.cycle_next_layout());
         tracing::info!(label = ?self.layout_label(), "keyboard layout switched");
+        self.say_layout_change();
     }
 
-    /// After a key: when it changed the layout, by Alt+Shift or a key the system's own options
-    /// give, a card says which is in use now, as the lock keys' cards say what they did.
+    /// When the layout changed since the last look, by Alt+Shift, the bar, or a key the system's
+    /// own options give, a card says which is in use now, as the lock keys' cards say what they
+    /// did. Runs after every key, and on every switch Slipstream makes itself.
     pub fn say_layout_change(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
         let active = keyboard.modifier_state().serialized.layout_effective;
-        let before = self.layouts.last.replace(active);
-        if before.is_none_or(|before| before == active) {
+        if std::mem::replace(&mut self.layouts.last, active) == active {
             return;
         }
         let layouts = self.layouts.in_use(&self.settings.keyboard);

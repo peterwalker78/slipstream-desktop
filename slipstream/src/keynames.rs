@@ -216,7 +216,6 @@ mod tests {
         assert_eq!(omarchy.cap("Super+R"), "Super+J");
         assert_eq!(omarchy.cap("Super+Alt+← → ↑ ↓"), "Super+Shift+← → ↑ ↓");
         assert_eq!(omarchy.cap("Super+]"), "Super+=");
-        assert_eq!(omarchy.cap("Super+/"), "Super+K");
         assert_eq!(omarchy.cap("Super+⏎"), "Super+⏎");
         assert_eq!(
             omarchy.fill("{tap} and {Super+T}; each further {key:Super+T}"),

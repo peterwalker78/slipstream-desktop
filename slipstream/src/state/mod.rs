@@ -272,7 +272,7 @@ pub struct Slipstream {
     pub user: String,
     /// The notification centre (Super+N).
     pub centre: crate::centre::Centre,
-    /// The shortcut sheet (Super+/).
+    /// The shortcut sheet (Super+K).
     pub sheet: crate::sheet::Sheet,
     /// Night light's warmth and schedule (`nightlight.rs`).
     pub night: crate::nightlight::Night,

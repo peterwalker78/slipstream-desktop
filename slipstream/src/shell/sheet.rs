@@ -1,4 +1,4 @@
-//! The shortcut sheet (Super+/): every key, and the touchpad's swipes, in four groups.
+//! The shortcut sheet (Super+K): every key, and the touchpad's swipes, in four groups.
 //!
 //! It is generated rather than written out: the bindings' rows come from the bindings themselves
 //! and each action's own description, bullet time's from the table its key handling reads, so a
@@ -1069,9 +1069,9 @@ fn paint_foot(p: &mut Painter, look: &Look, (x, y, width): (f32, f32, f32)) {
 }
 
 impl Slipstream {
-    /// Super+/: the shortcut sheet opens, or closes.
+    /// Super+K: the shortcut sheet opens, or closes.
     pub fn toggle_sheet(&mut self) {
-        // From the tour, Super+/ goes to the key list, which is what the last lesson says it does.
+        // From the tour, Super+K goes to the key list, which is what the last lesson says it does.
         if self.sheet.touring() {
             self.sheet.leave_tour();
             return;
@@ -1182,7 +1182,7 @@ mod tests {
         );
         assert!(turn.len() <= 2, "both ways on one row: {turn:?}");
         assert_eq!(row("fill the space, and back"), ["Super+F"]);
-        assert_eq!(row("every key"), ["Super+/"]);
+        assert_eq!(row("every key"), ["Super+K"]);
         assert_eq!(row("go to a window by its letter"), ["J K L…"]);
     }
 

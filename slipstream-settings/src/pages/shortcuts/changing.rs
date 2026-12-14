@@ -517,7 +517,7 @@ impl Section {
             row(
                 &card,
                 "The list of keys isn't available",
-                Some("Slipstream's own list of keys, Super+/, still shows every one."),
+                Some("Slipstream's own list of keys, Super+K, still shows every one."),
                 &gtk::Box::new(gtk::Orientation::Horizontal, 0),
             );
             return;
@@ -943,8 +943,13 @@ impl Section {
                 "Keys can't be checked, because Slipstream isn't installed.".to_string(),
             )),
             Some(Verdict::Refused(why)) => self.listen_again(Some(why)),
-            Some(_) => {
-                let said = format!("Going to and sending to a workspace are on {shown} now.");
+            Some(verdict) => {
+                let mut said = format!("Going to and sending to a workspace are on {shown} now.");
+                if let Verdict::Ok { warning, .. } = verdict
+                    && !warning.is_empty()
+                {
+                    said = format!("{said} {warning}");
+                }
                 self.commit(
                     &[(
                         WORKSPACE_KEYS.to_string(),

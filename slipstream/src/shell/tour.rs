@@ -1,4 +1,4 @@
-//! The tour (Super+/, then Enter): what tiling is, why this desktop works the way it does, and
+//! The tour (Super+K, then Enter): what tiling is, why this desktop works the way it does, and
 //! the places a window can be besides a tile, in short lessons, each one drawn happening.
 //!
 //! Someone coming from overlapping windows doesn't get stuck because there are too many keys.
@@ -218,10 +218,10 @@ pub const LESSONS: [Lesson; 14] = [
     Lesson {
         chapter: 4,
         title: "Every key, one press away",
-        why: "You don't need to remember any of this. {Super+/} lists every key, and typing \
+        why: "You don't need to remember any of this. {Super+K} lists every key, and typing \
               narrows the list to what you're after. Enter there brings this tour back.",
         habit: None,
-        keys: &["Super+/"],
+        keys: &["Super+K"],
         beats: 2,
         still: 1.0,
     },
@@ -1017,7 +1017,7 @@ fn key_list(b: &Beat) -> Scene {
                 chars: 0,
                 alpha: if b.pressed { b.moved.max(0.15) } else { 0.0 },
             });
-            scene.key = press("Super+/", b);
+            scene.key = press("Super+K", b);
         }
         _ => {
             scene.sheet = Some(Typed {
@@ -1321,7 +1321,7 @@ mod tests {
         for style in slipstream_config::KeyStyle::ALL {
             let bindings = crate::keys::defaults(style);
             let names = crate::keynames::KeyNames::of_style(style);
-            let sheet = names.cap("Super+/");
+            let sheet = names.cap("Super+K");
             for (step, lesson) in LESSONS.iter().enumerate() {
                 let caps = lesson.keys.iter().map(|cap| names.cap(cap));
                 for cap in caps.flat_map(|cap| spelled_out(&cap)) {

@@ -1,6 +1,6 @@
 # Every key
 
-Super+/ shows this list inside Slipstream, whenever you forget one. Press Enter there for the tour: fourteen short lessons for anyone new to tiling, each one drawn happening on a miniature of the desktop.
+Super+K shows this list inside Slipstream, whenever you forget one. Press Enter there for the tour: fourteen short lessons for anyone new to tiling, each one drawn happening on a miniature of the desktop.
 
 These are the Windows style's keys, which Slipstream starts with. Settings → Shortcuts switches to the [Mac style](#mac-style) or the [Omarchy style](#omarchy-style), and [changes any key](#changing-a-key) you'd rather were different; the list, the tour and the hints on screen then show your keys.
 
@@ -40,13 +40,13 @@ These are the Windows style's keys, which Slipstream starts with. Settings → S
 | Alt+Shift, pressed together and let go | The next keyboard layout, once Settings → Mouse & keyboard has more than one |
 | Caps Lock | Tap: Caps Lock. Hold: Awake, the screen stays on and doesn't lock; hold again or click AWAKE on the bar to end it |
 | Ctrl+Alt+Del, Super+X | The way out: lock, log out, restart, shut down |
-| Super+/ | Every key, and Enter there starts the tour |
+| Super+K | Every key, and Enter there starts the tour |
 
 The volume, mute, brightness and media keys work as marked, with any player that speaks MPRIS, and stay the desktop's even while a game holds every key. Ctrl+Alt+F1–F12 switch virtual terminals as usual. Keys that input methods, screen readers and games rely on are left alone.
 
 ## Mac style
 
-Super is ⌘. Apps keep their own shortcuts, so copy and paste are still Ctrl+C and Ctrl+V. Super is not tapped for the explorer, and Ctrl+Space stays with input methods, as on a Mac. These are the keys that differ from the Windows style; Super+/ lists every one.
+Super is ⌘. Apps keep their own shortcuts, so copy and paste are still Ctrl+C and Ctrl+V. Super is not tapped for the explorer, and Ctrl+Space stays with input methods, as on a Mac. These are the keys that differ from the Windows style; Super+K lists every one.
 
 | Keys | What they do |
 |---|---|
@@ -95,7 +95,6 @@ Super is not tapped for the explorer, and Ctrl+Space stays with input methods. T
 | Super+Ctrl+L | Lock |
 | Super+Esc | The way out: lock, log out, restart, shut down |
 | Super+Shift+Esc | Take the mouse and keys back from a game or virtual machine holding them |
-| Super+K | Every key, and Enter there starts the tour |
 
 ## Changing a key
 
@@ -109,14 +108,14 @@ Any key in your style can change. In Settings → Shortcuts, click a key, or the
 - **Keys kept for typing aids, screen readers and games**, such as Super+Space, which switches input language with IBus, can be yours too, and Settings says what they're kept for. Slipstream's own keys never use them.
 - **The keys that switch to a text console (Ctrl+Alt+F1–F12) and the kernel's emergency keys (Alt+SysRq)** can never be shortcuts.
 - **Ctrl+Alt+Del and the key that takes the mouse and keys back from an app always work,** so you can always get out. Neither can change, and no other key can take their place.
-- **What you changed shows.** A changed key has its corner folded over, here and in Super+/, and its line says what it came as, with Put back. Only changed lists just those, and Put every key back undoes them all. After any change, Undo takes it back.
+- **What you changed shows.** A changed key has its corner folded over, here and in Super+K, and its line says what it came as, with Put back. Only changed lists just those, and Put every key back undoes them all. After any change, Undo takes it back.
 - **Each style keeps its own changes.** Switch style and back, and they're there again.
 
 Super+L and the zoom keys work whatever holds the keyboard, except while Settings is listening for new keys, so they can be chosen there too.
 
 ## Your own shortcuts
 
-Settings → Shortcuts adds keys that open an app: choose the app, then press the keys. If the app is already open, the keys take you to it, on whichever workspace it's on. They can't be a key your style already uses, or one kept for typing aids, screen readers and games; Settings says which when you press one. Changing style keeps them. One the new style uses does nothing, and Settings says why, until you take it away or change back. Super+/ lists the ones that work.
+Settings → Shortcuts adds keys that open an app: choose the app, then press the keys. If the app is already open, the keys take you to it, on whichever workspace it's on. They can't be a key your style already uses, or one kept for typing aids, screen readers and games; Settings says which when you press one. Changing style keeps them. One the new style uses does nothing, and Settings says why, until you take it away or change back. Super+K lists the ones that work.
 
 ## On a touchpad
 

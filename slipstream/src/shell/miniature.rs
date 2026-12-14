@@ -1368,7 +1368,7 @@ fn explorer(p: &mut Painter, typed: Typed, w: f32, look: &Look) {
     }
 }
 
-/// The key list, as Super+/ opens it, narrowed as it's typed into.
+/// The key list, as Super+K opens it, narrowed as it's typed into.
 fn sheet(p: &mut Painter, typed: Typed, w: f32, h: f32, names: &KeyNames) {
     const QUERY: &str = "work";
     const ROWS: [(&str, &str); 16] = [

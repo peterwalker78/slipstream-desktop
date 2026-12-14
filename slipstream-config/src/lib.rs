@@ -368,8 +368,8 @@ impl KeyStyle {
                  copying is still Ctrl+C."
             }
             KeyStyle::Omarchy => {
-                "Omarchy's keys: Super+Space opens apps, Super+W closes, Super+T floats, \
-                 Super+C and Super+V copy and paste in any app, and Super+K lists every key."
+                "Omarchy's keys: Super+Space opens apps, Super+W closes, Super+T floats, and \
+                 Super+C and Super+V copy and paste in any app."
             }
         }
     }

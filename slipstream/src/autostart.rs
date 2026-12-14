@@ -3,11 +3,13 @@
 //! With systemd, `slipstream-autostart.target` pulls in `xdg-desktop-autostart.target`, whose
 //! units systemd's xdg-autostart generator writes from the same folders. Without one (OpenRC,
 //! runit, s6, busybox init), nothing else would start them, so this follows the Desktop
-//! Application Autostart Specification the way that generator does: the user's folder first, then
-//! each system folder, the first entry with a file name winning even when it hides the app, and
-//! an entry skipped when it is hidden, meant for other desktops, missing its program
-//! (`TryExec`), or turned off with `X-GNOME-Autostart-enabled=false`. Unlike the explorer,
-//! `NoDisplay` doesn't matter: it only keeps an entry out of menus.
+//! Application Autostart Specification: the user's folder first, then each system folder, the
+//! first entry with a file name winning even when it hides the app, and an entry skipped when it
+//! is hidden, meant for other desktops, missing its program (`TryExec`), or turned off with
+//! `X-GNOME-Autostart-enabled=false`. Unlike the explorer, `NoDisplay` doesn't matter: it only
+//! keeps an entry out of menus. GNOME's extensions beyond that (`X-GNOME-Autostart-Phase`,
+//! `AutostartCondition`) aren't read, so an entry the generator would leave to gnome-session, such
+//! as the accessibility bus, starts here: without systemd, nothing else would start it.
 //!
 //! With `others-autostart` off in `[session]`, only the person's own folder is read, with or
 //! without systemd: Slipstream starts those itself and never asks systemd for the rest.

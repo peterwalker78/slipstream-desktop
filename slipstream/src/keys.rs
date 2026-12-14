@@ -703,8 +703,8 @@ fn windows() -> Vec<Binding> {
         bind(MOD_CTRL, Keysym::v, Action::SwitchFloatingFocus),
         // Windows' notification centre key.
         bind(MOD, Keysym::n, Action::NotificationCentre),
-        // Every key, one keystroke away.
-        bind(MOD, Keysym::slash, Action::ShortcutSheet),
+        // Every key, one keystroke away, on a letter so that it's the same keys on every layout.
+        bind(MOD, Keysym::k, Action::ShortcutSheet),
         bind(MOD, Keysym::t, Action::ToggleGravity),
         // Turning the layout, which Windows has no key for.
         bind(MOD, Keysym::r, Action::Rotate { clockwise: true }),
@@ -802,7 +802,7 @@ fn mac() -> Vec<Binding> {
         bind(MOD, Keysym::v, Action::ClipboardHistory),
         bind(MOD_SHIFT, Keysym::v, Action::ToggleFloating),
         bind(MOD_CTRL, Keysym::v, Action::SwitchFloatingFocus),
-        bind(MOD, Keysym::slash, Action::ShortcutSheet),
+        bind(MOD, Keysym::k, Action::ShortcutSheet),
         bind(MOD, Keysym::t, Action::ToggleGravity),
         bind(MOD, Keysym::r, Action::Rotate { clockwise: true }),
         bind(MOD_SHIFT, Keysym::r, Action::Rotate { clockwise: false }),
@@ -1005,30 +1005,9 @@ pub fn action_for(bindings: &[Binding], mods: Mods, key: Keysym) -> Option<Actio
         .map(|b| b.action)
 }
 
-/// The action for a press of `key`, the keyboard's plain symbol, which `typed` with the layout's
-/// Shift applied. Failing the plain key, a press with Shift tries what it typed without Shift, so
-/// Super+/ works on layouts where `/` takes Shift. Whatever the plain key reaches keeps it: on a
-/// layout where `/` is Shift+7, Super+Shift+7 still sends the window to workspace 7.
-pub fn action_for_press(
-    bindings: &[Binding],
-    mods: Mods,
-    key: Keysym,
-    typed: Keysym,
-) -> Option<Action> {
-    action_for(bindings, mods, key).or_else(|| {
-        if !mods.shift || typed == key || typed == Keysym::NoSymbol {
-            return None;
-        }
-        let unshifted = Mods {
-            shift: false,
-            ..mods
-        };
-        action_for(bindings, unshifted, typed)
-    })
-}
-
-/// Drops any binding that takes a combination `style` reserves, with a warning. Every binding
-/// goes through this, so a future config file can't break input methods, screen readers or games.
+/// Drops any binding that takes a combination `style` reserves, with a warning. Every default
+/// goes through this, so Slipstream's own keys never break input methods, screen readers or
+/// games; a key someone changes is checked by `never_shortcut` instead, and may take one.
 pub fn checked(bindings: Vec<Binding>, style: KeyStyle) -> Vec<Binding> {
     bindings
         .into_iter()
@@ -1552,31 +1531,15 @@ mod tests {
     }
 
     #[test]
-    fn a_shifted_slash_opens_the_key_list_unless_the_plain_key_is_bound() {
-        let windows = super::defaults(KeyStyle::Windows);
-        let super_shift = Mods {
-            shift: true,
-            ..SUPER
-        };
-        // French: `/` is Shift with the `:` key, which nothing else uses.
-        assert_eq!(
-            action_for_press(&windows, super_shift, Keysym::colon, Keysym::slash),
-            Some(Action::ShortcutSheet)
-        );
-        // German: `/` is Shift+7, and Super+Shift+7 already sends a window to workspace 7.
-        assert_eq!(
-            action_for_press(&windows, super_shift, Keysym::_7, Keysym::slash),
-            Some(Action::MoveToWorkspace(7))
-        );
-        // Nothing changes for a key that types the same with or without Shift.
-        assert_eq!(
-            action_for_press(&windows, SUPER, Keysym::slash, Keysym::slash),
-            Some(Action::ShortcutSheet)
-        );
-        assert_eq!(
-            action_for_press(&windows, super_shift, Keysym::slash, Keysym::question),
-            None
-        );
+    fn the_key_list_is_on_a_letter_in_every_style() {
+        for style in KeyStyle::ALL {
+            let keys = checked(super::defaults(style), style);
+            let sheet = keys
+                .iter()
+                .find(|b| b.action == Action::ShortcutSheet)
+                .expect("every style has a key for the key list");
+            assert_eq!((sheet.mods, sheet.key), (SUPER, Keysym::k), "{style:?}");
+        }
     }
 
     #[test]
@@ -1682,7 +1645,7 @@ mod tests {
         assert_eq!(label(Mods::default(), Keysym::Print), "Print");
         assert_eq!(label(SUPER, Keysym::a), "Super+A");
         assert_eq!(
-            action_for(&windows_checked(defaults()), SUPER, Keysym::slash),
+            action_for(&windows_checked(defaults()), SUPER, Keysym::k),
             Some(Action::ShortcutSheet)
         );
     }

@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn the_key_hint_is_painted_at_the_screen_scale() {
-        let (pixmap, size) = paint_tips(1.25, "Super+/", 0x42d3ffff).unwrap();
+        let (pixmap, size) = paint_tips(1.25, "Super+K", 0x42d3ffff).unwrap();
         assert_eq!(
             (pixmap.width(), pixmap.height()),
             (
