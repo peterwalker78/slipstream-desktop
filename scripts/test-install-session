@@ -152,6 +152,15 @@ printf 'ID=debian\n' >"$work/os-release"
 DM=gdm expect_status 0 || true
 grep -q "^@include common-auth" "$pam" || fail "$case_name: $(cat "$pam")"
 
+case_name="Alpine includes base-auth"
+fresh
+printf 'ID=alpine\n' >"$work/os-release"
+: >"$work/pam/base-auth"
+: >"$work/pam/base-account"
+DM=greetd expect_status 0 || true
+grep -q "^auth       include      base-auth" "$pam" || fail "$case_name: $(cat "$pam")"
+grep -q "^account    include      base-account" "$pam" || fail "$case_name: $(cat "$pam")"
+
 case_name="no usable PAM stack refuses"
 fresh
 rm -f "$work/pam/"*

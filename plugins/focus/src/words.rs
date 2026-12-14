@@ -107,6 +107,9 @@ fn local_tm(unix: i64) -> Option<libc::tm> {
     unsafe { tzset() };
     // SAFETY: `localtime_r` only reads the time it's given and writes the `tm` it's given.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // libc marks `time_t` deprecated on musl only because its width is due to change there; the
+    // cast follows whatever width it has.
+    #[allow(deprecated)]
     let time = unix as libc::time_t;
     if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() {
         return None;

@@ -11,6 +11,9 @@ unsafe extern "C" {
 
 /// `unix`, in seconds since the Unix epoch, taken apart in the local time zone as it is now.
 pub fn at(unix: i64) -> Option<libc::tm> {
+    // libc marks `time_t` deprecated on musl only because its width is due to change there; the
+    // cast follows whatever width it has.
+    #[allow(deprecated)]
     let time = unix as libc::time_t;
     // SAFETY: `tzset` takes nothing and only reads the time zone; `localtime_r` only reads the
     // time it's given and writes the `tm` it's given.

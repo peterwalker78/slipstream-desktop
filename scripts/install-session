@@ -99,6 +99,7 @@ for id in $os_id $os_like; do
         arch | archlinux) family=arch; break ;;
         suse | opensuse | opensuse-tumbleweed | opensuse-leap) family=suse; break ;;
         nixos) family=nixos; break ;;
+        alpine) family=alpine; break ;;
     esac
 done
 
@@ -123,8 +124,8 @@ pam_has() {
 
 # The lock screen checks the password through a PAM service of its own, which includes the stack
 # this system's own logins use for a password: password-auth on Fedora and its relatives (no
-# fingerprint prompt), common-auth on Debian and openSUSE, system-auth on Arch, and login where
-# none of those is there. The first whose stacks all exist is used.
+# fingerprint prompt), common-auth on Debian and openSUSE, system-auth on Arch, base-auth on
+# Alpine, and login where none of those is there. The first whose stacks all exist is used.
 pam_auth=
 pam_account=
 pam_stacks=
@@ -133,13 +134,17 @@ case $family in
     debian) candidates="@include:common-auth include:login" ;;
     suse) candidates="include:common-auth include:login" ;;
     arch) candidates="include:system-auth include:system-login include:login" ;;
+    alpine) candidates="include:base-auth include:login" ;;
     *) candidates="include:login include:system-auth include:common-auth" ;;
 esac
 for candidate in $candidates; do
     syntax=${candidate%%:*}
     auth_stack=${candidate#*:}
     account_stack=$auth_stack
-    [ "$auth_stack" = common-auth ] && account_stack=common-account
+    case $auth_stack in
+        common-auth) account_stack="common-account" ;;
+        base-auth) account_stack="base-account" ;;
+    esac
     if pam_has "$auth_stack" && pam_has "$account_stack"; then
         if [ "$syntax" = @include ]; then
             pam_auth="@include $auth_stack"

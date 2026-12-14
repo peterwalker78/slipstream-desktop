@@ -6,8 +6,8 @@
 #   sh packaging/install-files DESTDIR PAM_STYLE
 #
 # PAM_STYLE says which of the system's password stacks the lock screen's PAM service includes:
-# fedora (password-auth), suse (common-auth, in /usr/lib/pam.d), debian (common-auth) or arch
-# (system-auth). scripts/install-session picks the same one on each of them.
+# fedora (password-auth), suse (common-auth, in /usr/lib/pam.d), debian (common-auth), arch
+# (system-auth) or alpine (base-auth). scripts/install-session picks the same one on each of them.
 set -eu
 umask 022
 src=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -62,8 +62,9 @@ case $pam_style in
     suse) auth=common-auth account=common-account pam_dir=/usr/lib/pam.d ;;
     debian) auth=common-auth account=common-account ;;
     arch) auth=system-auth account=system-auth ;;
+    alpine) auth=base-auth account=base-account ;;
     *)
-        echo "install-files: PAM_STYLE is fedora, suse, debian or arch, not $pam_style" >&2
+        echo "install-files: PAM_STYLE is fedora, suse, debian, arch or alpine, not $pam_style" >&2
         exit 2
         ;;
 esac
