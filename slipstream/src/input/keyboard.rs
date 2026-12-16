@@ -381,7 +381,7 @@ impl Slipstream {
         // Slipstream's own settings app, holding the keys to change one, gets the keys that work
         // whatever holds the keyboard too, so that Super+L can be chosen rather than lock.
         let always_working = !self.own_settings_holds_keys();
-        let tap_allowed = keys::taps_super(self.settings.keys.style)
+        let tap_allowed = keys::taps_super_in(&self.settings.keys, self.settings.keys.style)
             && !let_go
             && !gamescope_focused
             && !fullscreen_focused

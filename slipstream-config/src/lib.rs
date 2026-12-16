@@ -194,6 +194,10 @@ pub struct Keys {
 pub const WORKSPACE_KEYS: &str = "workspace-keys";
 pub const NUMBER_KEYS: &str = "numbers";
 pub const FUNCTION_KEYS: &str = "function-keys";
+/// The change that turns off tapping Super for the explorer, in the styles that tap it:
+/// `was = "tap"` and empty `keys`.
+pub const SUPER_TAP: &str = "super-tap";
+pub const TAP: &str = "tap";
 
 /// One of Slipstream's own keys, moved or turned off.
 ///
@@ -261,6 +265,12 @@ impl Keys {
         self.changes.retain(|change| {
             !(change.style == style && change.action == action && change.was == was)
         });
+    }
+
+    /// Whether tapping Super is turned off in `style`.
+    pub fn super_tap_off(&self, style: KeyStyle) -> bool {
+        self.changes_in(style)
+            .any(|change| change.action == SUPER_TAP && change.keys.is_empty())
     }
 
     /// Whether the workspace keys are on F1–F9 in `style`.

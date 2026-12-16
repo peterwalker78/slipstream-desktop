@@ -17,6 +17,8 @@ pub struct KeyNames {
     names: Vec<(String, Binding)>,
     /// The keys in force, changed ones included.
     own: Vec<Binding>,
+    /// Whether tapping Super opens the explorer.
+    taps_super: bool,
 }
 
 impl Default for KeyNames {
@@ -28,11 +30,16 @@ impl Default for KeyNames {
 impl KeyNames {
     /// The names for `style` as it comes.
     pub fn of_style(style: KeyStyle) -> Self {
-        Self::new(style, &keys::checked(keys::defaults(style), style))
+        Self::new(
+            style,
+            &keys::checked(keys::defaults(style), style),
+            keys::taps_super(style),
+        )
     }
 
-    /// The names for `style`, whose keys in force are `own`.
-    pub fn new(style: KeyStyle, own: &[Binding]) -> Self {
+    /// The names for `style`, whose keys in force are `own`, and where tapping Super opens the
+    /// explorer when `taps_super`.
+    pub fn new(style: KeyStyle, own: &[Binding], taps_super: bool) -> Self {
         let windows = keys::checked(keys::defaults(KeyStyle::Windows), KeyStyle::Windows);
         let names = windows
             .iter()
@@ -49,7 +56,13 @@ impl KeyNames {
             style,
             names,
             own: own.to_vec(),
+            taps_super,
         }
+    }
+
+    /// Whether tapping Super opens the explorer.
+    pub fn taps_super(&self) -> bool {
+        self.taps_super
     }
 
     pub fn style(&self) -> KeyStyle {
@@ -57,8 +70,8 @@ impl KeyNames {
     }
 
     /// Whether these are the names for `style` with the keys `own`.
-    pub fn follows(&self, style: KeyStyle, own: &[Binding]) -> bool {
-        self.style == style && self.own == own
+    pub fn follows(&self, style: KeyStyle, own: &[Binding], taps_super: bool) -> bool {
+        self.style == style && self.own == own && self.taps_super == taps_super
     }
 
     fn binding(&self, label: &str) -> Option<Binding> {
@@ -107,7 +120,7 @@ impl KeyNames {
 
     /// The explorer's key, as a keycap.
     fn explorer(&self) -> String {
-        if keys::taps_super(self.style) {
+        if self.taps_super {
             return "Super".to_string();
         }
         self.own
@@ -137,7 +150,7 @@ impl KeyNames {
 
     fn token(&self, token: &str) -> String {
         if token == "tap" {
-            return match keys::taps_super(self.style) {
+            return match self.taps_super {
                 true => "Tap Super on its own".to_string(),
                 false => format!("Press {}", self.explorer()),
             };

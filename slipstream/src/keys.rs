@@ -507,6 +507,11 @@ pub fn taps_super(style: KeyStyle) -> bool {
     style == KeyStyle::Windows
 }
 
+/// Whether tapping Super opens the explorer: in the styles that tap it, unless it's turned off.
+pub fn taps_super_in(keys: &slipstream_config::Keys, style: KeyStyle) -> bool {
+    taps_super(style) && !keys.super_tap_off(style)
+}
+
 /// Keys every style has: the way out, Alt+F4, the task switcher, the terminal, the arrows and
 /// the laptop's own keys.
 fn shared() -> Vec<Binding> {

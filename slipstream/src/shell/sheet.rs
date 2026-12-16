@@ -401,6 +401,8 @@ pub struct Listing<'a> {
     /// The keys the person moved, marked on their keycaps.
     pub moved: &'a [(Mods, Keysym)],
     pub style: KeyStyle,
+    /// Whether tapping Super opens the explorer, which a person may turn off.
+    pub taps_super: bool,
     pub screens: usize,
     pub own: &'a [OwnKey],
 }
@@ -580,6 +582,7 @@ impl Sheet {
             bindings,
             moved,
             style,
+            taps_super,
             screens,
             own,
         } = listing;
@@ -587,8 +590,8 @@ impl Sheet {
         if !self.open {
             return None;
         }
-        if !self.names.follows(style, bindings) {
-            self.names = KeyNames::new(style, bindings);
+        if !self.names.follows(style, bindings, taps_super) {
+            self.names = KeyNames::new(style, bindings, taps_super);
         }
         let look = Look {
             query: self.query.clone(),
@@ -609,7 +612,7 @@ impl Sheet {
             self.painted = match self.tour {
                 Some(touring) => paint_tour(&look, touring.step, touring.tried, &self.names),
                 None => {
-                    let tap = keys::taps_super(style);
+                    let tap = self.names.taps_super();
                     let bindings = for_screens(bindings, screens);
                     let sections = with_own(sections(&bindings, tap), own);
                     let sections = filtered(sections, &look.query);

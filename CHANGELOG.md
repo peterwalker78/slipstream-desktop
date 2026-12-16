@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Tapping Super can be turned off.** In the Windows style, click the tapped Super on the explorer's line in Settings › Shortcuts, and Super on its own no longer opens the explorer; Super+S still does. Click it again, or Put back, to have it back.
+
 ## 1.0.0-rc.6 - 2026-12-14
 
 The key list moves to Super+K, workspaces can live on F1–F9, and Slipstream runs on systems without systemd, Alpine included.

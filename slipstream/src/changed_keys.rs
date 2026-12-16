@@ -8,7 +8,7 @@
 
 use smithay::input::keyboard::Keysym;
 
-use slipstream_config::{KeyChange, KeyStyle, Keys, WORKSPACE_KEYS};
+use slipstream_config::{KeyChange, KeyStyle, Keys, SUPER_TAP, WORKSPACE_KEYS};
 
 use crate::keys::{self, Action, Binding, Mods};
 use crate::shortcuts::trigger::{self, Trigger};
@@ -107,8 +107,8 @@ fn apply(mut bindings: Vec<Binding>, style: KeyStyle, changes: &[&KeyChange]) ->
         .collect();
     let mut moved: Vec<Binding> = Vec::new();
     for change in changes {
-        // The workspace keys' row is in `base` already.
-        if change.action == WORKSPACE_KEYS {
+        // The workspace keys' row is in `base` already, and the Super tap isn't a binding.
+        if change.action == WORKSPACE_KEYS || change.action == SUPER_TAP {
             continue;
         }
         let found = match trigger::parse_held(&change.was) {

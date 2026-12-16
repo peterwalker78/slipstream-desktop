@@ -2,7 +2,9 @@
 //! keycap: click it, or its row, and press the new keys there. A key something else has offers
 //! to swap them or take it, and the row then says what changed, with Undo.
 
-use slipstream_config::{FUNCTION_KEYS, KeyChange, KeyStyle, NUMBER_KEYS, WORKSPACE_KEYS};
+use slipstream_config::{
+    FUNCTION_KEYS, KeyChange, KeyStyle, NUMBER_KEYS, SUPER_TAP, TAP, WORKSPACE_KEYS,
+};
 
 use super::key_list::{self, Key, Row, Rows, Verdict, held_label};
 use super::*;
@@ -764,6 +766,37 @@ impl Section {
                 caps.append(&locked);
                 continue;
             }
+            // A tapped Super has no other keys to move to: a click turns it off, or back on.
+            if key.id == SUPER_TAP {
+                let tap = label("tap", "row-sub");
+                tap.set_wrap(false);
+                caps.append(&tap);
+                let button = gtk::Button::builder()
+                    .child(&cap("Super", &classes))
+                    .valign(gtk::Align::Center)
+                    .focus_on_click(false)
+                    .css_classes(["cap-button"])
+                    .build();
+                let (tip, says) = match key.off() {
+                    true => ("Click to turn it back on", "Turn tapping Super back on"),
+                    false => ("Click to turn it off", "Turn tapping Super off"),
+                };
+                button.set_tooltip_text(Some(tip));
+                button.update_property(&[gtk::accessible::Property::Label(says)]);
+                let explorer = row
+                    .keys
+                    .iter()
+                    .find(|other| other.id != SUPER_TAP && !other.off())
+                    .map(|other| other.label.clone());
+                let (me, off) = (self.weak(), key.off());
+                button.connect_clicked(move |_| {
+                    if let Some(me) = me.upgrade() {
+                        me.switch_super_tap(off, explorer.as_deref());
+                    }
+                });
+                caps.append(&button);
+                continue;
+            }
             // Clicking another key while one listens moves to it, rather than leaving the row.
             let button = gtk::Button::builder()
                 .child(&caps_of(&shown, &classes))
@@ -785,7 +818,11 @@ impl Section {
         controls.append(&caps);
 
         // A click anywhere on the row changes its first key, as its keycap does.
-        if let Some(first) = row.keys.iter().find(|key| !key.locked) {
+        if let Some(first) = row
+            .keys
+            .iter()
+            .find(|key| !key.locked && key.id != SUPER_TAP)
+        {
             let click = gtk::GestureClick::new();
             let (me, key) = (self.weak(), first.clone());
             click.connect_released(move |click, _, _, _| {
@@ -932,6 +969,27 @@ impl Section {
     }
 
     /// Puts the workspace keys on `keys`, shown as `shown`, if Slipstream would take them there.
+    /// Turns tapping Super back on when it's `off`, or off, saying which key still opens the
+    /// explorer.
+    fn switch_super_tap(&self, off: bool, explorer: Option<&str>) {
+        self.cancel();
+        let (now, said) = match (off, explorer) {
+            (true, _) => (TAP, "Tapping Super opens the explorer again.".to_string()),
+            (false, Some(explorer)) => (
+                "",
+                format!("Tapping Super doesn't open the explorer now. {explorer} still does."),
+            ),
+            (false, None) => (
+                "",
+                "Tapping Super doesn't open the explorer now.".to_string(),
+            ),
+        };
+        self.commit(
+            &[(SUPER_TAP.to_string(), TAP.to_string(), now.to_string())],
+            vec![(SUPER_TAP.to_string(), said)],
+        );
+    }
+
     fn choose_workspace_row(&self, keys: &str, shown: &str) {
         let style = self.state.borrow().style;
         if self.store.get().keys.workspaces_on_function_keys(style) == (keys == FUNCTION_KEYS) {

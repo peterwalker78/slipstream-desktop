@@ -10,7 +10,10 @@
 //!   as the XDG shortcuts specification writes them (for a set, the keys held with it alone), and
 //!   `NOW` is empty when it's turned off. The labels are the keycaps, now and as the style has
 //!   them. `FLAGS` is `-`, or a comma-separated list of `set`, `locked` and `changed`.
-//! - `fixed CAP`: a key of the row that never changes, such as a tapped Super or a swipe.
+//! - `fixed CAP`: a key of the row that never changes, such as a swipe.
+//!
+//! A tapped Super is a `key` with the ID `super-tap`, `WAS` `tap` and `NOW` `tap`, or empty when
+//! it's turned off: it can only go off and back on.
 //! - `bind HELD KEY ID`: a key in force, to find by pressing it: the keys held with it, the
 //!   key's name, and the `ID` of its row's key.
 //!
@@ -24,7 +27,7 @@
 use smithay::input::keyboard::{Keysym, xkb};
 
 use slipstream_config::{
-    FUNCTION_KEYS, KeyStyle, Keys, NUMBER_KEYS, WORKSPACE_KEYS, shortcuts::Granted,
+    FUNCTION_KEYS, KeyStyle, Keys, NUMBER_KEYS, SUPER_TAP, TAP, WORKSPACE_KEYS, shortcuts::Granted,
 };
 
 use crate::changed_keys::{self, alias, is_locked};
@@ -105,7 +108,12 @@ pub fn rows(keys: &Keys, style: KeyStyle) -> String {
                 continue;
             }
             if tap && row.keys.first().is_some_and(|key| key == "Super") {
-                line(&["fixed", "Super"]);
+                let off = keys.super_tap_off(style);
+                let (now, label, flags) = match off {
+                    true => ("", "", "changed"),
+                    false => (TAP, "Super", "-"),
+                };
+                line(&["key", SUPER_TAP, TAP, now, label, "a tap of Super", flags]);
             }
             let action = |(mods, key): (Mods, Keysym)| keys::action_for(&defaults, mods, key);
             let set = action(row.bindings[0]).and_then(Action::set);
@@ -276,6 +284,14 @@ pub fn check(
         .collect();
     if id == WORKSPACE_KEYS {
         return check_workspace_keys(keys, style, now == FUNCTION_KEYS, &locked, granted, name);
+    }
+    if id == SUPER_TAP {
+        return match (keys::taps_super(style), now) {
+            (false, _) => refused("This style doesn't tap Super."),
+            (true, "") => "ok\t\t\t\n".to_string(),
+            (true, TAP) => "ok\ttap\tSuper\t\n".to_string(),
+            (true, _) => refused("Tapping Super can only be turned off, or back on."),
+        };
     }
     // The keys in force with this one put back, so its own place counts as free.
     let mut others = keys.clone();
@@ -636,6 +652,44 @@ mod tests {
     }
 
     #[test]
+    fn the_super_tap_can_be_turned_off_and_back_on() {
+        let w = KeyStyle::Windows;
+        assert_eq!(judge(&Keys::default(), (SUPER_TAP, TAP, "")), "ok\t\t\t\n");
+        assert!(judge(&Keys::default(), (SUPER_TAP, TAP, "LOGO+t")).starts_with("refused\t"));
+        let mut keys = Keys::default();
+        keys.change_key(w, SUPER_TAP, TAP, "");
+        assert!(!keys::taps_super_in(&keys, w));
+        assert!(rows(&keys, w).contains("key\tsuper-tap\ttap\t\t\ta tap of Super\tchanged\n"));
+        // Super+S still opens the explorer, and nothing else moves.
+        let found = changed_keys::in_style(&keys, w);
+        assert_eq!(
+            keys::action_for(
+                &found.bindings,
+                Mods {
+                    logo: true,
+                    ..Mods::default()
+                },
+                Keysym::s
+            ),
+            Some(Action::Explorer)
+        );
+        assert!(found.moved.is_empty());
+        // Back on: the change is put back, not left as a second one.
+        assert_eq!(judge(&keys, (SUPER_TAP, TAP, TAP)), "ok\ttap\tSuper\t\n");
+        keys.put_back(w, SUPER_TAP, TAP);
+        assert!(keys::taps_super_in(&keys, w));
+        // The Mac and Omarchy styles never tap it.
+        let mac = check(
+            &Keys::default(),
+            KeyStyle::Mac,
+            (SUPER_TAP, TAP, ""),
+            &Granted::new(),
+            &no_name,
+        );
+        assert!(mac.starts_with("refused\t"), "{mac}");
+    }
+
+    #[test]
     fn every_row_of_the_sheet_is_listed_with_its_keys() {
         let rows = rows(&Keys::default(), KeyStyle::Windows);
         assert!(
@@ -645,7 +699,7 @@ mod tests {
         assert!(rows.contains("key\tfocus\tLOGO\tLOGO\tSuper+← → ↑ ↓\tSuper+← → ↑ ↓\tset\n"));
         assert!(rows.contains("key\tway-out\tCTRL+ALT+Delete\tCTRL+ALT+Delete\t"));
         assert!(rows.contains("\tlocked\n"));
-        assert!(rows.contains("fixed\tSuper\n"));
+        assert!(rows.contains("key\tsuper-tap\ttap\ttap\tSuper\ta tap of Super\t-\n"));
         assert!(rows.contains("fixed\t3 fingers ← →\n"));
         assert!(rows.contains("bind\tALT\tF4\tclose\n"));
     }

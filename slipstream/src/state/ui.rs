@@ -368,7 +368,9 @@ impl Slipstream {
     /// explorer where a tapped Super opens it.
     pub fn key_label(&self, action: crate::keys::Action) -> String {
         use crate::keys;
-        if action == keys::Action::Explorer && keys::taps_super(self.settings.keys.style) {
+        if action == keys::Action::Explorer
+            && keys::taps_super_in(&self.settings.keys, self.settings.keys.style)
+        {
             return "Super".to_string();
         }
         keys::binding_for(&self.bindings, action)
