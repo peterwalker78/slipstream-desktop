@@ -61,7 +61,7 @@ The notification centre (Super+N) lists the apps running without a window up, un
 - **Right-click** one, or press the Menu key or Shift+F10 on it, for its tray menu, drawn by Slipstream. The arrows move, Enter or Space chooses, → and ← open and close a submenu, and an entry's underlined letter chooses it straight away. Esc puts the menu away.
 - **Middle-click** for the app's second action, where it has one.
 
-To have these apps on the bar as well, beside the system's own icons, as other desktops' trays show them, turn on a plugin that puts them there: [Apps on the bar](plugins.md#apps-on-the-bar) has one four lines long. Their clicks do the same there, and the menu opens under the icon.
+To have them on the bar instead, as a system tray beside the system's own icons, turn on **Background apps on the bar** in Settings › Appearance. An app with a tray icon then shows on the bar and leaves Background apps, and its clicks do the same there, with its menu opening under its icon. Apps without a tray icon, and icons that say they have nothing to show just now, stay in Background apps.
 
 An amber dot on an app's icon, and a ring that slowly brightens and fades around it, means the app wants your attention: a message waiting, say. With reduced motion the ring holds still. A tray icon that says it has nothing to tell you isn't listed unless its app is already there.
 

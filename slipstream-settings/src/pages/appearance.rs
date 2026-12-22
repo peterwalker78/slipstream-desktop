@@ -69,8 +69,8 @@ pub(super) fn build(store: &Store) -> gtk::Widget {
     page.upcast()
 }
 
-/// The bar's style: the focus bar, the tube with air or with static, the wind tunnel, a floating
-/// strip, or islands.
+/// The bar's style (the focus bar, the tube with air or with static, the wind tunnel, a floating
+/// strip, or islands), and whether the apps in the background show on it.
 fn bar_style(page: &gtk::Box, store: &Store) {
     let bar = group(page, "Bar");
     let styles = slipstream_config::BarStyle::ALL;
@@ -89,6 +89,22 @@ fn bar_style(page: &gtk::Box, store: &Store) {
         "Style",
         Some("How the bar along the top of the screen looks."),
         &choice,
+    );
+    let tray = gtk::Switch::new();
+    tray.set_active(store.get().appearance.background_apps_on_bar);
+    let tray_store = store.clone();
+    tray.connect_active_notify(move |tray| {
+        let on = tray.is_active();
+        tray_store.change(|settings| settings.appearance.background_apps_on_bar = on);
+    });
+    row(
+        &bar,
+        "Background apps on the bar",
+        Some(
+            "Chat, sync and other apps that keep running show their icons on the bar, as a \
+             system tray, instead of in the notification centre.",
+        ),
+        &tray,
     );
 }
 

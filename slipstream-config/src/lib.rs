@@ -392,6 +392,9 @@ impl KeyStyle {
 pub struct Appearance {
     /// How the system bar looks.
     pub bar_style: BarStyle,
+    /// Apps running in the background with an icon in a tray show on the bar, beside the
+    /// system's own icons, instead of under Background apps in the notification centre.
+    pub background_apps_on_bar: bool,
 }
 
 /// How the system bar along the top looks, each with a small touch of its own.
@@ -860,6 +863,7 @@ mod tests {
         let settings = Settings {
             appearance: Appearance {
                 bar_style: BarStyle::Tube,
+                background_apps_on_bar: true,
             },
             session: Session {
                 remember: true,

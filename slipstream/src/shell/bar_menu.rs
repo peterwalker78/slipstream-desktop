@@ -1,4 +1,4 @@
-//! The menu of an app on the bar, put there by a plugin that needs `background-apps`: the same
+//! The menu of an app in the background, on the bar when Settings puts them there: the same
 //! menu Background Apps draws (`tray_menu.rs`), dropping from under the app's icon instead of its
 //! chip, as other desktops' trays show an app's menu. While it's open it has the keys and the
 //! pointer, as a panel does, and a click anywhere else puts it away.

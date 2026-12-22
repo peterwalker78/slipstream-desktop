@@ -34,6 +34,9 @@ pub const SETTINGS_PAGES: [SettingsPage; 12] = [
             "Animations",
             "Effects",
             "Close into the rain",
+            "Background apps on the bar",
+            "System tray",
+            "Tray icons",
         ],
     },
     SettingsPage {

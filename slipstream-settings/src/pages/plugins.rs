@@ -564,7 +564,6 @@ fn review(list: &gtk::Box, store: &Store, found: &Found, asked: bool) {
             plugins::What::Links => "slipstream-web-browser-symbolic",
             plugins::What::OpenWindows => "slipstream-focus-windows-symbolic",
             plugins::What::Clipboard => "slipstream-edit-paste-symbolic",
-            plugins::What::BackgroundApps => "slipstream-view-app-grid-symbolic",
             plugins::What::Everything => "slipstream-dialog-warning-symbolic",
         });
         icon.add_css_class(care_class(ability.care));

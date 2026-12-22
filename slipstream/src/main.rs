@@ -605,7 +605,6 @@ fn pass(state: &mut Slipstream) {
     // And so do the plugins that need to see them.
     state.plugins_see_windows(&windows);
     // And which apps are in the background, for those that need that.
-    state.plugins_see_background_apps();
     state.sync_toplevels(windows);
     state.space.refresh();
     state.popups.cleanup();

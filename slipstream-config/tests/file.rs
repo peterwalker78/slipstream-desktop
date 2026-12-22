@@ -29,6 +29,7 @@ fn written_settings_read_back_and_leave_nothing_else_behind() {
     let settings = Settings {
         appearance: Appearance {
             bar_style: slipstream_config::BarStyle::FloatingStrip,
+            background_apps_on_bar: true,
         },
         wallpaper: Wallpaper {
             fade_after_secs: 600,

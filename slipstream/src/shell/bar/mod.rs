@@ -109,7 +109,7 @@ pub struct Content {
     pub layout: Option<String>,
     /// The plugin chip, when there are plugins.
     pub plugins: Option<crate::plugins::Chip>,
-    /// The apps in the background a plugin puts on the bar, beside the tray, at `icon_px`.
+    /// The apps in the background, beside the tray, at `icon_px`, when Settings puts them there.
     pub tray_apps: std::rc::Rc<[TrayApp]>,
     /// The plugin panel is open from this bar.
     pub plugins_open: bool,
@@ -145,8 +145,8 @@ impl Shown {
     }
 }
 
-/// An app running in the background, on the bar because a plugin put it there: its tray item's
-/// key, and its icon, at `icon_px`.
+/// An app running in the background, on the bar: its tray item's key, and its icon, at
+/// `icon_px`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrayApp {
     pub key: String,
@@ -1413,7 +1413,7 @@ fn paint_right(bar: &mut Strip, content: &Content) -> f32 {
         bar.target(Target::Layout, right, w);
     }
 
-    // Left of those, the apps a plugin puts on the bar, in its order from left to right, as
+    // Left of those, the apps in the background, in the tray's order from left to right, as
     // other desktops show apps' icons beside the system's. An app with no icon to show has the plain
     // placeholder its chip in Background Apps has.
     if !content.tray_apps.is_empty() {
@@ -1908,8 +1908,8 @@ mod tests {
         }
     }
 
-    /// The promise in the guide: the apps a plugin puts on the bar sit left of the tray and the
-    /// layout, in its order from left to right, with the pills further left, each a button of its
+    /// The promise in the guide: the apps in the background sit left of the tray and the
+    /// layout, in order from left to right, with the pills further left, each a button of its
     /// own.
     #[test]
     fn apps_on_the_bar_sit_beside_the_tray_each_a_button() {

@@ -60,7 +60,7 @@ pub struct Background {
     /// A tray item asked to come forward from its chip, and its answer once it has come: whether
     /// it refused.
     activation: Option<(String, Option<bool>)>,
-    /// The tray items as the plugins see them, and the ones they put on the bar.
+    /// The tray items on the bar, when Settings puts them there.
     pub(super) on_bar: super::bar_apps::OnBar,
 }
 
@@ -68,6 +68,8 @@ pub struct Background {
 #[derive(PartialEq)]
 struct Inputs {
     tray: u64,
+    /// The tray items on the bar, which aren't listed here too.
+    on_bar: Vec<String>,
     apps: Vec<ClientId>,
     windows: Vec<Window>,
     px: u32,
@@ -237,6 +239,7 @@ impl Slipstream {
             .retain(|app| handle.get_client_data(app.client_id.clone()).is_ok());
         let inputs = Inputs {
             tray: self.background.tray.revision(),
+            on_bar: self.bar_keys(),
             apps: self
                 .background
                 .apps
@@ -250,7 +253,7 @@ impl Slipstream {
             catalog: self.explorer.catalog_version(),
         };
         if self.background.built_from.as_ref() != Some(&inputs) {
-            self.background.chips = self.build_chips(&inputs.windows, inputs.px);
+            self.background.chips = self.build_chips(&inputs.windows, &inputs.on_bar, inputs.px);
             self.background.built_from = Some(inputs);
         }
         self.background.chips.clone()
@@ -259,8 +262,8 @@ impl Slipstream {
     /// A chip for each windowless client, with the tray item that is the same app's, then one
     /// for each tray item with no client of its own. An item whose app has a window up isn't
     /// running in the background, and a passive one, which says it has nothing to say, is left
-    /// out unless its app is already listed.
-    fn build_chips(&mut self, windows: &[Window], px: u32) -> Vec<Chip> {
+    /// out unless its app is already listed. An app on the bar is listed only there.
+    fn build_chips(&mut self, windows: &[Window], on_bar: &[String], px: u32) -> Vec<Chip> {
         let mut clients: Vec<ClientFacts> = self
             .background
             .apps
@@ -301,19 +304,16 @@ impl Slipstream {
                 menu: false,
             })
             .collect();
-        let mut merged: Vec<Option<Snapshot>> = vec![None; chips.len()];
-        let mut alone = Vec::new();
-        for item in self.background.tray.items() {
-            match matcher::owner(item.process.as_ref(), &item.names(), &views) {
-                Some(at) if at < windowless && merged[at].is_none() => {
-                    merged[at] = Some(item.clone())
-                }
-                Some(at) if at < windowless => alone.push(item.clone()),
-                Some(_) => {}
-                None if item.props.status == Status::Passive => {}
-                None => alone.push(item.clone()),
-            }
-        }
+        let items = self.background.tray.items();
+        let owners: Vec<Option<usize>> = items
+            .iter()
+            .map(|item| matcher::owner(item.process.as_ref(), &item.names(), &views))
+            .collect();
+        let Placed {
+            merged,
+            alone,
+            gone,
+        } = place(items, &owners, windowless, on_bar);
         for (chip, item) in chips.iter_mut().zip(merged) {
             let app_id = chip.app_id.clone().unwrap_or_default();
             let own = self.explorer.app_icon(&app_id, px);
@@ -325,6 +325,8 @@ impl Slipstream {
                 attach(chip, &item);
             }
         }
+        let mut gone = gone.into_iter();
+        chips.retain(|_| !gone.next().unwrap_or(false));
         for item in alone {
             let names = [item.props.id.as_str(), item.props.title.as_str()];
             let app = self.explorer.app_for_item(&names, item.process.as_ref());
@@ -490,10 +492,109 @@ impl Slipstream {
     }
 }
 
+/// Where Background apps puts each of `items`, whose `owners` are the clients they belong to,
+/// the first `windowless` of them the apps with no window up.
+struct Placed {
+    /// The item that goes on each windowless app's chip.
+    merged: Vec<Option<Snapshot>>,
+    /// The items with a chip of their own.
+    alone: Vec<Snapshot>,
+    /// The windowless apps left out, since their tray item is on the bar.
+    gone: Vec<bool>,
+}
+
+/// Places `items` for Background apps. An item on the bar (`on_bar`) is left out, and so is the
+/// windowless app it belongs to, which is on the bar by its icon: an app is in one or the other.
+fn place(
+    items: &[Snapshot],
+    owners: &[Option<usize>],
+    windowless: usize,
+    on_bar: &[String],
+) -> Placed {
+    let mut placed = Placed {
+        merged: vec![None; windowless],
+        alone: Vec::new(),
+        gone: vec![false; windowless],
+    };
+    for (item, owner) in items.iter().zip(owners) {
+        if on_bar.contains(&item.key) {
+            if let Some(at) = owner.filter(|at| *at < windowless) {
+                placed.gone[at] = true;
+            }
+            continue;
+        }
+        match *owner {
+            Some(at) if at < windowless && placed.merged[at].is_none() => {
+                placed.merged[at] = Some(item.clone())
+            }
+            Some(at) if at < windowless => placed.alone.push(item.clone()),
+            Some(_) => {}
+            None if item.props.status == Status::Passive => {}
+            None => placed.alone.push(item.clone()),
+        }
+    }
+    placed
+}
+
 /// Gives `chip` what its tray item can do.
 fn attach(chip: &mut Chip, item: &Snapshot) {
     chip.item = Some(item.key.clone());
     chip.attention = item.props.status == Status::NeedsAttention;
     chip.item_is_menu = item.props.item_is_menu;
     chip.menu = item.props.menu.is_some();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(key: &str, status: Status) -> Snapshot {
+        Snapshot {
+            key: key.into(),
+            props: tray::item::Props {
+                status,
+                ..Default::default()
+            },
+            process: None,
+        }
+    }
+
+    /// The promise in the help guide: with background apps on the bar, an app is on the bar or
+    /// in Background apps, never both, whether or not it had a window before.
+    #[test]
+    fn an_app_on_the_bar_is_not_in_background_apps_too() {
+        // Chat closed its window and kept its icon; Sync never had a window; Disk is passive.
+        let items = [
+            item("chat", Status::Active),
+            item("sync", Status::Active),
+            item("disk", Status::Passive),
+        ];
+        let owners = [Some(0), None, Some(1)];
+        let listed = place(&items, &owners, 2, &[]);
+        assert_eq!(
+            listed.merged[0].as_ref().map(|i| i.key.as_str()),
+            Some("chat")
+        );
+        assert_eq!(
+            listed.merged[1].as_ref().map(|i| i.key.as_str()),
+            Some("disk")
+        );
+        assert_eq!(listed.alone.len(), 1);
+        assert_eq!(listed.gone, [false, false]);
+
+        let on_bar = ["chat".to_string(), "sync".to_string()];
+        let listed = place(&items, &owners, 2, &on_bar);
+        assert!(listed.merged[0].is_none());
+        assert!(listed.alone.is_empty());
+        assert_eq!(
+            listed.gone,
+            [true, false],
+            "chat's app is on the bar by its icon"
+        );
+        assert_eq!(
+            listed.merged[1].as_ref().map(|i| i.key.as_str()),
+            Some("disk"),
+            "a passive icon isn't on the bar, so its app stays listed"
+        );
+    }
 }
