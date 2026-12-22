@@ -6,8 +6,9 @@
 #
 #   packaging/publish vX.Y.Z [obs] [aur]    OBS alone when none is named
 #
-# Needs curl, osc signed in, and for the AUR, git with an SSH key the AUR knows.
-# SLIPSTREAM_OBS_PROJECT (home:peterwalker78) says where the packages go.
+# Needs curl, osc set up for the OBS account, and for the AUR, git with an SSH key the AUR knows.
+# SLIPSTREAM_OBS_PROJECT (home:peterwalker78) says where the packages go. osc signs in with the
+# account's password; SLIPSTREAM_OBS_SSH_KEY=1 lets it use an SSH key instead.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 tag=${1:?usage: packaging/publish vX.Y.Z [obs] [aur]}
@@ -18,6 +19,25 @@ obs_project=${SLIPSTREAM_OBS_PROJECT:-home:peterwalker78}
 work=${XDG_CACHE_HOME:-$HOME/.cache}/slipstream-publish/$version
 file=slipstream-desktop-$version.tar.xz
 url=https://github.com/peterwalker78/slipstream-desktop/releases/download/$tag
+
+# osc, signing in with the password. Set to ask for the password each time, osc tries any SSH
+# key it can find first, from the agent or ~/.ssh, and gives up when the server refuses that key
+# rather than asking for the password; so unless asked to use a key, it runs with neither in
+# sight, its settings and saved sign-in read from the usual places.
+real_home=$HOME
+osc_home=${XDG_CACHE_HOME:-$real_home/.cache}/slipstream-publish/osc-home
+run_osc() (
+    if [ "${SLIPSTREAM_OBS_SSH_KEY:-0}" != 1 ]; then
+        mkdir -p "$osc_home"
+        unset SSH_AUTH_SOCK
+        XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$real_home/.config}
+        XDG_STATE_HOME=${XDG_STATE_HOME:-$real_home/.local/state}
+        XDG_CACHE_HOME=${XDG_CACHE_HOME:-$real_home/.cache}
+        HOME=$osc_home
+        export XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME HOME
+    fi
+    exec osc "$@"
+)
 
 need() {
     for tool in "$@"; do
@@ -42,13 +62,13 @@ for service in $services; do
         obs)
             need osc
             rm -rf "$work/osc"
-            (cd "$work" && mkdir osc && cd osc && osc checkout "$obs_project" slipstream-desktop)
+            (cd "$work" && mkdir osc && cd osc && run_osc checkout "$obs_project" slipstream-desktop)
             checkout=$work/osc/$obs_project/slipstream-desktop
             find "$checkout" -maxdepth 1 -type f ! -name '.*' -delete
             cp "$work"/obs/* "$checkout/"
             # Arch builds from the PKGBUILD; OBS finds its source by the file name in its URL.
             cp "$work/aur/PKGBUILD" "$work/aur/slipstream-desktop.install" "$checkout/"
-            (cd "$checkout" && osc addremove && osc commit -m "Slipstream $version")
+            (cd "$checkout" && run_osc addremove && run_osc commit -m "Slipstream $version")
             ;;
         aur)
             need git
