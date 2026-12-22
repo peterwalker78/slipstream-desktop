@@ -116,7 +116,7 @@ echo "Looking for the newest Slipstream release"
 if [ -n "$version" ]; then
     tag=$version
 else
-    # The API lists releases newest first; betas count, and every release is one for now.
+    # The API lists releases newest first, release candidates included.
     tag=$(fetch "$releases_api?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 fi
 if [ -z "$tag" ]; then

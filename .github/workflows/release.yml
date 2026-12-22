@@ -109,7 +109,12 @@ jobs:
               index($0, "## " v " ") == 1 || index($0, "## [" v "]") == 1 { on = 1; next }
               on && /^## / { exit }
               on { print }' CHANGELOG.md >notes.md
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            # A release candidate, such as v1.0.0-rc.7, is a pre-release; v1.0.0 is not.
+            case $version in
+              *-*) stage=--prerelease ;;
+              *) stage=--latest ;;
+            esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "$stage" \
               --title "Slipstream $version" --notes-file notes.md \
               || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
