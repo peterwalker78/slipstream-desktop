@@ -617,6 +617,15 @@ impl Slipstream {
         }
     }
 
+    /// One of the person's own shortcuts that runs a command: run by `sh`, as a terminal would, so
+    /// that `$EDITOR`, `~` and quotes mean what they do there. It's the person's own setting, run as
+    /// them; one that can't start says so.
+    pub fn run_own_key(&mut self, command: &str) {
+        self.concentration.asked(std::time::Instant::now());
+        let line = ["sh".to_string(), "-c".to_string(), command.to_string()];
+        launch::run(&line, on_failure("Couldn’t run it", |err| err.to_string()));
+    }
+
     /// Opens a file or folder in its default app.
     pub(super) fn open_path(&mut self, path: &std::path::Path) {
         self.concentration.asked(std::time::Instant::now());

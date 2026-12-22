@@ -69,6 +69,8 @@ enum KeyUse {
     Zoom(crate::zoom::Step),
     /// One of the person's own shortcuts: the desktop file ID of the app it opens.
     OpenApp(String),
+    /// One of the person's own shortcuts: the command it runs.
+    Run(String),
     /// One of the person's own shortcuts, for a plugin's action: the plugin's id and the action's.
     PluginAction(String, String),
 }
@@ -590,6 +592,7 @@ impl Slipstream {
                         state.keys.suppressed_keys.push(key);
                         return FilterResult::Intercept(Some(match does {
                             crate::shortcuts::own::Does::Open(app) => KeyUse::OpenApp(app),
+                            crate::shortcuts::own::Does::Run(command) => KeyUse::Run(command),
                             crate::shortcuts::own::Does::Plugin { plugin, action, .. } => {
                                 KeyUse::PluginAction(plugin, action)
                             }
@@ -754,6 +757,7 @@ impl Slipstream {
         match used {
             KeyUse::Action(action) => self.run_bound(action),
             KeyUse::OpenApp(app) => self.open_own_key(&app),
+            KeyUse::Run(command) => self.run_own_key(&command),
             KeyUse::PluginAction(plugin, action) => {
                 if self.plugins.lists(&plugin, &action) {
                     self.plugin_press(&plugin, &action);

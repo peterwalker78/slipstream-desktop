@@ -1,5 +1,5 @@
-//! Shortcuts of the person's own, each opening an app (the settings file's `[[keys.app]]`) or
-//! doing one of a plugin's actions (`[[keys.plugin]]`).
+//! Shortcuts of the person's own, each opening an app or running a command (the settings file's
+//! `[[keys.app]]`) or doing one of a plugin's actions (`[[keys.plugin]]`).
 //!
 //! One works only while its keys mean nothing else: not a key of the style in force, not one kept
 //! for input methods, screen readers and games, not a key that types, and not an app's own
@@ -17,6 +17,8 @@ use super::trigger::{Refusal, Trigger};
 pub enum Does {
     /// Opens the app with this desktop file ID.
     Open(String),
+    /// Runs this command line, as a terminal's shell would.
+    Run(String),
     /// Does a plugin's action, as a press of a button with its id: the plugin's id and name, and
     /// the action's id.
     Plugin {
@@ -31,7 +33,7 @@ pub enum Does {
 pub struct OwnKey {
     pub trigger: Trigger,
     pub does: Does,
-    /// The app's name, or the action's label, for the key list.
+    /// The app's name, the command, or the action's label, for the key list.
     pub name: String,
 }
 
@@ -40,6 +42,7 @@ impl OwnKey {
     pub fn says(&self) -> String {
         match &self.does {
             Does::Open(_) => format!("open {}", self.name),
+            Does::Run(command) => format!("run {command}"),
             Does::Plugin { from, .. } => format!("{from}: {}", self.name),
         }
     }
@@ -48,6 +51,7 @@ impl OwnKey {
     pub fn refusal(&self) -> Refusal {
         match &self.does {
             Does::Open(_) => Refusal::Opens(self.name.clone()),
+            Does::Run(command) => Refusal::Runs(command.clone()),
             Does::Plugin { from, .. } => Refusal::Taken(from.clone()),
         }
     }
@@ -85,16 +89,20 @@ pub fn usable(
             );
             continue;
         };
-        if key.app.is_empty()
-            || refusal(style, bindings, trigger, granted).is_some()
+        let (does, named) = match key.runs() {
+            Some(command) => (Does::Run(command.to_string()), command.to_string()),
+            None if key.app.is_empty() => continue,
+            None => (Does::Open(key.app.clone()), name(&key.app)),
+        };
+        if refusal(style, bindings, trigger, granted).is_some()
             || usable.iter().any(|own| own.trigger == trigger)
         {
             continue;
         }
         usable.push(OwnKey {
             trigger,
-            does: Does::Open(key.app.clone()),
-            name: name(&key.app),
+            does,
+            name: named,
         });
     }
     usable
@@ -196,6 +204,7 @@ mod tests {
         AppKey {
             keys: keys.into(),
             app: app.into(),
+            command: String::new(),
         }
     }
 
@@ -352,6 +361,39 @@ mod tests {
         assert_eq!(
             (&own[0].does, own[0].name.as_str()),
             (&Does::Open("org.example.Files".into()), "Files")
+        );
+    }
+
+    /// The promise in the keys guide: one of your own shortcuts can run a command, said as it is
+    /// in the key list, and its keys are refused to anything else with what they run.
+    #[test]
+    fn your_own_shortcut_can_run_a_command() {
+        let keys = vec![
+            AppKey {
+                keys: "LOGO+CTRL+e".into(),
+                app: String::new(),
+                command: " $EDITOR ~/notes.md ".into(),
+            },
+            // Neither an app nor a command: nothing to do.
+            AppKey {
+                keys: "LOGO+CTRL+j".into(),
+                app: String::new(),
+                command: "  ".into(),
+            },
+        ];
+        let own = usable(
+            KeyStyle::Windows,
+            &style_keys(KeyStyle::Windows),
+            &keys,
+            &Granted::new(),
+            |id| id.to_string(),
+        );
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].does, Does::Run("$EDITOR ~/notes.md".into()));
+        assert_eq!(own[0].says(), "run $EDITOR ~/notes.md");
+        assert_eq!(
+            own[0].refusal().say("Super+Ctrl+E"),
+            "Super+Ctrl+E already runs $EDITOR ~/notes.md."
         );
     }
 

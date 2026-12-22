@@ -34,6 +34,8 @@ pub enum Refusal {
     Taken(String),
     /// They are one of the person's own shortcuts, opening this app.
     Opens(String),
+    /// They are one of the person's own shortcuts, running this command.
+    Runs(String),
 }
 
 impl Refusal {
@@ -52,6 +54,7 @@ impl Refusal {
             }
             Refusal::Taken(app) => format!("{app} already uses {keys}."),
             Refusal::Opens(app) => format!("{keys} already opens {app}."),
+            Refusal::Runs(command) => format!("{keys} already runs {command}."),
         }
     }
 }

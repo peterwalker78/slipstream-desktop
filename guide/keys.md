@@ -116,7 +116,7 @@ Super+L and the zoom keys work whatever holds the keyboard, except while Setting
 
 ## Your own shortcuts
 
-Settings → Shortcuts adds keys that open an app: choose the app, then press the keys. If the app is already open, the keys take you to it, on whichever workspace it's on. They can't be a key your style already uses, or one kept for typing aids, screen readers and games; Settings says which when you press one. Changing style keeps them. One the new style uses does nothing, and Settings says why, until you take it away or change back. Super+K lists the ones that work.
+Settings → Shortcuts adds keys that open an app or run a command: choose the app, or **Run a command…** and type it, then press the keys. If the app is already open, the keys take you to it, on whichever workspace it's on. A command runs as your terminal's shell would run it, so `$EDITOR ~/notes.md` and quotes work, but not in a terminal window: start a program that needs one with your terminal, as in `foot -e htop`. They're kept in the settings file as `[[keys.app]]`, with `keys` and either `app` or `command`. They can't be a key your style already uses, or one kept for typing aids, screen readers and games; Settings says which when you press one. Changing style keeps them. One the new style uses does nothing, and Settings says why, until you take it away or change back. Super+K lists the ones that work.
 
 ## On a touchpad
 

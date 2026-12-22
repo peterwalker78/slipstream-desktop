@@ -228,14 +228,27 @@ pub struct PluginKey {
     pub action: String,
 }
 
-/// One shortcut that opens an app.
+/// One shortcut that opens an app, or runs a command.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct AppKey {
     /// The keys, as the XDG shortcuts specification writes them: `LOGO+g`.
     pub keys: String,
-    /// The app's desktop file ID, without `.desktop`: `org.example.Files`.
+    /// The app's desktop file ID, without `.desktop`: `org.example.Files`. Empty for a command.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub app: String,
+    /// A command line, run as a terminal's shell would run it, when there is no app:
+    /// `foot -e htop`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub command: String,
+}
+
+impl AppKey {
+    /// The command it runs, when it runs one rather than opening an app.
+    pub fn runs(&self) -> Option<&str> {
+        let command = self.command.trim();
+        (self.app.is_empty() && !command.is_empty()).then_some(command)
+    }
 }
 
 impl Keys {
@@ -293,6 +306,17 @@ impl Keys {
         self.apps.push(AppKey {
             keys: keys.to_string(),
             app: app.to_string(),
+            command: String::new(),
+        });
+    }
+
+    /// Gives these keys a command to run, in place of anything of the person's own on them.
+    pub fn add_command_key(&mut self, keys: &str, command: &str) {
+        self.remove_app_key(keys);
+        self.apps.push(AppKey {
+            keys: keys.to_string(),
+            app: String::new(),
+            command: command.trim().to_string(),
         });
     }
 
@@ -943,10 +967,18 @@ mod tests {
             },
             keys: Keys {
                 style: KeyStyle::Omarchy,
-                apps: vec![AppKey {
-                    keys: "LOGO+g".into(),
-                    app: "org.example.Files".into(),
-                }],
+                apps: vec![
+                    AppKey {
+                        keys: "LOGO+g".into(),
+                        app: "org.example.Files".into(),
+                        command: String::new(),
+                    },
+                    AppKey {
+                        keys: "LOGO+ALT+e".into(),
+                        app: String::new(),
+                        command: "$EDITOR ~/notes.md".into(),
+                    },
+                ],
                 plugins: vec![PluginKey {
                     keys: "LOGO+t".into(),
                     plugin: "timer".into(),

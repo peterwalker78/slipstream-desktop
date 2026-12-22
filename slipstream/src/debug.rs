@@ -9,7 +9,9 @@
 //! miniature held T of the way through its loop if given), `power:off` and `power:on` (the
 //! screens off, as after a long idle, and lit again), `type:TEXT` and `key:NAME` (type into the
 //! open explorer, or press a key there by its xkb name, such as `Down`, `Return` or
-//! `ctrl+BackSpace`), `heavier`,
+//! `ctrl+BackSpace`), `wheel:N` (the mouse wheel turned N notches down over what's under the
+//! pointer, up when negative), `own:NAME` (one of the person's own shortcuts on these keys, named as for
+//! `key:`, done as its keys would do it), `heavier`,
 //! `lighter` and `gravity` (a step along gravity's ladder, and Super+T, on the focused window),
 //! `tile:DIRECTION` (Super+Alt+arrow: move the focused tile `left`, `right`, `up` or `down`),
 //! `focus:DIRECTION` (Super+arrow: the keyboard to the neighbouring tile), `full` and `unfull`
@@ -179,6 +181,10 @@ pub enum Step {
     CentreClick(f64, f64),
     /// A key in the menu of an app on the bar.
     BarMenuKey(String),
+    /// One of the person's own shortcuts, by its keys.
+    OwnKey(String),
+    /// The mouse wheel turned this many notches down.
+    Wheel(f64),
     /// App, title, body, and action buttons as identifier and label.
     Notify(String, String, String, Vec<(String, String)>),
     /// A critical notification: app, title, body.
@@ -469,6 +475,8 @@ impl Script {
                     ("centre", None) => Step::Centre,
                     ("ckey", Some(name)) => Step::CentreKey(name.to_string()),
                     ("mkey", Some(name)) => Step::BarMenuKey(name.to_string()),
+                    ("own", Some(name)) => Step::OwnKey(name.to_string()),
+                    ("wheel", Some(notches)) => Step::Wheel(notches.trim().parse().ok()?),
                     ("cclick", Some(at)) => {
                         let (x, y) = point(at)?;
                         Step::CentreClick(x, y)

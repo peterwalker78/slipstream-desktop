@@ -239,7 +239,10 @@ fn taken_elsewhere(
         .iter()
         .find(|app| Trigger::parse(&app.keys) == Some(t))
     {
-        return Some(Refusal::Opens(name(&app.app)).say(&label));
+        return Some(match app.runs() {
+            Some(command) => Refusal::Runs(command.to_string()).say(&label),
+            None => Refusal::Opens(name(&app.app)).say(&label),
+        });
     }
     if keys
         .plugins

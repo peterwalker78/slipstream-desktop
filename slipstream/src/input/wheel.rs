@@ -64,6 +64,17 @@ impl Wheel {
 }
 
 impl Slipstream {
+    /// A mouse wheel turned `notches` down (up when negative), as the `wheel:` debug step does.
+    pub fn debug_wheel(&mut self, notches: f64) {
+        self.wheel(Wheel {
+            source: AxisSource::Wheel,
+            time: InputTime::now(),
+            amount: [None, Some(notches * NOTCH)],
+            v120: [None, Some(notches * 120.0)],
+            stop: [false; 2],
+        });
+    }
+
     /// A frame of scrolling, from whichever device.
     pub fn wheel(&mut self, wheel: Wheel) {
         self.keys.super_tap.disarm();

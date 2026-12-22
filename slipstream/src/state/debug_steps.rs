@@ -268,6 +268,20 @@ impl Slipstream {
                     self.centre_key(key, shift);
                 }
                 debug::Step::CentreClick(x, y) => self.centre_click(x, y, crate::input::BTN_LEFT),
+                debug::Step::Wheel(notches) => self.debug_wheel(notches),
+                debug::Step::OwnKey(name) => {
+                    let (mods, key) = debug::mods_and_key(&name);
+                    match self.shortcuts.own_key(mods, key) {
+                        Some(crate::shortcuts::own::Does::Open(app)) => self.open_own_key(&app),
+                        Some(crate::shortcuts::own::Does::Run(command)) => {
+                            self.run_own_key(&command)
+                        }
+                        Some(crate::shortcuts::own::Does::Plugin { plugin, action, .. }) => {
+                            self.plugin_press(&plugin, &action)
+                        }
+                        None => tracing::info!("debug step ignored: none of your own on {name}"),
+                    }
+                }
                 debug::Step::BarMenuKey(_) if !self.bar_menu.is_open() => {
                     tracing::info!("debug step ignored: no menu open on the bar");
                 }

@@ -1,5 +1,5 @@
-//! The shortcuts you add: your own, opening apps; the plugins' actions; and the ones apps were
-//! allowed to keep.
+//! The shortcuts you add: your own, opening apps or running commands; the plugins' actions; and
+//! the ones apps were allowed to keep.
 
 use slipstream_config::{KeyStyle, plugins, plugins::approval};
 
@@ -55,8 +55,17 @@ fn installed_apps() -> Vec<(String, String)> {
     apps
 }
 
-/// The person's own shortcuts, each opening an app and each removable, and a row adding one: an
-/// app is chosen, then its keys pressed. One the chosen style uses for something else stays, and
+/// What one of the person's own shortcuts does, as a sentence goes on after its keys: "opens
+/// Files", "runs foot -e htop".
+fn does(key: &slipstream_config::AppKey, name_of: impl Fn(&str) -> String) -> String {
+    match key.runs() {
+        Some(command) => format!("runs {command}"),
+        None => format!("opens {}", name_of(&key.app)),
+    }
+}
+
+/// The person's own shortcuts, each opening an app or running a command and each removable, and a
+/// row adding one: an app or a command is chosen, then its keys pressed. One the chosen style uses for something else stays, and
 /// says why it does nothing.
 pub(super) fn fill_own(card: &gtk::Box, store: &Store) {
     while let Some(child) = card.first_child() {
@@ -84,9 +93,9 @@ pub(super) fn fill_own(card: &gtk::Box, store: &Store) {
                     .and_then(|checked| (0..index).find(|&before| checked[before].spec == it.spec));
                 let why = match earlier {
                     Some(before) if it.why.is_empty() => format!(
-                        "{} already opens {}.",
+                        "{} already {}.",
                         it.label,
-                        name_of(&keys.apps[before].app)
+                        does(&keys.apps[before], &name_of)
                     ),
                     _ => it.why.clone(),
                 };
@@ -108,26 +117,37 @@ pub(super) fn fill_own(card: &gtk::Box, store: &Store) {
         }
         controls.append(&delete);
         let sub = (!why.is_empty()).then(|| format!("Does nothing in this style. {why}"));
-        row(
-            card,
-            &format!("Open {}", name_of(&key.app)),
-            sub.as_deref(),
-            &controls,
-        );
+        let title = match key.runs() {
+            Some(command) => format!("Run {command}"),
+            None => format!("Open {}", name_of(&key.app)),
+        };
+        row(card, &title, sub.as_deref(), &controls);
     }
     add_own(card, store, apps, refill);
 }
 
-/// The row that adds a shortcut. Choosing an app turns it to taking keys: the window holds every
-/// key meanwhile, so Slipstream's own reach it to be named as taken, and Esc stops.
+/// What a shortcut being added will do.
+#[derive(Clone)]
+enum Choice {
+    /// Open the app at this place in the list.
+    App(usize),
+    /// Run this command.
+    Command(String),
+}
+
+/// The row that adds a shortcut. Choosing an app, or typing a command and pressing Enter, turns it
+/// to taking keys: the window holds every key meanwhile, so Slipstream's own reach it to be named
+/// as taken, and Esc stops.
 fn add_own(
     card: &gtk::Box,
     store: &Store,
     apps: Rc<Vec<(String, String)>>,
     refill: impl Fn() + Clone + 'static,
 ) {
-    const ASK: &str = "Choose an app, then press the keys that open it.";
-    let mut names = vec!["Choose an app"];
+    const ASK: &str = "Choose an app or a command, then press the keys for it.";
+    // The first two places in the menu are its prompt and the command; the apps follow.
+    const FIRST_APP: usize = 2;
+    let mut names = vec!["Choose", "Run a command…"];
     names.extend(apps.iter().map(|(_, name)| name.as_str()));
     let pick = gtk::DropDown::new(
         Some(gtk::StringList::new(&names)),
@@ -138,11 +158,16 @@ fn add_own(
         )),
     );
     pick.set_enable_search(true);
+    let command = gtk::Entry::new();
+    command.set_placeholder_text(Some("Such as firefox --private-window"));
+    command.set_width_chars(34);
+    command.set_visible(false);
     let listen = gtk::Button::with_label("Stop");
     listen.set_tooltip_text(Some("Stop, without adding a shortcut"));
     listen.set_visible(false);
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     controls.append(&pick);
+    controls.append(&command);
     controls.append(&listen);
     let Some(sub) = row(card, "Add a shortcut", Some(ASK), &controls) else {
         return;
@@ -151,7 +176,7 @@ fn add_own(
         let card = card.downgrade();
         move || card.upgrade()
     };
-    let chosen: Rc<Cell<Option<usize>>> = Rc::default();
+    let chosen: Rc<RefCell<Option<Choice>>> = Rc::default();
     let stop = {
         let (holder, refill) = (holder.clone(), refill.clone());
         move || {
@@ -161,26 +186,72 @@ fn add_own(
             refill();
         }
     };
-    {
-        let (apps, listen, sub, chosen) =
-            (apps.clone(), listen.clone(), sub.clone(), chosen.clone());
-        let holder = holder.clone();
-        pick.connect_selected_notify(move |pick| {
-            let Some(index) = (pick.selected() as usize).checked_sub(1) else {
-                return;
-            };
-            chosen.set(Some(index));
-            pick.set_visible(false);
+    // Taking keys for what was chosen.
+    let listen_for = {
+        let (listen, sub, chosen, holder) =
+            (listen.clone(), sub.clone(), chosen.clone(), holder.clone());
+        move |choice: Choice, ask: String| {
+            *chosen.borrow_mut() = Some(choice);
             listen.set_visible(true);
             listen.grab_focus();
-            sub.set_text(&format!(
-                "Press the keys that open {}. Esc stops.",
-                apps[index].1
-            ));
+            sub.set_text(&ask);
             if let Some(holder) = holder() {
                 super::hold_keys(&holder, true);
             }
+        }
+    };
+    {
+        let (apps, command, sub, listen_for) = (
+            apps.clone(),
+            command.clone(),
+            sub.clone(),
+            listen_for.clone(),
+        );
+        pick.connect_selected_notify(move |pick| {
+            let selected = pick.selected() as usize;
+            if selected == 0 {
+                return;
+            }
+            pick.set_visible(false);
+            if selected < FIRST_APP {
+                command.set_visible(true);
+                command.grab_focus();
+                sub.set_text(
+                    "Type it, then press Enter. A terminal program needs your terminal, as in \
+                     foot\u{a0}-e\u{a0}htop. Esc stops.",
+                );
+                return;
+            }
+            let index = selected - FIRST_APP;
+            listen_for(
+                Choice::App(index),
+                format!("Press the keys that open {}. Esc stops.", apps[index].1),
+            );
         });
+    }
+    {
+        let listen_for = listen_for.clone();
+        command.connect_activate(move |entry| {
+            let typed = entry.text().trim().to_string();
+            if typed.is_empty() {
+                return;
+            }
+            entry.set_visible(false);
+            listen_for(
+                Choice::Command(typed),
+                "Press the keys that run it. Esc stops.".to_string(),
+            );
+        });
+        let escape = gtk::EventControllerKey::new();
+        let stop = stop.clone();
+        escape.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape {
+                stop();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        command.add_controller(escape);
     }
     {
         let stop = stop.clone();
@@ -190,7 +261,7 @@ fn add_own(
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let store = store.clone();
     keys.connect_key_pressed(move |controller, key, keycode, state| {
-        let Some(index) = chosen.get() else {
+        let Some(choice) = chosen.borrow().clone() else {
             return gtk::glib::Propagation::Proceed;
         };
         let held = gtk::gdk::ModifierType::CONTROL_MASK
@@ -219,17 +290,18 @@ fn add_own(
             .iter()
             .position(|it| it.spec == checked.spec)
             .map(|index| &settings.keys.apps[index]);
-        let does = plugin_action_on(&settings, &checked.spec);
-        let why = match (opens, does) {
-            (Some(own), _) if checked.why.is_empty() => format!(
-                "{} already opens {}.",
-                checked.label,
-                apps.iter()
-                    .find(|(id, _)| *id == own.app)
-                    .map_or(own.app.as_str(), |(_, name)| name.as_str())
-            ),
-            (None, Some(does)) if checked.why.is_empty() => {
-                format!("{} already does {does}.", checked.label)
+        let plugin = plugin_action_on(&settings, &checked.spec);
+        let name_of = |id: &str| {
+            apps.iter()
+                .find(|(app, _)| app == id)
+                .map_or_else(|| id.to_string(), |(_, name)| name.clone())
+        };
+        let why = match (opens, plugin) {
+            (Some(own), _) if checked.why.is_empty() => {
+                format!("{} already {}.", checked.label, does(own, name_of))
+            }
+            (None, Some(action)) if checked.why.is_empty() => {
+                format!("{} already does {action}.", checked.label)
             }
             _ => checked.why,
         };
@@ -237,8 +309,15 @@ fn add_own(
             sub.set_text(&format!("{why} Try other keys, or Esc to stop."));
             return gtk::glib::Propagation::Stop;
         }
-        let app = apps[index].0.clone();
-        store.change(|settings| settings.keys.add_app_key(&checked.spec, &app));
+        match choice {
+            Choice::App(index) => {
+                let app = apps[index].0.clone();
+                store.change(|settings| settings.keys.add_app_key(&checked.spec, &app));
+            }
+            Choice::Command(command) => {
+                store.change(|settings| settings.keys.add_command_key(&checked.spec, &command));
+            }
+        }
         stop();
         gtk::glib::Propagation::Stop
     });
