@@ -61,7 +61,7 @@ pub struct Background {
     /// it refused.
     activation: Option<(String, Option<bool>)>,
     /// A tray item asked to come forward from its icon on the bar: one that refuses shows its
-    /// menu in the notification centre instead.
+    /// menu instead.
     bar_activation: Option<String>,
     /// The id each tray item goes by with the plugins, kept while it lasts, and the next one.
     ids: Vec<(String, String)>,
@@ -88,8 +88,6 @@ struct BarInputs {
 #[derive(PartialEq)]
 struct Inputs {
     tray: u64,
-    /// The tray items on the bar, which are listed whether or not their app has a window up.
-    on_bar: Vec<String>,
     apps: Vec<ClientId>,
     windows: Vec<Window>,
     px: u32,
@@ -213,9 +211,18 @@ impl Slipstream {
                 if self.centre.menu_item() == Some(key.as_str()) {
                     self.centre.close_menu(now);
                 }
+                if self.bar_menu.item() == Some(key.as_str()) {
+                    self.bar_menu.close_at(now);
+                }
             }
-            tray::Event::Menu { item, layout } => self.centre.menu_layout(&item, layout, now),
-            tray::Event::MenuFailed(item) => self.centre.menu_failed(&item),
+            tray::Event::Menu { item, layout } => {
+                self.bar_menu.layout(&item, layout.clone(), now);
+                self.centre.menu_layout(&item, layout, now);
+            }
+            tray::Event::MenuFailed(item) => {
+                self.bar_menu.failed(&item);
+                self.centre.menu_failed(&item);
+            }
             tray::Event::Activated { item, refused } => {
                 if self.background.bar_activation.as_ref() == Some(&item) {
                     self.background.bar_activation = None;
@@ -224,8 +231,7 @@ impl Slipstream {
                         && let Some(index) = index
                         && let Some(snapshot) = self.background.tray.get(&item).cloned()
                     {
-                        let point = self.bar_app_point(index);
-                        self.bar_app_menu(&snapshot, point);
+                        self.bar_app_menu(&snapshot, index);
                     }
                 }
                 if let Some((asked, answer)) = self.background.activation.as_mut()
@@ -246,7 +252,6 @@ impl Slipstream {
             .retain(|app| handle.get_client_data(app.client_id.clone()).is_ok());
         let inputs = Inputs {
             tray: self.background.tray.revision(),
-            on_bar: self.bar_keys(),
             apps: self
                 .background
                 .apps
@@ -260,7 +265,7 @@ impl Slipstream {
             catalog: self.explorer.catalog_version(),
         };
         if self.background.built_from.as_ref() != Some(&inputs) {
-            self.background.chips = self.build_chips(&inputs.windows, &inputs.on_bar, inputs.px);
+            self.background.chips = self.build_chips(&inputs.windows, inputs.px);
             self.background.built_from = Some(inputs);
         }
         self.background.chips.clone()
@@ -269,9 +274,8 @@ impl Slipstream {
     /// A chip for each windowless client, with the tray item that is the same app's, then one
     /// for each tray item with no client of its own. An item whose app has a window up isn't
     /// running in the background, and a passive one, which says it has nothing to say, is left
-    /// out unless its app is already listed. An item on the bar is always listed, so that the
-    /// centre has every app the bar shows.
-    fn build_chips(&mut self, windows: &[Window], on_bar: &[String], px: u32) -> Vec<Chip> {
+    /// out unless its app is already listed.
+    fn build_chips(&mut self, windows: &[Window], px: u32) -> Vec<Chip> {
         let mut clients: Vec<ClientFacts> = self
             .background
             .apps
@@ -320,7 +324,6 @@ impl Slipstream {
                     merged[at] = Some(item.clone())
                 }
                 Some(at) if at < windowless => alone.push(item.clone()),
-                _ if on_bar.contains(&item.key) => alone.push(item.clone()),
                 Some(_) => {}
                 None if item.props.status == Status::Passive => {}
                 None => alone.push(item.clone()),
@@ -360,14 +363,6 @@ impl Slipstream {
             attach(&mut chip, &item);
             chips.push(chip);
         }
-        // The apps on the bar lead, in the bar's order, so each has a chip to show its menu
-        // under however many there are.
-        chips.sort_by_key(|chip| {
-            chip.item
-                .as_ref()
-                .and_then(|key| on_bar.iter().position(|shown| shown == key))
-                .unwrap_or(usize::MAX)
-        });
         chips
     }
 
@@ -660,7 +655,7 @@ impl Slipstream {
 
     /// An app's icon on the bar pressed: a left click asks it to come forward, or shows its menu
     /// if that's all it has; a right click shows its menu; a middle click is its second action.
-    /// Its menu is the one in the notification centre, which opens with it.
+    /// Its menu drops from under its icon.
     pub(crate) fn press_bar_app(&mut self, index: usize, button: u32) {
         let Some(key) = self.background.on_bar.get(index).cloned() else {
             return;
@@ -673,8 +668,8 @@ impl Slipstream {
             crate::input::BTN_MIDDLE => {
                 tray::send(Command::SecondaryActivate { item: key, x, y });
             }
-            crate::input::BTN_RIGHT => self.bar_app_menu(&item, (x, y)),
-            _ if item.props.item_is_menu => self.bar_app_menu(&item, (x, y)),
+            crate::input::BTN_RIGHT => self.bar_app_menu(&item, index),
+            _ if item.props.item_is_menu => self.bar_app_menu(&item, index),
             _ => {
                 let data = XdgActivationTokenData::default();
                 let token_for = tray::TokenFor::new(Some(&item));
@@ -710,12 +705,13 @@ impl Slipstream {
         (screen.x + middle as i32, screen.y + crate::bar::HEIGHT)
     }
 
-    /// Tray item `item`'s menu, for its icon on the bar at `(x, y)` on the screens: the one
-    /// Slipstream draws, in the notification centre, or the app's own if it has none to read.
-    fn bar_app_menu(&mut self, item: &Snapshot, (x, y): (i32, i32)) {
+    /// Tray item `item`'s menu, for its icon `index` on the bar: the one Slipstream draws, under
+    /// the icon, or the app's own if it has none to read.
+    fn bar_app_menu(&mut self, item: &Snapshot, index: usize) {
         if item.props.menu.is_some() {
-            self.show_menu_in_centre(item.key.clone());
+            self.open_bar_menu(item.key.clone(), index);
         } else {
+            let (x, y) = self.bar_app_point(index);
             self.concentration.asked(Instant::now());
             tray::send(Command::ContextMenu {
                 item: item.key.clone(),
@@ -725,12 +721,9 @@ impl Slipstream {
         }
     }
 
-    /// Opens the notification centre with tray item `key`'s menu showing, under its chip.
-    fn show_menu_in_centre(&mut self, key: String) {
-        if !self.centre.is_open() {
-            self.toggle_notification_centre();
-        }
-        self.centre.show_menu_for(key);
+    /// The tray item app `index` on the bar is, by key.
+    pub(crate) fn background_on_bar(&self, index: usize) -> Option<String> {
+        self.background.on_bar.get(index).cloned()
     }
 }
 

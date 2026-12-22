@@ -262,6 +262,11 @@ fn card_elements(
         bar,
         reduced_motion,
     };
+    // An app's menu from the bar, in front of everything else here.
+    state
+        .bar_menu
+        .elements(renderer, frame(now), &mut state.explorer, elements);
+    state.bar_menu.finish_choice(now);
     if state.explorer.is_open() {
         state.ask_plugins();
         let running = state.running_apps();

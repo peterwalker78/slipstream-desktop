@@ -160,9 +160,6 @@ pub struct Centre {
     launch: Option<(ChipId, f64)>,
     /// A background app's tray menu, while it's open.
     menu: Option<tray_menu::Menu>,
-    /// A tray item whose menu is to open as soon as its chip is drawn, as its icon on the bar
-    /// asked.
-    menu_wanted: Option<String>,
     /// Menu cards fading out after it closed.
     ghosts: Vec<tray_menu::Ghost>,
     /// When a menu entry was chosen: the menu closes once its flash has shown.
@@ -192,7 +189,6 @@ impl Default for Centre {
             chip_boxes: Vec::new(),
             launch: None,
             menu: None,
-            menu_wanted: None,
             ghosts: Vec::new(),
             chosen_at: None,
         }
@@ -251,7 +247,6 @@ impl Centre {
         self.targets.clear();
         self.launch = None;
         self.menu = None;
-        self.menu_wanted = None;
         self.ghosts.clear();
         self.chosen_at = None;
     }
@@ -441,12 +436,6 @@ impl Centre {
         self.menu.as_ref().map(tray_menu::Menu::item)
     }
 
-    /// Opens tray item `item`'s menu under its chip once the chip is drawn, which may not be
-    /// until the centre has opened.
-    pub fn show_menu_for(&mut self, item: String) {
-        self.menu_wanted = Some(item);
-    }
-
     /// Opens tray item `item`'s menu under chip `chip`.
     pub fn open_menu(&mut self, item: String, chip: usize, keyboard: bool, now: f64) {
         let Some(anchor) = self.chip_box(chip) else {
@@ -567,17 +556,6 @@ impl Centre {
                 scroll: self.scroll,
                 ..look
             });
-        }
-        if let Some(item) = self.menu_wanted.take()
-            && let Some(index) = self
-                .chips
-                .iter()
-                .position(|chip| chip.item.as_deref() == Some(item.as_str()))
-        {
-            self.open_menu(item.clone(), index, false, now);
-            if self.menu_open() {
-                crate::tray::send(crate::tray::Command::OpenMenu { item });
-            }
         }
         let painted = self.painted.as_ref()?;
         let card = crate::flow::card_in(self.origin, painted.logical, panel::MARGIN, panel::BELOW);
@@ -1081,12 +1059,7 @@ impl Slipstream {
                     .then(|| self.focused_bar_target(x, y))
                     .flatten()
                     .filter(|target| !matches!(target, bar::Target::Clock | bar::Target::Bell));
-                // A right click on an app on the bar shows its menu here, so the centre stays.
-                if !(matches!(target, Some(bar::Target::App(_)))
-                    && button == crate::input::BTN_RIGHT)
-                {
-                    self.centre.close();
-                }
+                self.centre.close();
                 match target {
                     Some(bar::Target::App(index)) => self.press_bar_app(index, button),
                     Some(target) => self.bar_clicked(target),

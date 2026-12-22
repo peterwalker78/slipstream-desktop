@@ -104,7 +104,7 @@ use effects::{
     tilt,
 };
 use shell::{
-    arrange, bar, calendar, card, centre, chips, connect, exit, explorer, flow, history,
+    arrange, bar, bar_menu, calendar, card, centre, chips, connect, exit, explorer, flow, history,
     kept_awake, miniature, notices, offer, osd, panel, plugin_panel, quick, share, sheet, slot,
     stream_tip, switcher, tip, toast, tour, tray_menu,
 };

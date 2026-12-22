@@ -121,7 +121,7 @@ Apps running in the background, the ones with an icon in a tray, are under **Bac
 
 `id` is what the plugin names an app by, kept while the app runs. `app` is the app's own name for its icon, `name` is what Background apps calls it, and `status` is `active`, `passive` (nothing to show just now) or `needs-attention`. The plugin chooses with `bar` on its card: `"bar": "all"` for every app but the passive ones, or a list of ids, in the order they go from left to right, up to twelve.
 
-Slipstream draws each app's own icon there, with a dot while it wants attention. A left click brings the app forward, as it does in Background apps. A right click opens the notification centre with that app's menu showing, and so does a left click on an app whose icon only has a menu. The apps stay in Background apps too, which lists every app on the bar, even one with a window open. A plugin can't draw an icon of its own there, or click one, and one without `background-apps` puts nothing on the bar, whatever its card says.
+Slipstream draws each app's own icon there, with a dot while it wants attention. A left click brings the app forward, as it does in Background apps. A middle click is the app's second action, if it has one. A right click opens the app's menu under its icon, and so does a left click on an app whose icon only has a menu or that won't come forward; an app whose menu Slipstream can't read shows its own. Esc or a click anywhere else puts the menu away. The apps stay in Background apps too. A plugin can't draw an icon of its own there, or click one, and one without `background-apps` puts nothing on the bar, whatever its card says.
 
 The whole of a plugin that puts every app on the bar:
 

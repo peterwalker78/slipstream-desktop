@@ -3,6 +3,7 @@
 
 pub(crate) mod arrange;
 pub(crate) mod bar;
+pub(crate) mod bar_menu;
 pub(crate) mod calendar;
 pub(crate) mod card;
 pub(crate) mod centre;

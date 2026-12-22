@@ -326,8 +326,9 @@ pub trait Panel {
     fn close(&mut self);
     /// Paints its text again next frame: a face for characters it lacked has landed.
     fn forget_painted_text(&mut self);
-    /// The binding that opens and closes it, which therefore doesn't close it on the way.
-    fn binding(&self) -> Action;
+    /// The binding that opens and closes it, which therefore doesn't close it on the way, if it
+    /// has one.
+    fn binding(&self) -> Option<Action>;
     /// Whether volume, brightness and media keys leave it open, showing the change there or
     /// keeping a half-typed query.
     fn stays_for_media(&self) -> bool;
@@ -353,8 +354,8 @@ macro_rules! panel {
             fn forget_painted_text(&mut self) {
                 <$panel>::forget_painted_text(self)
             }
-            fn binding(&self) -> Action {
-                $binding
+            fn binding(&self) -> Option<Action> {
+                Some($binding)
             }
             fn stays_for_media(&self) -> bool {
                 $stays
@@ -376,10 +377,36 @@ panel!(Centre, Action::NotificationCentre, stays_for_media: false);
 panel!(Sheet, Action::ShortcutSheet, stays_for_media: true);
 panel!(History, Action::ClipboardHistory, stays_for_media: true, wall_clock: true);
 
+/// An app's menu from the bar has no key of its own, and any key's action puts it away.
+impl Panel for crate::bar_menu::BarMenu {
+    fn is_open(&self) -> bool {
+        crate::bar_menu::BarMenu::is_open(self)
+    }
+    fn close(&mut self) {
+        crate::bar_menu::BarMenu::close(self)
+    }
+    fn forget_painted_text(&mut self) {
+        crate::bar_menu::BarMenu::forget_painted_text(self)
+    }
+    fn binding(&self) -> Option<Action> {
+        None
+    }
+    fn stays_for_media(&self) -> bool {
+        false
+    }
+    fn drawer_mut(&mut self) -> &mut Drawer {
+        &mut self.drawer
+    }
+    fn on_wall_clock(&self) -> bool {
+        false
+    }
+}
+
 impl Slipstream {
     /// Every panel, open or not.
-    pub fn panels(&self) -> [&dyn Panel; 6] {
+    pub fn panels(&self) -> [&dyn Panel; 7] {
         [
+            &self.bar_menu,
             &self.explorer,
             &self.quick,
             &self.plugin_panel,
@@ -389,8 +416,9 @@ impl Slipstream {
         ]
     }
 
-    pub fn panels_mut(&mut self) -> [&mut dyn Panel; 6] {
+    pub fn panels_mut(&mut self) -> [&mut dyn Panel; 7] {
         [
+            &mut self.bar_menu,
             &mut self.explorer,
             &mut self.quick,
             &mut self.plugin_panel,

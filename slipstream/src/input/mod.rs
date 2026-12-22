@@ -259,6 +259,9 @@ impl Slipstream {
         if self.centre.is_open() {
             self.centre_hover(pos);
         }
+        if self.bar_menu.is_open() {
+            self.bar_menu_hover(pos);
+        }
         // A slider held in quick settings.
         if self.quick.is_open()
             && let Some(screen) = self.focused_screen_geometry()

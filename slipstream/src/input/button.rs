@@ -265,6 +265,13 @@ impl Slipstream {
             self.bullet_button(button, pressed, pos);
             return true;
         }
+        // An app's menu from the bar: on an entry it chooses it, outside it goes.
+        if self.bar_menu.is_open() {
+            if let Some(pos) = at {
+                self.bar_menu_click(pos.x, pos.y, button);
+            }
+            return true;
+        }
         // The open explorer: on an item it opens it, outside it closes. A middle click on an app
         // starts another, as Shift+Enter does.
         if self.explorer.is_open() {

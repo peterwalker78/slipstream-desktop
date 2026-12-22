@@ -34,7 +34,8 @@
 //! bar's buttons included), `plugins` (a click on the plugin chip) and `pkey:NAME` (a key in its
 //! panel), `quick` (Super+A), `qkey:NAME` (a key in quick settings, by xkb name
 //! with optional `shift+`), `qclick:X,Y` (a click while quick settings is open, in logical pixels
-//! on the screen), `centre`, `ckey:NAME` and `cclick:X,Y` (the same for the notification centre,
+//! on the screen), `mkey:NAME` (a key in the menu of an app on the bar, which a `button:right` over
+//! its icon opens), `centre`, `ckey:NAME` and `cclick:X,Y` (the same for the notification centre,
 //! Super+N), `notify:APP|TITLE|BODY` (a notification, as if an app had sent one; a fourth field
 //! `id=Label,id=Label` adds action buttons), `shortcuts:APPID|id=Description=CTRL+ALT+t,...` (an
 //! app asking for shortcuts, as through the portal), `critical:APP|TITLE|BODY` (a critical one, which
@@ -176,6 +177,8 @@ pub enum Step {
     Centre,
     CentreKey(String),
     CentreClick(f64, f64),
+    /// A key in the menu of an app on the bar.
+    BarMenuKey(String),
     /// App, title, body, and action buttons as identifier and label.
     Notify(String, String, String, Vec<(String, String)>),
     /// A critical notification: app, title, body.
@@ -465,6 +468,7 @@ impl Script {
                     }
                     ("centre", None) => Step::Centre,
                     ("ckey", Some(name)) => Step::CentreKey(name.to_string()),
+                    ("mkey", Some(name)) => Step::BarMenuKey(name.to_string()),
                     ("cclick", Some(at)) => {
                         let (x, y) = point(at)?;
                         Step::CentreClick(x, y)

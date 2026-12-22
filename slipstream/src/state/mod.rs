@@ -375,6 +375,8 @@ pub struct Slipstream {
     pub plugins: crate::plugins::Plugins,
     /// The panel that drops from the plugin chip.
     pub plugin_panel: crate::plugin_panel::PluginPanel,
+    /// The menu of an app on the bar, while it's open.
+    pub bar_menu: crate::bar_menu::BarMenu,
     pub debug: debug::Script,
     /// The settings as applied: the file's, with any environment overrides.
     pub settings: slipstream_config::Settings,
@@ -673,6 +675,7 @@ impl Slipstream {
             status: status::start(),
             plugins,
             plugin_panel: crate::plugin_panel::PluginPanel::default(),
+            bar_menu: crate::bar_menu::BarMenu::default(),
             debug: debug::Script::default(),
             settings,
             layouts: crate::layouts::Layouts::from_env(),
@@ -976,6 +979,12 @@ impl Slipstream {
     pub fn focused_bar_target(&self, x: f64, y: f64) -> Option<bar::Target> {
         let name = self.screens.focused_output()?.name();
         self.drawn.chromes.get(&name)?.bar.target_at(x, y)
+    }
+
+    /// Where `target` is on the focused screen's bar, in logical pixels from the screen's corner.
+    pub fn bar_area(&self, target: bar::Target) -> Option<Rectangle<f64, Logical>> {
+        let name = self.screens.focused_output()?.name();
+        self.drawn.chromes.get(&name)?.bar.area_of(target)
     }
 
     /// The screen the explorer, the panels, the cards, pop-ups and bullet time are drawn on, and

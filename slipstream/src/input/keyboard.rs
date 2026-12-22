@@ -26,6 +26,8 @@ enum KeyUse {
     Quick(Keysym, bool),
     /// A key for the notification centre, and whether Shift is held.
     Centre(Keysym, bool),
+    /// A key for an app's menu from the bar, and whether Shift is held.
+    BarMenu(Keysym, bool),
     /// A key for the plugin panel, and whether Shift is held.
     Plugins(Keysym, bool),
     /// A key for the way out, while its card is taking them all.
@@ -199,7 +201,7 @@ impl Slipstream {
         let pictures = matches!(action, Action::Screenshot { .. });
         for panel in self.panels_mut() {
             if panel.is_open()
-                && action != panel.binding()
+                && Some(action) != panel.binding()
                 && !pictures
                 && !(media && panel.stays_for_media())
             {
@@ -699,6 +701,10 @@ impl Slipstream {
         if self.exit.as_ref().is_some_and(|exit| exit.modal()) {
             return Some(KeyUse::Exit(sym));
         }
+        // An app's menu from the bar: a shortcut puts it away and runs.
+        if self.bar_menu.is_open() {
+            return bound().or(Some(KeyUse::BarMenu(key, mods.shift)));
+        }
         // The explorer's own chord closes it, and any other closes it and then runs.
         if self.explorer.is_open() {
             return bound().or(Some(KeyUse::Explorer(sym, typed_char(sym, mods), mods)));
@@ -757,6 +763,7 @@ impl Slipstream {
             KeyUse::Bullet(key, mods) => self.bullet_key(key, mods),
             KeyUse::Quick(key, shift) => self.quick_key(key, shift),
             KeyUse::Centre(key, shift) => self.centre_key(key, shift),
+            KeyUse::BarMenu(key, shift) => self.bar_menu_key(key, shift),
             KeyUse::Plugins(key, shift) => self.plugin_key(key, shift),
             KeyUse::Exit(key) => self.exit_key(key),
             KeyUse::Offer(key) => self.offer_key(key),

@@ -268,6 +268,13 @@ impl Slipstream {
                     self.centre_key(key, shift);
                 }
                 debug::Step::CentreClick(x, y) => self.centre_click(x, y, crate::input::BTN_LEFT),
+                debug::Step::BarMenuKey(_) if !self.bar_menu.is_open() => {
+                    tracing::info!("debug step ignored: no menu open on the bar");
+                }
+                debug::Step::BarMenuKey(name) => {
+                    let (key, shift) = shifted_key(&name);
+                    self.bar_menu_key(key, shift);
+                }
                 debug::Step::Notify(app_name, summary, body, actions) => {
                     self.notification_arrived(crate::notify::Incoming {
                         app_name,

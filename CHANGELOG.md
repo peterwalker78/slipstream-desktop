@@ -4,7 +4,7 @@
 
 - **The Arch package builds again,** with libdisplay-info 0.4, which Arch moved to this month. Slipstream reads a screen's name with any of the library's 0.1 to 0.4 now, as each distribution has it.
 - **A key Slipstream already uses says what it does.** Choosing keys for an app in Settings › Shortcuts, Super+0 now says it's Slipstream's key to stop zooming, and that changing that key frees it, where before it only said it was taken.
-- **Plugins can put apps in the background on the bar.** A plugin that needs `background-apps` is told which apps have an icon in a tray and can show them on the bar, beside the system's own icons, as a tray. Slipstream draws each app's own icon; a click brings the app forward, and a right click opens its menu in the notification centre. Settings rates it Safe. The guide has a four-line plugin that does it. Thanks to realroot for asking.
+- **Plugins can put apps in the background on the bar.** A plugin that needs `background-apps` is told which apps have an icon in a tray and can show them on the bar, beside the system's own icons, as a tray. Slipstream draws each app's own icon; a click brings the app forward, and a right click opens its menu under its icon. Settings rates it Safe. The guide has a four-line plugin that does it. Thanks to realroot for asking.
 - **A plugin's card with nothing on it says what the plugin does,** from its description, rather than showing only its name.
 - **Tapping Super can be turned off.** In the Windows style, click the tapped Super on the explorer's line in Settings › Shortcuts, and Super on its own no longer opens the explorer; Super+S still does. Click it again, or Put back, to have it back.
 
