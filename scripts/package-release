@@ -50,6 +50,10 @@ cp "$repo/README.md" "$repo/CHANGELOG.md" "$repo/LICENSE" "$stage/$name/"
 cp "$repo"/assets/fonts/*-OFL.txt "$repo/assets/slipstream-logo.NOTE" \
     "$repo/slipstream/LICENSE-smallvil-MIT.txt" "$repo/slipstream/LICENSE-glmatrix.txt" \
     "$stage/$name/licences/"
+cp "$repo/assets/music/LICENSE.txt" "$stage/$name/licences/music-LICENSE.txt"
+cp "$repo/slipstream-settings/icons/NOTE" "$stage/$name/licences/icons-NOTE.txt"
+cp "$repo/slipstream-settings/icons/COPYING" "$stage/$name/licences/icons-COPYING.txt"
+cp "$repo/slipstream-settings/icons/COPYING_LGPL" "$stage/$name/licences/icons-COPYING_LGPL.txt"
 "$repo/scripts/crate-licences" "$stage/$name/licences/rust-crates.txt"
 # The licence of anything linked in by scripts/build-portable.
 portable_licences=${CARGO_TARGET_DIR:-$repo/target}/portable/licences

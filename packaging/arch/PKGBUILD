@@ -8,7 +8,7 @@ pkgrel=1
 pkgdesc='Keyboard-first Wayland desktop session'
 arch=('x86_64')
 url='https://github.com/peterwalker78/slipstream-desktop'
-license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0' 'OFL-1.1')
+license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0' 'OFL-1.1' 'LGPL-3.0-only' 'CC-BY-NC-ND-4.0')
 depends=('gcc-libs' 'glibc' 'glib2' 'gtk4' 'pango' 'cairo' 'libdisplay-info' 'libdrm' 'libglvnd'
     'libinput' 'libxkbcommon' 'mesa' 'pam' 'seatd' 'systemd-libs')
 makedepends=('cargo' 'clang' 'mold' 'pkgconf' 'pixman' 'wayland')

@@ -80,8 +80,8 @@ mkdir -p "$dest$pam_dir"
     fi
 } >"$dest$pam_dir/slipstream"
 
-# Licences of what is built in: fonts, adapted code, and every Rust crate (written into the
-# source tarball by scripts/package-source).
+# Licences of what is built in: fonts, adapted code, the music, the Settings app's icons, and
+# every Rust crate (written into the source tarball by scripts/package-source).
 if [ "$pam_style" = debian ]; then
     licences=/usr/share/doc/slipstream-desktop
 else
@@ -94,3 +94,7 @@ for file in "$src"/LICENSE "$src"/assets/fonts/*-OFL.txt "$src/assets/slipstream
         put 644 "$file" "$licences/${file##*/}"
     fi
 done
+put 644 "$src/assets/music/LICENSE.txt" "$licences/music-LICENSE.txt"
+put 644 "$src/slipstream-settings/icons/NOTE" "$licences/icons-NOTE.txt"
+put 644 "$src/slipstream-settings/icons/COPYING" "$licences/icons-COPYING.txt"
+put 644 "$src/slipstream-settings/icons/COPYING_LGPL" "$licences/icons-COPYING_LGPL.txt"

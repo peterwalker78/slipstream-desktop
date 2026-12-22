@@ -10,7 +10,7 @@ Name:           slipstream-desktop
 Version:        @RPM_VERSION@
 Release:        1%{?dist}
 Summary:        Keyboard-first Wayland desktop session
-License:        GPL-3.0-or-later AND MIT AND Apache-2.0 AND OFL-1.1
+License:        GPL-3.0-or-later AND MIT AND Apache-2.0 AND OFL-1.1 AND LGPL-3.0-only AND CC-BY-NC-ND-4.0
 URL:            https://github.com/peterwalker78/slipstream-desktop
 Source0:        %{url}/releases/download/v%{upstream_version}/slipstream-desktop-%{upstream_version}.tar.xz
 ExclusiveArch:  x86_64

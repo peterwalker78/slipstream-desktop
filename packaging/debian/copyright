@@ -8,6 +8,26 @@ License: GPL-3.0-or-later
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in /usr/share/common-licenses/GPL-3.
 
+Files: assets/fonts/*
+Copyright: Each font's authors
+License: OFL-1.1
+ The SIL Open Font License, version 1.1. Each font's text is installed
+ beside it in /usr/share/doc/slipstream-desktop as NAME-OFL.txt.
+
+Files: assets/music/*
+Copyright: REKLAW
+License: CC-BY-NC-ND-4.0
+ Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
+ International. They are not covered by the GPL. The full notice is in
+ /usr/share/doc/slipstream-desktop/music-LICENSE.txt, and the licence at
+ https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode
+
+Files: slipstream-settings/icons/*
+Copyright: The GNOME Project
+License: LGPL-3.0-only
+ The Adwaita symbolic icons, used under the GNU LGPL v3. On Debian
+ systems, its text can be found in /usr/share/common-licenses/LGPL-3.
+
 Files: vendor/*
 Copyright: Each crate's authors
 License: various
