@@ -24,6 +24,7 @@ mod concentration;
 mod cursor;
 mod debug;
 mod devices;
+mod display_info;
 mod dock;
 mod edit;
 mod effects;

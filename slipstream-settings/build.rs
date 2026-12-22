@@ -205,6 +205,7 @@ const PARTS: &[(&str, &[&str])] = &[
         &[
             "virtual_pointer",
             "udev",
+            "display_info",
             "winit",
             "input",
             "devices",

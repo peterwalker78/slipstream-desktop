@@ -38,8 +38,8 @@ case ${1:-} in
         ;;
 esac
 
-# The last release the Rust bindings accept (they ask for < 0.4.0), by commit so the source is
-# always the same one.
+# The release linked in, by commit so the source is always the same one. The Rust bindings take
+# 0.1 to 0.4; moving it is a deliberate change of what the download is built with.
 di_version=0.3.0
 di_commit=47a5590e9c4eb35d67651b8c05a55f1a48259329
 di_url=https://gitlab.freedesktop.org/emersion/libdisplay-info.git

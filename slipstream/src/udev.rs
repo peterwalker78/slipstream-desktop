@@ -45,12 +45,9 @@ use smithay::{
         presentation::Refresh,
     },
 };
-use smithay_drm_extras::{
-    display_info,
-    drm_scanner::{DrmScanEvent, DrmScanner},
-};
+use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
-use crate::{Slipstream, cursor::Cursor, render};
+use crate::{Slipstream, cursor::Cursor, display_info, render};
 
 /// Tried in order for each screen's buffers: 8 bits per channel, which every driver scans out.
 const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Abgr8888, Fourcc::Argb8888];

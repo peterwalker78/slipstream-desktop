@@ -24,6 +24,7 @@ resvg.workspace = true
 serde.workspace = true
 slipstream-config.workspace = true
 smithay-drm-extras.workspace = true
+libdisplay-info.workspace = true
 toml.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
