@@ -157,7 +157,14 @@ pub fn check_listing(
             Some(trigger) => {
                 let label = trigger.label();
                 let why = refusal(style, bindings, trigger, granted)
-                    .map(|refusal| refusal.say(&label))
+                    .map(|refusal| match refusal {
+                        // Here, the key can be freed: changed in the list of Slipstream's own.
+                        Refusal::Slipstreams(_) => format!(
+                            "{} Change that key in the list above, and {label} is free.",
+                            refusal.say(&label)
+                        ),
+                        _ => refusal.say(&label),
+                    })
                     .unwrap_or_default();
                 format!("{}\t{label}\t{why}", trigger.spec())
             }
@@ -434,7 +441,14 @@ mod tests {
         assert_eq!(lines[0], ["LOGO+CTRL+g", "Super+Ctrl+G", ""]);
         assert_eq!(
             lines[1][2],
-            format!("{} is one of Slipstream's own shortcuts.", taken.label())
+            format!(
+                "{} is Slipstream's key to {}. Change that key in the list above, and {} is free.",
+                taken.label(),
+                keys::action_for(&style_keys(KeyStyle::Windows), taken.mods, taken.key)
+                    .map(|action| action.describe())
+                    .unwrap_or_default(),
+                taken.label()
+            )
         );
         assert_eq!(lines[2][2], "Those keys can't be read.");
     }

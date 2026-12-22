@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Arch package builds again,** with libdisplay-info 0.4, which Arch moved to this month. Slipstream reads a screen's name with any of the library's 0.1 to 0.4 now, as each distribution has it.
+- **A key Slipstream already uses says what it does.** Choosing keys for an app in Settings › Shortcuts, Super+0 now says it's Slipstream's key to stop zooming, and that changing that key frees it, where before it only said it was taken.
 - **Tapping Super can be turned off.** In the Windows style, click the tapped Super on the explorer's line in Settings › Shortcuts, and Super on its own no longer opens the explorer; Super+S still does. Click it again, or Put back, to have it back.
 
 ## 1.0.0-rc.6 - 2026-12-14

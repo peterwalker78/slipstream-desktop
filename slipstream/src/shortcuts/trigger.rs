@@ -23,8 +23,8 @@ pub struct Trigger {
 /// Why keys can't be a shortcut, in words for the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// Slipstream does something with them.
-    Slipstreams,
+    /// Slipstream does something with them: what, as the key list says it.
+    Slipstreams(String),
     /// Input methods, screen readers, games or apps rely on them.
     Kept,
     /// They type, or move around in text.
@@ -39,7 +39,7 @@ impl Refusal {
     /// The sentence the card shows, naming the keys.
     pub fn say(&self, keys: &str) -> String {
         match self {
-            Refusal::Slipstreams => format!("{keys} is one of Slipstream's own shortcuts."),
+            Refusal::Slipstreams(does) => format!("{keys} is Slipstream's key to {does}."),
             Refusal::Kept => {
                 format!("{keys} is kept for typing aids, screen readers, games and apps.")
             }
@@ -182,8 +182,8 @@ impl Trigger {
         if keys::is_reserved_in(style, mods, key) {
             return Err(Refusal::Kept);
         }
-        if keys::action_for(bindings, mods, key).is_some() {
-            return Err(Refusal::Slipstreams);
+        if let Some(action) = keys::action_for(bindings, mods, key) {
+            return Err(Refusal::Slipstreams(action.describe().to_string()));
         }
         if self.types() {
             return Err(Refusal::Types);
@@ -206,11 +206,11 @@ impl Trigger {
         {
             return Err(Refusal::Kept);
         }
-        if styles
+        if let Some(action) = styles
             .iter()
-            .any(|style| keys::action_for(&keys::defaults(*style), mods, key).is_some())
+            .find_map(|style| keys::action_for(&keys::defaults(*style), mods, key))
         {
-            return Err(Refusal::Slipstreams);
+            return Err(Refusal::Slipstreams(action.describe().to_string()));
         }
         if !(mods.ctrl || mods.alt || mods.logo) && !stands_alone(key) {
             return Err(Refusal::Types);
@@ -281,7 +281,7 @@ mod tests {
         // Super+L locks the screen.
         assert_eq!(
             Trigger::parse("LOGO+l").unwrap().check(),
-            Err(Refusal::Slipstreams)
+            Err(Refusal::Slipstreams("lock the screen".into()))
         );
     }
 
