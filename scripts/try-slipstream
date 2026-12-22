@@ -54,7 +54,7 @@ echo
 echo "  The window holds the keyboard, Super included, while you use it."
 echo "  Super+Return  a terminal      Super        the app explorer"
 echo "  Super+1…5     workspaces      Alt+Tab      switch windows"
-echo "  Super+I       Settings        Super+/      every key"
+echo "  Super+I       Settings        Super+K      every key"
 echo "  Ctrl+Alt lets go of the keyboard. Click the window to use it again."
 echo "  Close the window when you're done."
 echo
