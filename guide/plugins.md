@@ -139,7 +139,7 @@ echo '{"bar": "all"}'
 while read -r _; do :; done
 ```
 
-A card with nothing on it to read or press, as this one has, shows the plugin's `description` in the panel. Keep the program running, as this one does: one that runs every so often is told of the apps only when they change, so a later run that chooses by id has none to choose from. The apps on the bar lead in Background apps, in the same order. Nothing is sent while the screen is locked.
+A card with nothing on it to read or press, as this one has, shows the plugin's `description` in the panel. Keep the program running, as this one does: one that runs every so often is told of the apps only when they change, so a later run that chooses by id has none to choose from. Nothing is sent while the screen is locked.
 
 ## What it can reach
 

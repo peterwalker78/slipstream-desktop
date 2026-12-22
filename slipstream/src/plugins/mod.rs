@@ -151,6 +151,9 @@ pub struct Chip {
     pub attention: bool,
 }
 
+/// Plugins by folder, with how many times each has published.
+type Publishers = Vec<(std::path::PathBuf, u64)>;
+
 /// Every plugin there is, and the ones on, running.
 pub struct Plugins {
     installed: usize,
@@ -171,7 +174,7 @@ pub struct Plugins {
     /// The apps in the background as the plugins that need them were last told.
     apps_told: Option<String>,
     /// What those plugins put on the bar, and their publishing generations then.
-    bar_apps: RefCell<Option<(Vec<u64>, Vec<plugins::BarApps>)>>,
+    bar_apps: RefCell<Option<(Publishers, Vec<plugins::BarApps>)>>,
     /// The bar's chip, and the sum of the running plugins' generations it was worked out at.
     /// Cleared whenever the plugins or the settings change, so while it is kept the plugins are
     /// the same ones and the sum only moves when one of them publishes.
@@ -405,9 +408,15 @@ impl Plugins {
                 .iter()
                 .filter(|running| running.approved.plugin.manifest.needs(Need::BackgroundApps))
         };
-        // Asked every frame, so worked out again only when one of them has published since.
-        let generations: Vec<u64> = needing()
-            .map(|running| running.worker.generation())
+        // Asked every frame, so worked out again only when one of them has published since, or
+        // they are other plugins.
+        let generations: Publishers = needing()
+            .map(|running| {
+                (
+                    running.approved.plugin.dir.clone(),
+                    running.worker.generation(),
+                )
+            })
             .collect();
         let mut cached = self.bar_apps.borrow_mut();
         if let Some((at, apps)) = &*cached

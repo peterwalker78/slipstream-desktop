@@ -106,6 +106,7 @@ use crate::{
 mod app_shortcuts;
 mod arrangements;
 mod background;
+mod bar_apps;
 mod bullet_time;
 mod debug_steps;
 mod protocols;
