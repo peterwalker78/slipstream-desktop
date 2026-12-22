@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.7 - 2026-12-22
+
+Apps running in the background can sit on the bar, the Arch package builds again, and tapping Super can be turned off.
+
+**Upgrading:** a package comes with your next system update. Otherwise run the install command again, and it installs over the old one. Your settings carry over as they are, and the new version starts when you next log in.
 
 - **The Arch package builds again,** with libdisplay-info 0.4, which Arch moved to this month. Slipstream reads a screen's name with the library's 0.2, 0.3 or 0.4 now, whichever the distribution has.
 - **A key Slipstream already uses says what it does.** Choosing keys for an app in Settings › Shortcuts, Super+0 now says it's already Slipstream's, for “stop zooming”, and that changing that key frees it, where before it only said it was taken.
