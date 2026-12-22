@@ -23,8 +23,9 @@ pub struct Trigger {
 /// Why keys can't be a shortcut, in words for the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// Slipstream does something with them: what, as the key list says it.
-    Slipstreams(String),
+    /// Slipstream does something with them: what, as the key list says it, unless that depends
+    /// on which style of keys is in use.
+    Slipstreams(Option<String>),
     /// Input methods, screen readers, games or apps rely on them.
     Kept,
     /// They type, or move around in text.
@@ -39,7 +40,10 @@ impl Refusal {
     /// The sentence the card shows, naming the keys.
     pub fn say(&self, keys: &str) -> String {
         match self {
-            Refusal::Slipstreams(does) => format!("{keys} is Slipstream's key to {does}."),
+            Refusal::Slipstreams(Some(does)) => {
+                format!("{keys} is already Slipstream's, for \u{201c}{does}\u{201d}.")
+            }
+            Refusal::Slipstreams(None) => format!("{keys} is one of Slipstream's own keys."),
             Refusal::Kept => {
                 format!("{keys} is kept for typing aids, screen readers, games and apps.")
             }
@@ -183,7 +187,7 @@ impl Trigger {
             return Err(Refusal::Kept);
         }
         if let Some(action) = keys::action_for(bindings, mods, key) {
-            return Err(Refusal::Slipstreams(action.describe().to_string()));
+            return Err(Refusal::Slipstreams(Some(action.describe().to_string())));
         }
         if self.types() {
             return Err(Refusal::Types);
@@ -206,11 +210,17 @@ impl Trigger {
         {
             return Err(Refusal::Kept);
         }
-        if let Some(action) = styles
+        let mut does: Vec<&str> = styles
             .iter()
-            .find_map(|style| keys::action_for(&keys::defaults(*style), mods, key))
-        {
-            return Err(Refusal::Slipstreams(action.describe().to_string()));
+            .filter_map(|style| keys::action_for(&keys::defaults(*style), mods, key))
+            .map(|action| action.describe())
+            .collect();
+        does.sort_unstable();
+        does.dedup();
+        if !does.is_empty() {
+            // Named only when every style that has the keys uses them for the same thing.
+            let named = (does.len() == 1).then(|| does[0].to_string());
+            return Err(Refusal::Slipstreams(named));
         }
         if !(mods.ctrl || mods.alt || mods.logo) && !stands_alone(key) {
             return Err(Refusal::Types);
@@ -278,10 +288,23 @@ mod tests {
                 assert!(trigger.check().is_err(), "{style:?} {}", trigger.label());
             }
         }
-        // Super+L locks the screen.
+        // Super+L locks the screen in one style and switches gravity in another, so an app is
+        // told only that it's Slipstream's; against one style, it's told what it does there.
+        let super_l = Trigger::parse("LOGO+l").unwrap();
+        assert_eq!(super_l.check(), Err(Refusal::Slipstreams(None)));
+        for style in KeyStyle::ALL {
+            if let Some(action) =
+                keys::action_for(&keys::defaults(style), super_l.mods, super_l.key)
+            {
+                assert_eq!(
+                    super_l.check_in(&[style]),
+                    Err(Refusal::Slipstreams(Some(action.describe().to_string())))
+                );
+            }
+        }
         assert_eq!(
-            Trigger::parse("LOGO+l").unwrap().check(),
-            Err(Refusal::Slipstreams("lock the screen".into()))
+            Refusal::Slipstreams(Some("files".into())).say("Super+E"),
+            "Super+E is already Slipstream's, for \u{201c}files\u{201d}."
         );
     }
 

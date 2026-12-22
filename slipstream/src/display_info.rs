@@ -1,10 +1,9 @@
 //! What a screen says about itself: its make, model and serial number, from the EDID its
 //! connector reports.
 //!
-//! Adapted from smithay-drm-extras' `display_info` (Copyright (c) 2017 Victor Berger and
-//! Victoria Brekenfeld, MIT licence), so that libdisplay-info's version is Slipstream's to
-//! choose: distributions ship the library's 0.1 to 0.4, and its 0.4 bindings build with any of
-//! them.
+//! Adapted from smithay-drm-extras' `display_info` (Copyright (c) 2024 Bartłomiej Maryńczak,
+//! MIT licence), so that libdisplay-info's version is Slipstream's to choose: distributions ship
+//! the library's 0.2 to 0.4, and its 0.4 bindings build with each of them.
 
 use libdisplay_info::info::Info;
 use smithay::reexports::drm::control::{Device as ControlDevice, connector};

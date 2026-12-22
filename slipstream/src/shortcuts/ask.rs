@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn a_refusal_says_why_until_other_keys_are_pressed() {
         let mut ask = ask();
-        ask.refuse("Super+L is Slipstream's key to lock the screen.".into());
+        ask.refuse("Super+L is already Slipstream's, for \u{201c}lock the screen\u{201d}.".into());
         assert!(ask.card((0, 0)).note.starts_with("Super+L"));
         ask.set(Trigger::parse("CTRL+ALT+x").unwrap());
         assert!(ask.card((0, 0)).note.starts_with("They work"));

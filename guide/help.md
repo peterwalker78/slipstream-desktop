@@ -61,6 +61,8 @@ The notification centre (Super+N) lists the apps running without a window up, un
 - **Right-click** one, or press the Menu key or Shift+F10 on it, for its tray menu, drawn by Slipstream. The arrows move, Enter or Space chooses, → and ← open and close a submenu, and an entry's underlined letter chooses it straight away. Esc puts the menu away.
 - **Middle-click** for the app's second action, where it has one.
 
+To have these apps on the bar as well, beside the system's own icons, as other desktops' trays show them, turn on a plugin that puts them there: [Apps on the bar](plugins.md#apps-on-the-bar) has one four lines long. Their clicks do the same there, and the menu opens under the icon.
+
 An amber dot on an app's icon, and a ring that slowly brightens and fades around it, means the app wants your attention: a message waiting, say. With reduced motion the ring holds still. A tray icon that says it has nothing to tell you isn't listed unless its app is already there.
 
 What an app puts in its menu is only ever shown. Choosing an entry tells that app which entry you chose, and nothing else: Slipstream runs nothing from a menu, an icon or a label.

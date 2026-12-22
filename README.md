@@ -102,7 +102,7 @@ The wallpaper in the clip at the top is one of twenty, and most of them aren't a
 </tr>
 </table>
 
-- **Plugins beside the clock.** Little apps, your own or other people's, add a card to a panel under the clock (Super+Y), and can add a tile to quick settings, an answer in the explorer or an action on keys you choose. Anything that prints a line of JSON can be one. [Writing a plugin →](guide/plugins.md)
+- **Plugins beside the clock.** Little apps, your own or other people's, add a card to a panel under the clock (Super+Y), and can add a tile to quick settings, an answer in the explorer, an action on keys you choose, or the apps running in the background to the bar. Anything that prints a line of JSON can be one. [Writing a plugin →](guide/plugins.md)
 - **Nothing runs until you've looked.** Each plugin runs in a sandbox that reaches only what it lists, and Settings says in plain words what that is, and how safe, before you turn it on. If its files change later, it switches itself off until you've had another look and turned it back on.
 - **One plugin comes with Slipstream.** Focus is a timer for spells of work that keeps an honest log of where they went. Switch it on in Settings, or read it as [a worked example](guide/plugins.md#focus-a-worked-example) of writing your own.
 - **Your colours, everywhere.** Pick one of ten sets of three colours that go together, or any colour on a rainbow and the other two are chosen to match it. The whole desktop follows, Settings included.

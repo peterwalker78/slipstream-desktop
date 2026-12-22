@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(
             lines[1][2],
             format!(
-                "{} is Slipstream's key to {}. Change that key in the list above, and {} is free.",
+                "{} is already Slipstream's, for \u{201c}{}\u{201d}. Change that key in the list above, and {} is free.",
                 taken.label(),
                 keys::action_for(&style_keys(KeyStyle::Windows), taken.mods, taken.key)
                     .map(|action| action.describe())
