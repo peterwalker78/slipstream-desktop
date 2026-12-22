@@ -109,6 +109,8 @@ pub struct Content {
     pub layout: Option<String>,
     /// The plugin chip, when there are plugins.
     pub plugins: Option<crate::plugins::Chip>,
+    /// The apps in the background a plugin puts on the bar, beside the tray, at `icon_px`.
+    pub tray_apps: std::rc::Rc<[TrayApp]>,
     /// The plugin panel is open from this bar.
     pub plugins_open: bool,
     /// Where the frame of a pane hanging from this bar meets it, when one does: the frame's
@@ -143,6 +145,29 @@ impl Shown {
     }
 }
 
+/// An app running in the background, on the bar because a plugin put it there: its tray item's
+/// key, and its icon, at `icon_px`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrayApp {
+    pub key: String,
+    pub name: String,
+    pub icon: Option<Pixmap>,
+    /// It says something wants the person's attention.
+    pub attention: bool,
+}
+
+/// The size an icon on the bar is drawn at, in device pixels, at `scale`.
+pub fn icon_px(scale: f64) -> u32 {
+    let f = device_size(1, scale).1 as f32 / TALL;
+    (ICON * f).round().max(1.0) as u32
+}
+
+/// An icon on the bar, in the bar's units, and the room on either side of an app's.
+const ICON: f32 = 18.0;
+const APP_PAD: f32 = 7.0;
+/// Between the apps on the bar and what's right of them.
+const APPS_GAP: f32 = 12.0;
+
 /// Where each button is, in logical pixels from the screen's top-left corner.
 type Targets = Vec<(Target, Rectangle<f64, Logical>)>;
 
@@ -167,6 +192,8 @@ pub enum Target {
     Dock,
     /// The plugin chip beside the clock.
     Plugins,
+    /// An app in the background on the bar, by its place among them.
+    App(usize),
 }
 
 /// The overview button's width, and the gap before it, in the bar's units.
@@ -1386,6 +1413,33 @@ fn paint_right(bar: &mut Strip, content: &Content) -> f32 {
         bar.target(Target::Layout, right, w);
     }
 
+    // Left of those, the apps a plugin puts on the bar, in its order from left to right, as
+    // other desktops show apps' icons beside the system's. An app with no icon to show has the plain
+    // placeholder its chip in Background Apps has.
+    if !content.tray_apps.is_empty() {
+        let w = APP_PAD + ICON + APP_PAD;
+        // A wider gap than between the system's icons, so the apps read as a group of their own.
+        right -= APPS_GAP + w * content.tray_apps.len() as f32;
+        for (index, app) in content.tray_apps.iter().enumerate() {
+            let x = right + w * index as f32;
+            let icon_x = x + APP_PAD;
+            match &app.icon {
+                Some(icon) => bar.p.image(icon, icon_x, 11.0),
+                None => crate::panel::app_placeholder(
+                    &mut bar.p, &app.name, icon_x, 11.0, ICON, 5.0, 11.0,
+                ),
+            }
+            // A dot on its corner, as its chip in Background Apps has, that glows as the bell's
+            // badge does.
+            if app.attention {
+                let (dx, dy) = (icon_x + ICON - 3.0, 9.0);
+                bar.p.fill(dx, dy, 5.0, 5.0, 2.5, content.bullet);
+                bar.attention.push((dx, dx + 5.0));
+            }
+            bar.target(Target::App(index), x, w);
+        }
+    }
+
     // Left of the tray while Caps Lock is on: the key's arrow and the word, on a faint amber pill,
     // the way the red one says something is shared.
     if content.caps_lock {
@@ -1757,6 +1811,7 @@ mod tests {
             kept_awake: Default::default(),
             layout: None,
             plugins: None,
+            tray_apps: Default::default(),
             plugins_open: false,
             dock: None,
         }
@@ -1851,6 +1906,46 @@ mod tests {
                 pair[1]
             );
         }
+    }
+
+    /// The promise in the guide: the apps a plugin puts on the bar sit left of the tray and the
+    /// layout, in its order from left to right, with the pills further left, each a button of its
+    /// own.
+    #[test]
+    fn apps_on_the_bar_sit_beside_the_tray_each_a_button() {
+        let (_, none) = paint_plain(&content(), 1536, 1.25).unwrap();
+        assert!(!none.iter().any(|(t, _)| matches!(t, Target::App(_))));
+        let app = |name: &str, attention| TrayApp {
+            key: format!(":1.{name}/StatusNotifierItem"),
+            name: name.into(),
+            icon: None,
+            attention,
+        };
+        let shown = Content {
+            awake: true,
+            layout: Some("GB".into()),
+            tray_apps: vec![app("Network", false), app("Chat", true)].into(),
+            ..content()
+        };
+        let (_, targets) = paint_plain(&shown, 1536, 1.25).unwrap();
+        let order = [
+            Target::Awake,
+            Target::App(0),
+            Target::App(1),
+            Target::Layout,
+            Target::Tray,
+        ]
+        .map(|target| area(&targets, target).unwrap_or_else(|| panic!("{target:?} shows")));
+        for pair in order.windows(2) {
+            assert!(
+                pair[0].loc.x + pair[0].size.w <= pair[1].loc.x,
+                "{:?} {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        // As wide as the bell's button, near enough: big enough to hit.
+        assert!(order[2].size.w >= 24.0, "{:?}", order[2]);
     }
 
     #[test]

@@ -154,6 +154,7 @@ fn bar_content(
     screen_index: Option<usize>,
     first_output: bool,
     used: &[bool],
+    tray_apps: std::rc::Rc<[bar::TrayApp]>,
 ) -> bar::Content {
     let bullet = state.bullet.as_ref().filter(|_| first_output);
     let (highlighted, home) = bullet::bar_workspaces(active, bullet);
@@ -212,6 +213,7 @@ fn bar_content(
         kept_awake: state.idle.pill.clone(),
         layout: state.layout_label(),
         plugins: state.plugins.bar_chip(),
+        tray_apps,
         plugins_open: state.plugin_panel.is_open(),
         // The pane hangs from the bar of the screen the streams are on.
         dock: state

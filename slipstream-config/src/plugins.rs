@@ -43,7 +43,10 @@
 //! of JSON on its standard input (`notification_line`). Each of the rest a plugin can reach is a
 //! need of its own too, held to by its sandbox or done by Slipstream's hand: what's playing, the
 //! windows open and what's copied come the same way, and a button can open a web address, copy
-//! text or control what's playing (`Button`).
+//! text or control what's playing (`Button`). One that needs `background-apps` is told which apps
+//! have an icon in the tray (`background_apps_line`) and can put them on the bar, beside the
+//! system's own icons, with `"bar": "all"` or the ids it was told (`BarApps`): Slipstream draws
+//! each app's own icon there, and a click on one does what it does in Background Apps.
 //!
 //! Plugins live in `$XDG_DATA_HOME/slipstream/plugins/<id>/` (the person's own) and in
 //! `slipstream/plugins/` under each of `$XDG_DATA_DIRS` (installed for everyone). A plugin is off
@@ -296,12 +299,15 @@ pub enum Need {
     OpenWindows,
     /// Seeing what is copied, on its standard input, and its card's buttons copying text.
     Clipboard,
+    /// Seeing which apps are running in the background with an icon in the tray, on its
+    /// standard input, and its card choosing which of them show on the bar.
+    BackgroundApps,
     /// Everything the person's session has, the session bus among it: no sandbox at all.
     Everything,
 }
 
 impl Need {
-    pub const ALL: [Need; 12] = [
+    pub const ALL: [Need; 13] = [
         Need::Network,
         Need::Windows,
         Need::Notify,
@@ -313,6 +319,7 @@ impl Need {
         Need::Open,
         Need::OpenWindows,
         Need::Clipboard,
+        Need::BackgroundApps,
         Need::Everything,
     ];
 
@@ -330,6 +337,7 @@ impl Need {
             Need::Open => "open links in your browser",
             Need::OpenWindows => "see which windows you have open and their titles",
             Need::Clipboard => "see what you copy",
+            Need::BackgroundApps => "show apps running in the background on the bar",
             Need::Everything => "do anything you can on this computer",
         }
     }
@@ -371,6 +379,7 @@ pub enum What {
     Links,
     OpenWindows,
     Clipboard,
+    BackgroundApps,
     Everything,
 }
 
@@ -701,19 +710,21 @@ impl Manifest {
                 Need::OpenWindows,
                 Need::Clipboard,
                 Need::Media,
+                Need::BackgroundApps,
             ]
             .iter()
             .any(|need| self.needs(*need))
     }
 
     /// It reads lines Slipstream writes on its standard input: notifications, what's playing,
-    /// the open windows or what's copied.
+    /// the open windows, what's copied or the apps in the background.
     pub fn hears(&self) -> bool {
         [
             Need::Notifications,
             Need::Media,
             Need::OpenWindows,
             Need::Clipboard,
+            Need::BackgroundApps,
         ]
         .iter()
         .any(|need| self.needs(*need))
@@ -816,6 +827,15 @@ impl Manifest {
             add(
                 What::Links,
                 "Opens links in your browser".into(),
+                Care::Safe,
+            );
+        }
+        if self.needs(Need::BackgroundApps) {
+            add(
+                What::BackgroundApps,
+                "Sees which apps are running in the background, and can show their icons on \
+                 the bar"
+                    .into(),
                 Care::Safe,
             );
         }
@@ -1281,6 +1301,38 @@ pub fn windows_line(windows: &[OpenWindow]) -> String {
     format!("{}\n", serde_json::json!({ "windows": windows }))
 }
 
+/// An app running in the background with an icon in the tray, as a plugin that needs
+/// `background-apps` is told of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundApp {
+    /// What the plugin names it by on its card: Slipstream's own, the same while the app runs.
+    pub id: String,
+    /// The app's own name for its icon, such as `nm-applet`.
+    pub app: String,
+    /// What it is called, as Background Apps names it.
+    pub name: String,
+    /// `active`, `passive` (nothing to show just now) or `needs-attention`.
+    pub status: &'static str,
+}
+
+/// The line a plugin that needs `background-apps` reads on its standard input when they change:
+/// `{"background_apps": [{"id": …, "app": …, "name": …, "status": …}, …]}`, every one.
+pub fn background_apps_line(apps: &[BackgroundApp]) -> String {
+    let apps: Vec<_> = apps
+        .iter()
+        .take(MOST_WINDOWS)
+        .map(|app| {
+            serde_json::json!({
+                "id": app.id,
+                "app": clip(&app.app, TITLE_CHARS),
+                "name": clip(&app.name, TITLE_CHARS),
+                "status": app.status,
+            })
+        })
+        .collect();
+    format!("{}\n", serde_json::json!({ "background_apps": apps }))
+}
+
 /// The line a plugin that needs `clipboard` reads on its standard input when text is copied:
 /// `{"clipboard": {"text": …}}`, the text as it was copied, line breaks and all, up to its first
 /// thousand characters.
@@ -1306,6 +1358,41 @@ pub struct Card {
     pub sound: Option<String>,
     /// Its tile in quick settings, for a plugin whose manifest says it has one.
     pub tile: Option<surfaces::Tile>,
+    /// Which apps in the background show on the bar, for a plugin that needs `background-apps`.
+    pub bar: Option<BarApps>,
+}
+
+/// The apps in the background a plugin puts on the bar, from the `bar` on its card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BarApps {
+    /// `"all"`: every one but those that say they have nothing to show (`passive`).
+    All,
+    /// These, by the ids its standard input gave them, in this order.
+    These(Vec<String>),
+}
+
+/// The most apps a plugin can put on the bar.
+pub const MAX_BAR_APPS: usize = 12;
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum PrintedBar {
+    Word(String),
+    Ids(Vec<String>),
+}
+
+impl PrintedBar {
+    fn read(self) -> Option<BarApps> {
+        match self {
+            PrintedBar::Word(word) => (word == "all").then_some(BarApps::All),
+            PrintedBar::Ids(ids) => Some(BarApps::These(
+                ids.into_iter()
+                    .filter(|id| valid_id(id))
+                    .take(MAX_BAR_APPS)
+                    .collect(),
+            )),
+        }
+    }
 }
 
 /// A notification a plugin sends from its card.
@@ -1359,6 +1446,8 @@ struct Printed {
     #[serde(default)]
     sound: Option<String>,
     tile: Option<surfaces::Tile>,
+    #[serde(default)]
+    bar: Option<PrintedBar>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1442,6 +1531,7 @@ impl Card {
                 }),
             sound: printed.sound.as_deref().and_then(sound_name),
             tile: surfaces::tile(printed.tile),
+            bar: printed.bar.and_then(PrintedBar::read),
         })
     }
 
@@ -1674,6 +1764,16 @@ mod tests {
             )
         );
         assert_eq!(
+            one("background-apps"),
+            (
+                What::BackgroundApps,
+                "Sees which apps are running in the background, and can show their icons on \
+                 the bar"
+                    .into(),
+                Care::Safe
+            )
+        );
+        assert_eq!(
             one("clipboard"),
             (
                 What::Clipboard,
@@ -1690,7 +1790,7 @@ mod tests {
             )]
         );
         // Online, with anything of yours to see, it could send that away.
-        for sees in ["clipboard", "open-windows", "media"] {
+        for sees in ["clipboard", "open-windows", "media", "background-apps"] {
             let online = can(&format!("\"{sees}\", \"network\""), "");
             assert!(
                 online.contains(&(
@@ -1839,6 +1939,35 @@ mod tests {
         let text = copied["clipboard"]["text"].as_str().unwrap();
         assert_eq!(text.chars().count(), 1000);
         assert!(text.starts_with("x\nx\n"));
+        let apps = read(background_apps_line(&[BackgroundApp {
+            id: "app-1".into(),
+            app: "nm-applet".into(),
+            name: "Network".into(),
+            status: "needs-attention",
+        }]));
+        assert_eq!(apps["background_apps"][0]["id"], "app-1");
+        assert_eq!(apps["background_apps"][0]["app"], "nm-applet");
+        assert_eq!(apps["background_apps"][0]["status"], "needs-attention");
+    }
+
+    /// The promise in the guide: a card's `bar` is "all", or the ids it was given, in its order,
+    /// up to `MAX_BAR_APPS`; anything else puts nothing on the bar.
+    #[test]
+    fn a_card_chooses_the_apps_on_the_bar() {
+        let bar = |text: &str| Card::parse(text, false, 0).unwrap().bar;
+        assert_eq!(bar(r#"{"bar": "all"}"#), Some(BarApps::All));
+        assert_eq!(
+            bar(r#"{"bar": ["app-3", "../x", "app-1"]}"#),
+            Some(BarApps::These(vec!["app-3".into(), "app-1".into()]))
+        );
+        let many: Vec<String> = (0..20).map(|n| format!("\"app-{n}\"")).collect();
+        let Some(BarApps::These(ids)) = bar(&format!(r#"{{"bar": [{}]}}"#, many.join(","))) else {
+            panic!("a list");
+        };
+        assert_eq!(ids.len(), MAX_BAR_APPS);
+        assert_eq!(bar(r#"{"bar": "some"}"#), None);
+        assert_eq!(bar(r#"{"lines": ["hi"]}"#), None);
+        assert!(Card::parse(r#"{"bar": 3}"#, false, 0).is_err());
     }
 
     /// A card's notification is only taken with a title, and cut to size.

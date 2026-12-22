@@ -775,7 +775,8 @@ fn bar_elements(
     chrome: &mut Chrome,
     used: &[bool],
 ) -> Vec<OutputElement> {
-    let content = bar_content(state, v.active, v.screen_index, v.first, used);
+    let tray_apps = state.bar_tray_apps(crate::bar::icon_px(v.scale.x));
+    let content = bar_content(state, v.active, v.screen_index, v.first, used, tray_apps);
     let docked = content.dock.is_some();
     let (ring, reduced_motion, demand) = (
         state.ring_rgb,

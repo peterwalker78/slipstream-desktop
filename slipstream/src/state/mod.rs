@@ -1147,6 +1147,7 @@ impl Slipstream {
             bar::Target::Dock => self.dock_clicked(),
             bar::Target::Awake => self.set_awake(false),
             bar::Target::Layout => self.next_layout(),
+            bar::Target::App(index) => self.press_bar_app(index, crate::input::BTN_LEFT),
             bar::Target::Sharing => {
                 self.stop_sharing();
                 self.show_toast(

@@ -126,7 +126,11 @@ impl Slipstream {
             // The bar takes its own clicks; nothing below it sees them.
             if let Some(target) = self.bar_target_at(at) {
                 if pressed {
-                    self.bar_clicked(target);
+                    match target {
+                        // An app's icon takes every button: its menu and second action too.
+                        crate::bar::Target::App(index) => self.press_bar_app(index, button),
+                        _ => self.bar_clicked(target),
+                    }
                 }
                 return;
             }

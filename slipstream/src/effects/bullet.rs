@@ -329,6 +329,7 @@ pub fn bar_click(target: bar::Target) -> BarClick {
         bar::Target::Apps
         | bar::Target::Clock
         | bar::Target::Tray
+        | bar::Target::App(_)
         | bar::Target::Plugins
         | bar::Target::Dock
         | bar::Target::KeptAwake

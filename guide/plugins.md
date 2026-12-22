@@ -59,7 +59,7 @@ The card is only ever shown. Nothing in it is run, and a button can only run the
 
 ## Beyond its card
 
-A plugin can show up in three more places, each drawn by Slipstream in its own style from what the plugin says, and each doing what a button does when used: running its program with `press` and an id. A plugin never draws on the desktop and never takes keys itself. Its review page in **Settings → Plugins** says where it shows.
+A plugin can show up in four more places, each drawn by Slipstream in its own style from what the plugin says. A tile, an answer and a key do what a button does when used: run its program with `press` and an id. An app it puts on the bar does what that app does. A plugin never draws on the desktop and never takes keys itself. Its review page in **Settings → Plugins** says where it shows.
 
 ### A tile in quick settings
 
@@ -111,6 +111,36 @@ label = "Start the timer"
 
 They have no keys until you give them some, in **Settings → Shortcuts**, under **Plugins' actions**, while the plugin is on. Keys Slipstream or an app already uses, or that the shortcut style keeps for typing aids, screen readers and games, are refused there with why, as for your own shortcuts. Pressing the keys sends the action's id as a button's: `press start`. They are kept in the settings file as `[[keys.plugin]]`, with `keys`, `plugin` and `action`.
 
+### Apps on the bar
+
+Apps running in the background, the ones with an icon in a tray, are under **Background apps** in the notification centre. A plugin that needs `background-apps` can put them on the bar too, left of the system's own icons, as other desktops' trays do. It is told which there are, as a line on its standard input whenever they change:
+
+```json
+{"background_apps": [{"id": "app-1", "app": "nm-applet", "name": "Network", "status": "active"}]}
+```
+
+`id` is what the plugin names an app by, kept while the app runs. `app` is the app's own name for its icon, `name` is what Background apps calls it, and `status` is `active`, `passive` (nothing to show just now) or `needs-attention`. The plugin chooses with `bar` on its card: `"bar": "all"` for every app but the passive ones, or a list of ids, in the order they go from left to right, up to twelve.
+
+Slipstream draws each app's own icon there, with a dot while it wants attention. A left click brings the app forward, as it does in Background apps. A right click opens the notification centre with that app's menu showing, and so does a left click on an app whose icon only has a menu. The apps stay in Background apps too, which lists every app on the bar, even one with a window open. A plugin can't draw an icon of its own there, or click one, and one without `background-apps` puts nothing on the bar, whatever its card says.
+
+The whole of a plugin that puts every app on the bar:
+
+```toml
+name = "Tray on the bar"
+description = "Apps running in the background, on the bar"
+exec = ["./tray.sh"]
+needs = ["background-apps"]
+```
+
+```sh
+#!/bin/sh
+echo '{"bar": "all"}'
+# Keep running, so the bar follows the apps as they come and go.
+while read -r _; do :; done
+```
+
+A card with nothing on it to read or press, as this one has, shows the plugin's `description` in the panel. Keep the program running, as this one does: one that runs every so often is told of the apps only when they change, so a later run that chooses by id has none to choose from. The apps on the bar lead in Background apps, in the same order. Nothing is sent while the screen is locked.
+
 ## What it can reach
 
 A plugin runs in a sandbox, made with [bubblewrap](https://github.com/containers/bubblewrap), the tool Flatpak uses. In it, the program sees the system's programs, libraries and settings, read-only, and of your own files only its folder, read-only, its own folder for what it keeps, and the folders its `read` names, read-only. Your home folder is empty and `/tmp` is its own. It can't see or signal any other program, and it has no network, no display and no session bus. Its environment is only `HOME`, `USER`, `LOGNAME`, `PATH`, `SHELL`, the language and time zone settings, the `$XDG_…_HOME` folders, and the proxy settings for one that goes online, so the SSH and GPG agents are left out too. On top of that, a filter refuses it the kernel's own ways round a sandbox, as Flatpak's does: keyrings, namespaces and mounts, typing into a terminal, loading kernel modules, `bpf`, `ptrace`, `io_uring`, and sockets other than local, internet and netlink.
@@ -128,9 +158,10 @@ A plugin runs in a sandbox, made with [bubblewrap](https://github.com/containers
 - `open`: its card's buttons opening web addresses in your browser, only when you press one. Safe.
 - `open-windows`: seeing which windows you have open, their apps and titles, and which has the keyboard, as `{"windows": [{"app": "org.example.Mail", "title": "…", "focused": true}]}` on its standard input whenever that changes, a second apart at most, and never while the screen is locked. Titles can hold email subjects and document names. Worth a thought.
 - `clipboard`: seeing the text you copy, as `{"clipboard": {"text": "…"}}` on its standard input, up to its first thousand characters, and its card's buttons copying text. Pictures aren't passed on, nor anything a password manager marks as secret, nor anything copied while the screen is locked, but a password you copy yourself is. Worth a thought.
+- `background-apps`: seeing which apps are running in the background with an icon in a tray, and putting them on the bar: see [Apps on the bar](#apps-on-the-bar). It sees their names, never their windows, tooltips or menus. Safe.
 - `everything`: no sandbox at all. The program runs as you, with your whole session, the session bus included, and Settings says so in amber, with what that allows: your files, saved passwords and SSH keys included; your screen, what you type and copy, and your other windows; and starting itself at login, even after it's switched off. It can't act as root by itself, but could catch your password as you type it, or use a terminal you've just typed it in. It is one item rather than a sandbox with the bus let in, because anything that reaches the session bus can ask your session to start any program outside the sandbox.
 
-The lines on a program's standard input reach one that keeps running as they come, and one that runs every so often at its next run; of `media` and `open-windows`, only the latest waiting is kept.
+The lines on a program's standard input reach one that keeps running as they come, and one that runs every so often at its next run; of `media`, `open-windows` and `background-apps`, only the latest waiting is kept.
 
 A plugin that asks for nothing gets the tightest sandbox. Without bubblewrap 0.8 or newer, a plugin that runs in the sandbox stays off and says why; the installer offers it with the other packages it suggests. A sandboxed plugin also gets a login keyring of its own, empty, so the keys your login keeps there stay out of its reach.
 

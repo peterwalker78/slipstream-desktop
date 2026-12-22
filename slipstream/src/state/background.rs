@@ -60,12 +60,36 @@ pub struct Background {
     /// A tray item asked to come forward from its chip, and its answer once it has come: whether
     /// it refused.
     activation: Option<(String, Option<bool>)>,
+    /// A tray item asked to come forward from its icon on the bar: one that refuses shows its
+    /// menu in the notification centre instead.
+    bar_activation: Option<String>,
+    /// The id each tray item goes by with the plugins, kept while it lasts, and the next one.
+    ids: Vec<(String, String)>,
+    next_id: u32,
+    /// The tray's and the app catalogue's revisions as the plugins were last told of the apps.
+    told_for: Option<(u64, u64)>,
+    /// The apps on the bar as last put together, for each icon size a bar asked for, and what
+    /// from. Screens at different scales each have theirs.
+    bar: Vec<(BarInputs, std::rc::Rc<[crate::bar::TrayApp]>)>,
+    /// The tray items on the bar, by key, in their order there: what a press on one finds.
+    on_bar: Vec<String>,
+}
+
+/// What the apps on the bar are put together from.
+#[derive(PartialEq)]
+struct BarInputs {
+    tray: u64,
+    keys: Vec<String>,
+    px: u32,
+    catalog: u64,
 }
 
 /// What the chips are put together from: when none of it has changed, neither have they.
 #[derive(PartialEq)]
 struct Inputs {
     tray: u64,
+    /// The tray items on the bar, which are listed whether or not their app has a window up.
+    on_bar: Vec<String>,
     apps: Vec<ClientId>,
     windows: Vec<Window>,
     px: u32,
@@ -193,6 +217,17 @@ impl Slipstream {
             tray::Event::Menu { item, layout } => self.centre.menu_layout(&item, layout, now),
             tray::Event::MenuFailed(item) => self.centre.menu_failed(&item),
             tray::Event::Activated { item, refused } => {
+                if self.background.bar_activation.as_ref() == Some(&item) {
+                    self.background.bar_activation = None;
+                    let index = self.background.on_bar.iter().position(|key| *key == item);
+                    if refused
+                        && let Some(index) = index
+                        && let Some(snapshot) = self.background.tray.get(&item).cloned()
+                    {
+                        let point = self.bar_app_point(index);
+                        self.bar_app_menu(&snapshot, point);
+                    }
+                }
                 if let Some((asked, answer)) = self.background.activation.as_mut()
                     && *asked == item
                 {
@@ -211,6 +246,7 @@ impl Slipstream {
             .retain(|app| handle.get_client_data(app.client_id.clone()).is_ok());
         let inputs = Inputs {
             tray: self.background.tray.revision(),
+            on_bar: self.bar_keys(),
             apps: self
                 .background
                 .apps
@@ -224,7 +260,7 @@ impl Slipstream {
             catalog: self.explorer.catalog_version(),
         };
         if self.background.built_from.as_ref() != Some(&inputs) {
-            self.background.chips = self.build_chips(&inputs.windows, inputs.px);
+            self.background.chips = self.build_chips(&inputs.windows, &inputs.on_bar, inputs.px);
             self.background.built_from = Some(inputs);
         }
         self.background.chips.clone()
@@ -233,8 +269,9 @@ impl Slipstream {
     /// A chip for each windowless client, with the tray item that is the same app's, then one
     /// for each tray item with no client of its own. An item whose app has a window up isn't
     /// running in the background, and a passive one, which says it has nothing to say, is left
-    /// out unless its app is already listed.
-    fn build_chips(&mut self, windows: &[Window], px: u32) -> Vec<Chip> {
+    /// out unless its app is already listed. An item on the bar is always listed, so that the
+    /// centre has every app the bar shows.
+    fn build_chips(&mut self, windows: &[Window], on_bar: &[String], px: u32) -> Vec<Chip> {
         let mut clients: Vec<ClientFacts> = self
             .background
             .apps
@@ -283,6 +320,7 @@ impl Slipstream {
                     merged[at] = Some(item.clone())
                 }
                 Some(at) if at < windowless => alone.push(item.clone()),
+                _ if on_bar.contains(&item.key) => alone.push(item.clone()),
                 Some(_) => {}
                 None if item.props.status == Status::Passive => {}
                 None => alone.push(item.clone()),
@@ -322,6 +360,14 @@ impl Slipstream {
             attach(&mut chip, &item);
             chips.push(chip);
         }
+        // The apps on the bar lead, in the bar's order, so each has a chip to show its menu
+        // under however many there are.
+        chips.sort_by_key(|chip| {
+            chip.item
+                .as_ref()
+                .and_then(|key| on_bar.iter().position(|shown| shown == key))
+                .unwrap_or(usize::MAX)
+        });
         chips
     }
 
@@ -461,6 +507,230 @@ impl Slipstream {
             }
             None => {}
         }
+    }
+}
+
+/// The apps in the background, as the plugins that need `background-apps` see them, and the
+/// ones they put on the bar.
+impl Slipstream {
+    /// The id tray item `key` goes by with the plugins: `app-` and a number, the same for as long
+    /// as the item lasts, saying nothing of its bus name.
+    fn tray_id(&mut self, key: &str) -> String {
+        let background = &mut self.background;
+        if let Some((_, id)) = background.ids.iter().find(|(known, _)| known == key) {
+            return id.clone();
+        }
+        background.next_id += 1;
+        let id = format!("app-{}", background.next_id);
+        background.ids.push((key.to_string(), id.clone()));
+        id
+    }
+
+    /// The plugins that need `background-apps` are told of every tray item, when they change or
+    /// one of them has just started.
+    pub fn plugins_see_background_apps(&mut self) {
+        if !self
+            .plugins
+            .wants(slipstream_config::plugins::Need::BackgroundApps)
+        {
+            self.background.told_for = None;
+            return;
+        }
+        // Not while the screen is locked, as with the windows open: an app wanting attention
+        // says something happened. They hear how things are once it's unlocked.
+        if self.lock.is_some() {
+            return;
+        }
+        let now = (
+            self.background.tray.revision(),
+            self.explorer.catalog_version(),
+        );
+        if self.background.told_for == Some(now) && !self.plugins.apps_untold() {
+            return;
+        }
+        self.background.told_for = Some(now);
+        let items: Vec<Snapshot> = self.background.tray.items().to_vec();
+        self.background
+            .ids
+            .retain(|(key, _)| items.iter().any(|item| item.key == *key));
+        let apps: Vec<slipstream_config::plugins::BackgroundApp> = items
+            .iter()
+            .map(|item| slipstream_config::plugins::BackgroundApp {
+                id: self.tray_id(&item.key),
+                app: item.props.id.clone(),
+                name: self.item_name(item),
+                status: match item.props.status {
+                    Status::Passive => "passive",
+                    Status::Active => "active",
+                    Status::NeedsAttention => "needs-attention",
+                },
+            })
+            .collect();
+        self.plugins.background_apps(&apps);
+    }
+
+    /// What a tray item is called: its app's name, else its title, else its ID.
+    fn item_name(&self, item: &Snapshot) -> String {
+        let names = [item.props.id.as_str(), item.props.title.as_str()];
+        self.explorer
+            .app_for_item(&names, item.process.as_ref())
+            .map(|app| app.name)
+            .or_else(|| Some(item.props.title.clone()).filter(|title| !title.is_empty()))
+            .or_else(|| Some(item.props.id.clone()).filter(|id| !id.is_empty()))
+            .unwrap_or_else(|| "App".into())
+    }
+
+    /// The tray items the plugins put on the bar, by key, in order: each plugin's in turn, none
+    /// twice, and at most `MAX_BAR_APPS`.
+    pub fn bar_keys(&self) -> Vec<String> {
+        use slipstream_config::plugins::{BarApps, MAX_BAR_APPS};
+        let items = self.background.tray.items();
+        let mut keys: Vec<String> = Vec::new();
+        for chosen in self.plugins.bar_apps() {
+            let these: Vec<&str> = match &chosen {
+                BarApps::All => items
+                    .iter()
+                    .filter(|item| item.props.status != Status::Passive)
+                    .map(|item| item.key.as_str())
+                    .collect(),
+                BarApps::These(ids) => ids
+                    .iter()
+                    .filter_map(|id| {
+                        self.background
+                            .ids
+                            .iter()
+                            .find(|(_, known)| known == id)
+                            .map(|(key, _)| key.as_str())
+                    })
+                    .filter(|key| items.iter().any(|item| item.key == *key))
+                    .collect(),
+            };
+            for key in these {
+                if !keys.iter().any(|known| known == key) {
+                    keys.push(key.to_string());
+                }
+            }
+        }
+        keys.truncate(MAX_BAR_APPS);
+        keys
+    }
+
+    /// The apps on the bar, with their icons at `px`, put together again only when something
+    /// they're made from has changed.
+    pub fn bar_tray_apps(&mut self, px: u32) -> std::rc::Rc<[crate::bar::TrayApp]> {
+        let inputs = BarInputs {
+            tray: self.background.tray.revision(),
+            keys: self.bar_keys(),
+            px,
+            catalog: self.explorer.catalog_version(),
+        };
+        // Lists made from anything other than what's there now are no longer drawn.
+        self.background.bar.retain(|(built_from, _)| {
+            (built_from.tray, &built_from.keys, built_from.catalog)
+                == (inputs.tray, &inputs.keys, inputs.catalog)
+        });
+        self.background.on_bar = inputs.keys.clone();
+        if let Some((_, apps)) = self.background.bar.iter().find(|(built, _)| built.px == px) {
+            return apps.clone();
+        }
+        let items: Vec<Snapshot> = inputs
+            .keys
+            .iter()
+            .filter_map(|key| self.background.tray.get(key).cloned())
+            .collect();
+        let apps: std::rc::Rc<[crate::bar::TrayApp]> = items
+            .into_iter()
+            .map(|item| {
+                let names = [item.props.id.as_str(), item.props.title.as_str()];
+                let own = self
+                    .explorer
+                    .app_for_item(&names, item.process.as_ref())
+                    .and_then(|app| self.explorer.app_icon(&app.id, px));
+                crate::bar::TrayApp {
+                    key: item.key.clone(),
+                    name: self.item_name(&item),
+                    icon: self.item_icon(&item, own, px),
+                    attention: item.props.status == Status::NeedsAttention,
+                }
+            })
+            .collect();
+        self.background.bar.push((inputs, apps.clone()));
+        apps
+    }
+
+    /// An app's icon on the bar pressed: a left click asks it to come forward, or shows its menu
+    /// if that's all it has; a right click shows its menu; a middle click is its second action.
+    /// Its menu is the one in the notification centre, which opens with it.
+    pub(crate) fn press_bar_app(&mut self, index: usize, button: u32) {
+        let Some(key) = self.background.on_bar.get(index).cloned() else {
+            return;
+        };
+        let Some(item) = self.background.tray.get(&key).cloned() else {
+            return;
+        };
+        let (x, y) = self.bar_app_point(index);
+        match button {
+            crate::input::BTN_MIDDLE => {
+                tray::send(Command::SecondaryActivate { item: key, x, y });
+            }
+            crate::input::BTN_RIGHT => self.bar_app_menu(&item, (x, y)),
+            _ if item.props.item_is_menu => self.bar_app_menu(&item, (x, y)),
+            _ => {
+                let data = XdgActivationTokenData::default();
+                let token_for = tray::TokenFor::new(Some(&item));
+                data.user_data.insert_if_missing(|| token_for);
+                let token = self
+                    .protocols
+                    .xdg_activation_state
+                    .create_external_token(data)
+                    .0
+                    .to_string();
+                self.concentration.asked(Instant::now());
+                tray::send(Command::Activate {
+                    item: key.clone(),
+                    x,
+                    y,
+                    token: Some(token),
+                });
+                self.background.bar_activation = Some(key);
+            }
+        }
+    }
+
+    /// Where the app's icon `index` on the focused screen's bar is, on the screens: under its
+    /// middle, for the apps that place what they show by it.
+    fn bar_app_point(&self, index: usize) -> (i32, i32) {
+        let screen = self
+            .focused_screen_geometry()
+            .map(|screen| screen.loc)
+            .unwrap_or_default();
+        let middle = self
+            .button_middle(crate::bar::Target::App(index))
+            .unwrap_or_default();
+        (screen.x + middle as i32, screen.y + crate::bar::HEIGHT)
+    }
+
+    /// Tray item `item`'s menu, for its icon on the bar at `(x, y)` on the screens: the one
+    /// Slipstream draws, in the notification centre, or the app's own if it has none to read.
+    fn bar_app_menu(&mut self, item: &Snapshot, (x, y): (i32, i32)) {
+        if item.props.menu.is_some() {
+            self.show_menu_in_centre(item.key.clone());
+        } else {
+            self.concentration.asked(Instant::now());
+            tray::send(Command::ContextMenu {
+                item: item.key.clone(),
+                x,
+                y,
+            });
+        }
+    }
+
+    /// Opens the notification centre with tray item `key`'s menu showing, under its chip.
+    fn show_menu_in_centre(&mut self, key: String) {
+        if !self.centre.is_open() {
+            self.toggle_notification_centre();
+        }
+        self.centre.show_menu_for(key);
     }
 }
 

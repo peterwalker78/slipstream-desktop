@@ -126,6 +126,19 @@ impl Shown {
     }
 }
 
+/// A card with nothing on it to read or press, as one that only puts apps on the bar or a tile
+/// in quick settings has, says what its plugin does, in the plugin's own words.
+fn said_for(mut card: Card, description: &str) -> Card {
+    if card.lines.is_empty()
+        && card.sections.is_empty()
+        && card.buttons.is_empty()
+        && !description.trim().is_empty()
+    {
+        card.lines = vec![description.trim().to_string()];
+    }
+    card
+}
+
 /// What the chip on the bar shows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Chip {
@@ -155,6 +168,10 @@ pub struct Plugins {
     /// they were last told.
     windows_looked: Option<Instant>,
     windows_told: Option<String>,
+    /// The apps in the background as the plugins that need them were last told.
+    apps_told: Option<String>,
+    /// What those plugins put on the bar, and their publishing generations then.
+    bar_apps: RefCell<Option<(Vec<u64>, Vec<plugins::BarApps>)>>,
     /// The bar's chip, and the sum of the running plugins' generations it was worked out at.
     /// Cleared whenever the plugins or the settings change, so while it is kept the plugins are
     /// the same ones and the sum only moves when one of them publishes.
@@ -187,6 +204,8 @@ impl Plugins {
             media: None,
             windows_looked: None,
             windows_told: None,
+            apps_told: None,
+            bar_apps: RefCell::new(None),
             chip: RefCell::new(None),
         }
     }
@@ -244,6 +263,10 @@ impl Plugins {
             if kept.is_none() && approved.plugin.manifest.needs(Need::OpenWindows) {
                 // A newcomer is told of the windows at the next look, changed or not.
                 self.windows_told = None;
+            }
+            if kept.is_none() && approved.plugin.manifest.needs(Need::BackgroundApps) {
+                // A newcomer is told of the apps in the background straight away.
+                self.apps_told = None;
             }
             let running = kept.unwrap_or_else(|| {
                 tracing::debug!("starting plugin {}", approved.plugin.id);
@@ -349,6 +372,56 @@ impl Plugins {
         self.windows_told = Some(line);
     }
 
+    /// The apps running in the background with a tray icon: the plugins that need them are told,
+    /// if they changed or one of those plugins has just started.
+    pub fn background_apps(&mut self, apps: &[plugins::BackgroundApp]) {
+        if !self.wants(Need::BackgroundApps) {
+            self.apps_told = None;
+            return;
+        }
+        let line = plugins::background_apps_line(apps);
+        if self.apps_told.as_ref() == Some(&line) {
+            return;
+        }
+        for running in &self.running {
+            if running.approved.plugin.manifest.needs(Need::BackgroundApps) {
+                running.worker.hear_latest(&line, "background_apps");
+            }
+        }
+        self.apps_told = Some(line);
+    }
+
+    /// Whether the plugins that need `background-apps` are yet to be told of them: one has just
+    /// started, or none has run.
+    pub fn apps_untold(&self) -> bool {
+        self.apps_told.is_none()
+    }
+
+    /// What the plugins that need `background-apps` put on the bar, in their order: none when no
+    /// such plugin's card says.
+    pub fn bar_apps(&self) -> Vec<plugins::BarApps> {
+        let needing = || {
+            self.running
+                .iter()
+                .filter(|running| running.approved.plugin.manifest.needs(Need::BackgroundApps))
+        };
+        // Asked every frame, so worked out again only when one of them has published since.
+        let generations: Vec<u64> = needing()
+            .map(|running| running.worker.generation())
+            .collect();
+        let mut cached = self.bar_apps.borrow_mut();
+        if let Some((at, apps)) = &*cached
+            && *at == generations
+        {
+            return apps.clone();
+        }
+        let apps: Vec<plugins::BarApps> = needing()
+            .filter_map(|running| running.worker.published().card?.bar)
+            .collect();
+        *cached = Some((generations, apps.clone()));
+        apps
+    }
+
     /// Text was copied: the plugins that need to see it are told.
     pub fn copied(&self, text: &str) {
         let mut line = None;
@@ -366,10 +439,13 @@ impl Plugins {
             .iter()
             .map(|running| {
                 let published = running.worker.published();
+                let manifest = &running.approved.plugin.manifest;
                 Shown {
                     id: running.approved.plugin.id.clone(),
-                    name: running.approved.plugin.manifest.name.clone(),
-                    card: published.card,
+                    name: manifest.name.clone(),
+                    card: published
+                        .card
+                        .map(|card| said_for(card, &manifest.description)),
                     hidden: running.hidden.clone(),
                     problem: published.problem,
                     held: false,
@@ -1492,6 +1568,53 @@ command = '''if true; then printf '{"lines":["%s"]}' "${1:-ran}"; fi # last word
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), "");
         assert!(!notes.join("y").exists());
+    }
+
+    /// The promise in the guide: a plugin that needs `background-apps` is told which apps are in
+    /// the background, by id, and the ones its card names go on the bar; a plugin without the
+    /// need puts nothing there, whatever its card says.
+    #[test]
+    fn only_a_plugin_that_needs_background_apps_puts_them_on_the_bar() {
+        let root = scratch("bar-apps");
+        let (mut plugins, scans) = looking(&root);
+        let picks = r#"while read -r line; do
+            id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+            printf '{"bar":["%s"]}\n' "$id"
+        done"#;
+        let tray = install_needing(&root, "tray", picks, None, &["background-apps"]);
+        let pushy = install_needing(
+            &root,
+            "pushy",
+            r#"echo '{"bar":"all"}'; sleep 30"#,
+            None,
+            &[],
+        );
+        let mut settings = turned_on(&tray);
+        settings
+            .plugins
+            .set_on(&pushy.id, Some(pushy.fingerprint.clone()));
+        follow(&mut plugins, &scans, &settings);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while plugins.running.len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(plugins.wants(Need::BackgroundApps) && plugins.apps_untold());
+        plugins.background_apps(&[plugins::BackgroundApp {
+            id: "app-7".into(),
+            app: "nm-applet".into(),
+            name: "Network".into(),
+            status: "active",
+        }]);
+        assert!(!plugins.apps_untold());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while plugins.bar_apps().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            plugins.bar_apps(),
+            [plugins::BarApps::These(vec!["app-7".into()])]
+        );
     }
 
     /// The promise in the guide: a plugin that needs `open-windows` or `clipboard` is told which
