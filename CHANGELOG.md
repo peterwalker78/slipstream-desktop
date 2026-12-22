@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The rave's music is now under CC BY 4.0,** so it can be shared, changed and used commercially with credit to REKLAW, and Slipstream can go into distributions that take only freely reusable files.
+- **The music in Slipstream's hidden easter egg is now under CC BY 4.0,** so it can be shared, changed and used commercially with credit to REKLAW, and Slipstream can go into distributions that take only freely reusable files.
 
 ## 1.0.0-rc.7 - 2026-12-22
 
