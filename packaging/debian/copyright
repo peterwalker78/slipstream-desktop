@@ -16,11 +16,11 @@ License: OFL-1.1
 
 Files: assets/music/*
 Copyright: REKLAW
-License: CC-BY-NC-ND-4.0
- Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- International. They are not covered by the GPL. The full notice is in
+License: CC-BY-4.0
+ Creative Commons Attribution 4.0 International. They are not covered
+ by the GPL. The full notice is in
  /usr/share/doc/slipstream-desktop/music-LICENSE.txt, and the licence at
- https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode
+ https://creativecommons.org/licenses/by/4.0/legalcode
 
 Files: slipstream-settings/icons/*
 Copyright: The GNOME Project

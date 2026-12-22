@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The rave's music is now under CC BY 4.0,** so it can be shared, changed and used commercially with credit to REKLAW, and Slipstream can go into distributions that take only freely reusable files.
+
 ## 1.0.0-rc.7 - 2026-12-22
 
 Apps running in the background can sit on the bar, the Arch package builds again, and tapping Super can be turned off.

@@ -3,9 +3,10 @@ Buzz: the 1.96 seconds that lead into its drop, then from the drop to where the 
 round to it, twice over without a break, about six minutes.
 the-mundane-insane-hint.opus is the drop's first 0.4 seconds, faded out.
 
-Both are licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
-International licence (CC BY-NC-ND 4.0): you may copy and share them unchanged, with credit to
-REKLAW, but not commercially and not remixed, transformed or built upon.
-https://creativecommons.org/licenses/by-nc-nd/4.0/
+Both are licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0):
+you may copy, share, change and build upon them for any purpose, commercial ones included, as
+long as you credit REKLAW, link to the licence and say if you changed them.
+https://creativecommons.org/licenses/by/4.0/
 
-They are not covered by the GPL that covers Slipstream's code.
+They are not covered by the GPL that covers Slipstream's code. The licence covers these two cuts;
+the full track, as released elsewhere, keeps its own.

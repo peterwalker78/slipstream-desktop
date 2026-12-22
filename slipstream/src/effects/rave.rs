@@ -139,7 +139,7 @@ const STAGE_FRONT: f32 = 21.0;
 /// The bar's height in the units its glass is drawn in.
 const BAR_UNITS: f64 = 40.0;
 
-/// "The Mundane Insane" by REKLAW (CC BY-NC-ND 4.0; see `assets/music/LICENSE.txt`) as one
+/// "The Mundane Insane" by REKLAW (CC BY 4.0; see `assets/music/LICENSE.txt`) as one
 /// gapless stream: the build-up into the drop, then the loop from the drop to where the track comes
 /// back round to it, twice.
 static MUSIC: &[u8] = include_bytes!("../../../assets/music/the-mundane-insane-loop.opus");
@@ -2693,6 +2693,6 @@ mod tests {
     fn the_music_ships_with_its_licence() {
         assert!(MUSIC.starts_with(b"OggS") && HINT.starts_with(b"OggS"));
         let licence = include_str!("../../../assets/music/LICENSE.txt");
-        assert!(licence.contains("REKLAW") && licence.contains("CC BY-NC-ND 4.0"));
+        assert!(licence.contains("REKLAW") && licence.contains("CC BY 4.0"));
     }
 }
