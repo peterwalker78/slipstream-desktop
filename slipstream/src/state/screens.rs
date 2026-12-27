@@ -325,11 +325,12 @@ impl Slipstream {
         if let Err(err) = known::write(&known::path(), &self.known) {
             tracing::warn!("couldn't write down what the screens show: {err}");
         }
-        // A card asking about this screen has nothing left to ask about.
+        // A card asking about this screen has nothing left to ask about, nor has one asking how
+        // two screens should share the workspaces when only one is left.
         if self
             .connect
             .as_ref()
-            .is_some_and(|card| card.connector == output.name())
+            .is_some_and(|card| card.connector == output.name() || self.screens.len() < 2)
         {
             let card = self.connect.take().map(|card| card.close());
             self.close_card(card);
@@ -397,6 +398,7 @@ impl Slipstream {
         output.create_global::<Slipstream>(&self.display_handle);
         self.space.map_output(&output, (x, 0));
         self.screen_connected(&output, x);
+        self.keep_to_the_lid();
         tracing::info!(
             screen = name,
             w,

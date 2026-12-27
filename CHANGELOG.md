@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Plugging in a monitor with the lid already shut uses the monitor on its own.** A laptop closed while unplugged, then connected to a monitor or hub without opening it, treated the monitor as a second screen and kept half the desktop on the panel under the lid. Your workspace now moves to the monitor straight away, as it does when you shut the lid with the monitor connected.
 - **Your own shortcuts can run a command.** In Settings › Shortcuts, choose **Run a command…** instead of an app, type the command, then press the keys, as GNOME's and KDE's custom shortcuts do. It runs as your terminal's shell would, so `$EDITOR ~/notes.md` works. Thanks to realroot2185 for asking.
 - **The music in Slipstream's hidden easter egg is now under CC BY 4.0,** so it can be shared, changed and used commercially with credit to REKLAW, and Slipstream can go into distributions that take only freely reusable files.
 

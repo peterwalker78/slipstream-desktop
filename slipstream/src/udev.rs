@@ -421,6 +421,7 @@ impl Slipstream {
                 _ => {}
             }
         }
+        self.keep_to_the_lid();
         self.retile();
     }
 
@@ -630,6 +631,15 @@ impl Slipstream {
             self.put_the_panel_out();
         } else {
             self.light_the_panel();
+        }
+    }
+
+    /// A screen has just been plugged in, perhaps with the lid already shut: a laptop asleep in a
+    /// bag, then put on a desk and woken by its hub. The lid was left alone when it shut, as
+    /// there was nowhere else to go, and it won't move again to say so, so the panel goes out now.
+    pub fn keep_to_the_lid(&mut self) {
+        if self.lid_closed && self.nested_panel.is_none() && self.lit_elsewhere() {
+            self.put_the_panel_out();
         }
     }
 
