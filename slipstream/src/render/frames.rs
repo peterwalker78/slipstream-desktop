@@ -109,5 +109,29 @@ impl Slipstream {
             sent.push(window);
         }
         self.send_layer_frames(output, now);
+        self.send_cursor_frame(output, now);
+    }
+
+    /// And to the cursor an app has set, from the screen the pointer is on. XWayland holds back an
+    /// X11 app's next cursor until the last one has had its callback, so without this the pointer
+    /// keeps the shape it had when it came into the window: no arrows at its edges, no hand over
+    /// a link. One hidden behind Slipstream's own cursor is answered too, to be right once that goes.
+    fn send_cursor_frame(&self, output: &Output, now: Duration) {
+        let CursorImageStatus::Surface(surface) = &self.cursor_status else {
+            return;
+        };
+        let here = self
+            .space
+            .output_geometry(output)
+            .is_some_and(|geo| geo.to_f64().contains(self.pointer_location()));
+        if here && surface.alive() {
+            smithay::desktop::utils::send_frames_surface_tree(
+                surface,
+                output,
+                now,
+                None,
+                |_, _| Some(output.clone()),
+            );
+        }
     }
 }
