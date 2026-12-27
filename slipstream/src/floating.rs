@@ -20,7 +20,9 @@ use smithay::{
 
 use crate::{
     layout::{Direction, Rect},
-    state::{Slipstream, is_child_of, logged_app, min_size, window_app_id, window_title},
+    state::{
+        Slipstream, is_child_of, logged_app, min_size, window_app_id, window_title, with_shadow,
+    },
 };
 
 /// How far Super+Alt+arrow moves a floating window, in logical pixels.
@@ -533,10 +535,7 @@ pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect
             toplevel.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
-        let _ = surface.configure(smithay::utils::Rectangle::new(
-            (rect.x, rect.y).into(),
-            (rect.w, rect.h).into(),
-        ));
+        let _ = surface.configure(with_shadow(rect, surface.frame_extents()));
     }
 }
 

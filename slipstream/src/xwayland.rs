@@ -234,6 +234,10 @@ impl XwmHandler for Slipstream {
         if matches!(property, WmWindowProperty::Title | WmWindowProperty::Class) {
             self.x11_renamed();
         }
+        // Its shadow came or went, as when it leaves fullscreen: it's told its size again.
+        if matches!(property, WmWindowProperty::FrameExtents) {
+            self.retile();
+        }
         // A new opacity changes nothing the window draws, so nothing else would show it.
         if !matches!(property, WmWindowProperty::Opacity) {
             return;

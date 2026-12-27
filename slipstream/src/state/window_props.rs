@@ -1,7 +1,10 @@
 //! What a window's client has said about itself (its app id, title, minimum size and parent),
 //! and the size and state it is told in return.
 
-use smithay::wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes;
+use smithay::{
+    utils::{FrameExtents, Logical},
+    wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes,
+};
 
 use super::*;
 
@@ -237,8 +240,22 @@ pub(super) fn configure(window: &Window, r: Rect, full: bool) {
             toplevel.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
-        let _ = surface.configure(Rectangle::new((r.x, r.y).into(), (r.w, r.h).into()));
+        // Filling the screen, a window sheds its shadow, so it's told the screen itself.
+        let shadow = if full {
+            FrameExtents::default()
+        } else {
+            surface.frame_extents()
+        };
+        let _ = surface.configure(with_shadow(r, shadow));
     }
+}
+
+/// What to tell an X11 window so that the part of it you see fills `r`. An app that draws its own
+/// shadow (`_GTK_FRAME_EXTENTS`) counts it in its size, where every size here leaves it out: told
+/// `r` itself, a floating window would lose its shadow's width again each time it was placed,
+/// down to nothing.
+pub(crate) fn with_shadow(r: Rect, shadow: FrameExtents<i32, Logical>) -> Rectangle<i32, Logical> {
+    Rectangle::new((r.x, r.y).into(), (r.w, r.h).into()) + shadow
 }
 
 /// The size to ask of a window for tile `r`, given its minimum size. The tile itself when the
@@ -260,6 +277,24 @@ fn size_for_tile(r: Rect, (min_w, min_h): (i32, i32)) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_x11_window_with_its_own_shadow_keeps_its_size() {
+        let seen = Rect {
+            x: 100,
+            y: 80,
+            w: 1452,
+            h: 844,
+        };
+        let shadow = FrameExtents::new(26, 26, 24, 28);
+        let told = with_shadow(seen, shadow);
+        assert_eq!(told, Rectangle::new((74, 56).into(), (1504, 896).into()));
+        // What's measured back is what was asked for, however often it's placed.
+        assert_eq!(
+            told - shadow,
+            Rectangle::new((100, 80).into(), (1452, 844).into())
+        );
+    }
 
     #[test]
     fn a_window_that_wont_fit_its_tile_is_asked_for_the_tile_s_shape() {
