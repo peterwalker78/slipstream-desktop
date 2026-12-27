@@ -61,6 +61,34 @@ pub struct Float<T> {
     pub asked: Option<(i32, i32)>,
     /// Maximised: where it was and the size it was asked for before, to go back to.
     pub before: Option<Unmaximised>,
+    /// Resized by the pointer: whether its right and its bottom edge stay where they are, being
+    /// opposite the edges pulled. Until it's moved or sized some other way.
+    pub held: Option<(bool, bool)>,
+}
+
+/// Where a window `own` big goes while it catches up with `asked`, the place and size it's being
+/// pulled to: at the size it last drew, with the edges that aren't being pulled where they are
+/// (`held`: the right, the bottom). It's never stretched or squashed under the pointer, and
+/// pulling its left edge doesn't shake its right one.
+pub fn catching_up(asked: Rect, own: (i32, i32), (right, bottom): (bool, bool)) -> Rect {
+    let (w, h) = own;
+    if w <= 0 || h <= 0 {
+        return asked;
+    }
+    Rect {
+        x: if right {
+            asked.x + asked.w - w
+        } else {
+            asked.x
+        },
+        y: if bottom {
+            asked.y + asked.h - h
+        } else {
+            asked.y
+        },
+        w,
+        h,
+    }
 }
 
 /// A workspace's floating windows, back to front.
@@ -116,6 +144,7 @@ pub fn reachable(area: Rect, rect: Rect) -> Rect {
 fn fill<T>(float: &mut Float<T>, area: Rect, gap: i32, head: i32) {
     float.at = fraction(area, (area.x + gap, area.y + gap + head));
     float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
+    float.held = None;
 }
 
 /// The smallest rectangle holding both.
@@ -220,6 +249,7 @@ impl<T: Clone + PartialEq> Floating<T> {
             at: fraction(area, (rect.x, rect.y)),
             asked: None,
             before: None,
+            held: None,
         });
     }
 
@@ -326,6 +356,7 @@ impl<T: Clone + PartialEq> Floating<T> {
             },
         );
         float.at = fraction(area, (rect.x, rect.y));
+        float.held = None;
     }
 
     /// Moves `window`'s top left corner to `at`, as a pointer drag does. Where it's drawn is kept
@@ -335,6 +366,7 @@ impl<T: Clone + PartialEq> Floating<T> {
             float.at = fraction(area, at);
             // Dragged, a maximised window is just where it's put now.
             float.before = None;
+            float.held = None;
         }
     }
 
@@ -356,6 +388,7 @@ impl<T: Clone + PartialEq> Floating<T> {
         if let Some((at, size)) = float.before.take() {
             float.at = at;
             float.asked = Some(size);
+            float.held = None;
             return false;
         }
         float.before = Some((float.at, float.asked.unwrap_or(size)));
@@ -382,6 +415,16 @@ impl<T: Clone + PartialEq> Floating<T> {
     pub fn ask(&mut self, window: &T, size: (i32, i32)) {
         if let Some(float) = self.list.iter_mut().find(|float| float.window == *window) {
             float.asked = Some(size);
+            float.held = None;
+        }
+    }
+
+    /// Asks `window` for `size` as the pointer pulls its edges, its right and bottom ones `held`
+    /// where they are or not.
+    pub fn pull(&mut self, window: &T, size: (i32, i32), held: (bool, bool)) {
+        self.ask(window, size);
+        if let Some(float) = self.list.iter_mut().find(|float| float.window == *window) {
+            float.held = Some(held);
         }
     }
 
@@ -535,7 +578,9 @@ pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect
             toplevel.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
-        let _ = surface.configure(with_shadow(rect, surface.frame_extents()));
+        // One size at a time: an app that can say when it has drawn the last one isn't sent
+        // another until then, so a slow one keeps up with the pointer rather than falling behind.
+        let _ = surface.configure_with_sync(with_shadow(rect, surface.frame_extents()), None);
     }
 }
 
@@ -909,6 +954,31 @@ mod tests {
             "big" => (1200, 800),
             _ => (200, 100),
         }
+    }
+
+    #[test]
+    fn a_window_catching_up_keeps_the_edges_not_being_pulled() {
+        let asked = Rect {
+            x: 100,
+            y: 50,
+            w: 700,
+            h: 500,
+        };
+        let own = (800, 600);
+        let at = |held| {
+            let r = catching_up(asked, own, held);
+            assert_eq!((r.w, r.h), own, "drawn at its own size");
+            (r.x, r.y)
+        };
+        assert_eq!(at((false, false)), (100, 50), "its right or bottom pulled");
+        assert_eq!(
+            at((true, false)),
+            (0, 50),
+            "its left pulled: its right stays at 800"
+        );
+        assert_eq!(at((true, true)), (0, -50));
+        assert_eq!(catching_up(asked, (700, 500), (true, true)), asked);
+        assert_eq!(catching_up(asked, (0, 0), (true, true)), asked);
     }
 
     #[test]

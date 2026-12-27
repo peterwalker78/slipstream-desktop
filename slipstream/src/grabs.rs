@@ -384,7 +384,7 @@ impl Slipstream {
 
     /// The pointer is at `at` while a floating window is moved or resized.
     fn drag_floating(&mut self, at: Point<f64, Logical>) {
-        let (window, place, size) = match &mut self.drag {
+        let (window, place, pulled) = match &mut self.drag {
             Some(Drag::Move {
                 window,
                 from,
@@ -433,7 +433,7 @@ impl Slipstream {
                 // Pulling a left or top edge moves the corner with it.
                 let x = if left { from.x + from.w - w } else { from.x };
                 let y = if top { from.y + from.h - h } else { from.y };
-                (window.clone(), (x, y), Some((w, h)))
+                (window.clone(), (x, y), Some(((w, h), (left, top))))
             }
             _ => return,
         };
@@ -445,8 +445,8 @@ impl Slipstream {
         };
         let floating = &mut self.workspaces.get_mut(index).floating;
         floating.move_to(&window, place, area);
-        if let Some(size) = size {
-            floating.ask(&window, size);
+        if let Some((size, held)) = pulled {
+            floating.pull(&window, size, held);
         }
         self.drag_retile_due = true;
     }

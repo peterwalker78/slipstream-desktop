@@ -206,6 +206,10 @@ impl XwmHandler for Slipstream {
             .iter()
             .any(|window| window.x11_surface() == Some(&surface));
         let own_place = self.x11_window(&surface).filter(places_itself);
+        // Its answer to a size it's drawing now: telling it the last one again would undo that.
+        if tiled && surface.pending_configure().is_some() {
+            return;
+        }
         let mut geometry = surface.last_configure();
         if !tiled {
             if let Some(width) = width {
@@ -267,6 +271,11 @@ impl XwmHandler for Slipstream {
             let location = self.on_a_screen(geometry).loc;
             self.place_x11(window, location, false);
         }
+    }
+
+    /// It never said it had drawn the size it was sent, so a later one may still be waiting.
+    fn sync_request_timeout(&mut self, _xwm: XwmId, _surface: X11Surface) {
+        self.retile();
     }
 
     /// An X11 app's own title bar or edge, on a floating window: it moves or resizes with the

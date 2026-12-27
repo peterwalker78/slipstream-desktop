@@ -15,7 +15,14 @@ const MIN_SIZE_LIMIT: i32 = 16384;
 /// The smallest size a window's client will draw at, width and height, 0 where it sets none.
 pub(crate) fn min_size(window: &Window) -> (i32, i32) {
     if let Some(surface) = window.x11_surface() {
-        return clamp_min_size(surface.min_size().map_or((0, 0), |size| (size.w, size.h)));
+        // Its shadow is counted in it, as in every size of its own.
+        let shadow = surface.frame_extents();
+        return clamp_min_size(surface.min_size().map_or((0, 0), |size| {
+            (
+                size.w - shadow.left - shadow.right,
+                size.h - shadow.top - shadow.bottom,
+            )
+        }));
     }
     window.toplevel().map_or((0, 0), |toplevel| {
         with_states(toplevel.wl_surface(), |states| {

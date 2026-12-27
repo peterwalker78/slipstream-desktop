@@ -133,9 +133,18 @@ impl Slipstream {
             .collect();
         for (window, r, asked) in floats {
             crate::floating::configure_floating(&window, asked, r);
+            // An X11 app can't say which size it's drawing, so while the pointer resizes one, and
+            // until it has caught up after, it's where the size it last drew puts it.
+            let held = window
+                .x11_surface()
+                .and_then(|_| self.workspaces.find(&window))
+                .and_then(|index| self.workspaces.get(index).floating.get(&window)?.held);
+            let r = held.map_or(r, |held| {
+                crate::floating::catching_up(r, crate::floating::own_size(&window), held)
+            });
             self.motion.place(&window, r, now);
             // Under the pointer it keeps up with the pointer.
-            if dragged_by_pointer(&self.drag, &window) {
+            if held.is_some() || dragged_by_pointer(&self.drag, &window) {
                 self.motion.jump(&window, r);
             }
             self.put_in_space(&window, r);
