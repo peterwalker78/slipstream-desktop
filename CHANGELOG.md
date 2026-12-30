@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security: another program can no longer cut Slipstream off from D-Bus or use up its memory.** One specially made message, from any program allowed to talk to Slipstream, could stop it hearing from apps until you next logged in, so notifications and tray icons, for example, would stop working. These were flaws in zbus, the library Slipstream uses for D-Bus, and its companion zvariant, fixed in 5.19.2 and 5.15.2 (RUSTSEC-2026-0724, -0740 and -0741).
 - **Plugging in a monitor with the lid already shut uses the monitor on its own.** A laptop closed while unplugged, then connected to a monitor or hub without opening it, treated the monitor as a second screen and kept half the desktop on the panel under the lid. Your workspace now moves to the monitor straight away, as it does when you shut the lid with the monitor connected.
 - **ONLYOFFICE no longer shrinks to nothing when it floats.** X11 apps that draw their own shadow lost its width again every time their window was placed, until there was no window left to see. They keep their size now, and fill their tile when tiled.
 - **Resizing a floating X11 app with the mouse is steady.** A slow app such as ONLYOFFICE was sent sizes faster than it could draw them and squashed to fit until it caught up. It's now sent the next size once it has drawn the last, and is never squashed under the pointer.
