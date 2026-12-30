@@ -1,6 +1,7 @@
 //! Bullet time (Super+Tab): opening it, its keys, the pointer in it, and leaving.
 
 use super::*;
+use crate::spread;
 
 impl Slipstream {
     /// Super+Tab: bullet time, or back out of it with nothing changed.
@@ -44,6 +45,83 @@ impl Slipstream {
         let mut here = self.windows_by_recency(home);
         here.extend(self.docked_on_show());
         bullet::targets(here, streams, others)
+    }
+
+    /// The windows of workspace `index` when it floats, where each is drawn with its title bar, and
+    /// where bullet time spreads it to.
+    fn spread_on(&self, index: usize) -> Vec<(Window, spread::Area, spread::Area)> {
+        let ws = self.workspaces.get(index);
+        let Some(area) = self.area_for_workspace(index).filter(|_| ws.floats) else {
+            return Vec::new();
+        };
+        let area = [area.x as f64, area.y as f64, area.w as f64, area.h as f64];
+        // In the order of their letters, which stays the same whichever is in front, so windows
+        // in the same place are always spread the same way.
+        let mut windows = ws.windows();
+        windows.sort_by_key(|window| {
+            self.bullet_labels
+                .iter()
+                .position(|(target, _)| target.window() == window)
+                .unwrap_or(usize::MAX)
+        });
+        let (windows, drawn): (Vec<Window>, Vec<spread::Area>) = windows
+            .into_iter()
+            .filter_map(|window| {
+                let tile = self.motion.target(&window)?;
+                let own = window.geometry().size;
+                if own.w <= 0 || own.h <= 0 {
+                    return None;
+                }
+                let own = [tile[0], tile[1], own.w as f64, own.h as f64];
+                let [x, y, w, h] = if places_itself(&window) {
+                    own
+                } else {
+                    crate::render::fit_within(own, tile, area)
+                };
+                let head = self.title_head(&window) as f64;
+                Some((window, [x, y - head, w, h + head]))
+            })
+            .unzip();
+        let slots = spread::slots(area, &drawn);
+        windows
+            .into_iter()
+            .zip(drawn)
+            .zip(slots)
+            .map(|((window, drawn), slot)| (window, drawn, slot))
+            .collect()
+    }
+
+    /// Once a frame: spreads out the windows of every floating workspace while bullet time is
+    /// open or closing.
+    pub(crate) fn spread_windows(&mut self) {
+        let wall = self.wall();
+        if self.overview.value(wall)[0] <= 0.0 {
+            return self.spread.clear();
+        }
+        let spread = (0..self.workspaces.count())
+            .flat_map(|index| self.spread_on(index))
+            .map(|(window, drawn, slot)| (window, spread::shift(&drawn, &slot)))
+            .collect();
+        let duration = self.overview_duration();
+        self.spread.set(spread, wall, duration);
+    }
+
+    /// Where bullet time shows the windows of workspace `index`, for the arrows to go between.
+    fn bullet_rects(&mut self, index: usize) -> Vec<(Window, Rect)> {
+        let mut rects = if self.workspaces.get(index).floats {
+            self.spread_on(index)
+                .into_iter()
+                .map(|(window, _, slot)| {
+                    let [x, y, w, h] = slot.map(|value| value.round() as i32);
+                    (window, Rect { x, y, w, h })
+                })
+                .collect()
+        } else {
+            self.workspace_rects(index)
+        };
+        // Most recently used first: with two windows equally ahead, the arrow picks the last used.
+        rects.sort_by_key(|(window, _)| recency(&self.focus_history, window));
+        rects
     }
 
     pub fn enter_bullet_time(&mut self) {
@@ -205,9 +283,7 @@ impl Slipstream {
             }
             return;
         }
-        let mut rects = self.workspace_rects(mode.view);
-        // Most recently used first: with two windows equally ahead, the arrow picks the last used.
-        rects.sort_by_key(|(window, _)| recency(&self.focus_history, window));
+        let rects = self.bullet_rects(mode.view);
         let current = match &mode.selected {
             Some(Target::Window(window)) if rects.iter().any(|(tiled, _)| tiled == window) => {
                 window.clone()
@@ -245,8 +321,7 @@ impl Slipstream {
             return;
         };
         self.bullet_pan(index, false);
-        let mut rects = self.workspace_rects(index);
-        rects.sort_by_key(|(window, _)| recency(&self.focus_history, window));
+        let rects = self.bullet_rects(index);
         let arriving = bullet::entering(&rects, going_right).map(Target::Window);
         if let Some(mode) = self.bullet.as_mut() {
             mode.selected = arriving;

@@ -86,6 +86,7 @@ impl View {
         let ui = state.ui_opacity(now);
         let wall = state.wall();
         let zoomed_out = state.overview.value(wall)[0].max(0.0);
+        state.spread_windows();
         let zoom = 1.0 - 0.32 * zoomed_out;
         let centre = (geo.size.w as f64 / 2.0, geo.size.h as f64 / 2.0);
         let area = state.screen_area(screen_index.unwrap_or(0)).map(|area| {
@@ -279,6 +280,8 @@ struct Drawn {
     window: Window,
     /// Where it is drawn on this screen.
     shown: Rectangle<f64, Logical>,
+    /// The same with the title bar it wears on top, if any.
+    framed: Rectangle<f64, Logical>,
     alpha: f32,
     /// The density it is built at: the overview's, or the screen's own for the docked pane.
     scale: Scale<f64>,
@@ -1259,6 +1262,20 @@ fn draw_window(
             .into(),
         (w * s, h * s).into(),
     );
+    // A floating window that leaves its decorations to Slipstream wears a title bar on top: the
+    // ring and the shadow go round the two together.
+    let head = if docked || home.is_none() || arriving.is_some() {
+        0
+    } else {
+        state.title_head(&window)
+    };
+    // Bullet time spreads out windows floating over each other, title bars and all.
+    let shown = match state.spread.of(&window, v.wall) {
+        Some(shift) if v.zoomed_out > 0.0 && !docked => {
+            spread_out(shown, head as f64, shift, v.zoomed_out)
+        }
+        _ => shown,
+    };
     // In bullet time windows are drawn smaller around the screen's centre, each also shrunk a
     // little about its own centre so the gaps between them open up inside their frame.
     let shown = if v.zoomed_out > 0.0 && !docked {
@@ -1276,13 +1293,6 @@ fn draw_window(
     } else {
         shown
     };
-    // A floating window that leaves its decorations to Slipstream wears a title bar on top: the
-    // ring and the shadow go round the two together.
-    let head = if docked || home.is_none() || arriving.is_some() {
-        0
-    } else {
-        state.title_head(&window)
-    };
     let k = if h > 0.0 { shown.size.h / h } else { 1.0 };
     let up = head as f64 * k;
     let framed = Rectangle::<f64, Logical>::new(
@@ -1292,6 +1302,7 @@ fn draw_window(
     let drawn = Drawn {
         window,
         shown,
+        framed,
         alpha: frame.alpha as f32 * v.ui_alpha,
         scale: world_scale,
         home,
@@ -1486,6 +1497,29 @@ fn draw_window(
     }
 }
 
+/// `shown`, a window with a title bar `head` high on top, part of the way (`t`) to where bullet
+/// time spreads the two together.
+fn spread_out(
+    shown: Rectangle<f64, Logical>,
+    head: f64,
+    [across, down, size]: crate::spread::Shift,
+    t: f64,
+) -> Rectangle<f64, Logical> {
+    let k = 1.0 + (size - 1.0) * t;
+    let centre = (
+        shown.loc.x + shown.size.w / 2.0,
+        shown.loc.y + (shown.size.h - head) / 2.0,
+    );
+    Rectangle::new(
+        (
+            centre.0 + (shown.loc.x - centre.0) * k + across * t,
+            centre.1 + (shown.loc.y - centre.1) * k + down * t,
+        )
+            .into(),
+        (shown.size.w * k, shown.size.h * k).into(),
+    )
+}
+
 /// Where `window` is drawn, in the space's coordinates, and whether that is at other than its
 /// own size while at rest. At rest a window is drawn at its own size. While its tile moves it's
 /// stretched to the tile's animated size, since the client redraws at the new size only a frame
@@ -1581,12 +1615,17 @@ fn overview_marks(
     drawn: &Drawn,
 ) {
     let (window, shown, alpha) = (&drawn.window, drawn.shown, drawn.alpha);
+    // The ring, the clicks and the shade take in its title bar.
+    let framed = drawn.framed;
     if state.bullet.is_some() {
         if let Some(label) = v.label_for(window) {
             let name = state.window_name(window);
-            // A floating window's letter sits just above it, so a dialog centred over its
-            // parent doesn't cover the parent's.
-            let down = if state.workspaces.is_floating(window) {
+            // Over tiles, a floating window's letter sits just above it, so a dialog centred over
+            // its parent doesn't cover the parent's. On a floating workspace nothing is covered.
+            let spread = drawn
+                .home
+                .is_some_and(|index| state.workspaces.get(index).floats);
+            let down = if state.workspaces.is_floating(window) && !spread {
                 -30.0
             } else {
                 shown.size.h / 2.0
@@ -1607,7 +1646,7 @@ fn overview_marks(
             .filter(|pointer| pointer.drag.is_none() && pointer.hover.as_ref() == Some(window))
             .map(|pointer| pointer.on_close);
         if let Some(hot) = hovered {
-            let button = bullet::close_button(shown);
+            let button = bullet::close_button(framed);
             world.elements.extend(
                 chrome
                     .overview
@@ -1631,20 +1670,20 @@ fn overview_marks(
             // glow, so the two never read as one double line.
             let ring = overview::ring(state.bullet_rgb);
             let outline = &mut chrome.overview;
-            let near = outline.outline(shown, 6.0, 6, ring, drawn.scale, alpha);
-            let glow = outline.outline(shown, 14.0 + 6.0, 1, ring, drawn.scale, alpha * 0.25);
+            let near = outline.outline(framed, 6.0, 6, ring, drawn.scale, alpha);
+            let glow = outline.outline(framed, 14.0 + 6.0, 1, ring, drawn.scale, alpha * 0.25);
             world
                 .elements
                 .extend(near.into_iter().chain(glow).map(OutputElement::Solid));
         }
-        state.drawn.overview_hits.push((window.clone(), shown));
+        state.drawn.overview_hits.push((window.clone(), framed));
     }
     // Workspaces not being looked at are dimmed.
     if drawn.home != Some(v.viewed) {
         let dim = alpha * 0.55 * v.zoomed_out.min(1.0) as f32;
         let shade = chrome
             .overview
-            .solid(shown.to_i32_round(), overview::SHADE, drawn.scale, dim);
+            .solid(framed.to_i32_round(), overview::SHADE, drawn.scale, dim);
         world.elements.push(OutputElement::Solid(shade));
     }
 }

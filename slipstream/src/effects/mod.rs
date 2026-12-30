@@ -16,5 +16,6 @@ pub(crate) mod saver;
 pub(crate) mod scanlines;
 pub(crate) mod scope;
 pub(crate) mod shader;
+pub(crate) mod spread;
 pub(crate) mod streaks;
 pub(crate) mod tilt;

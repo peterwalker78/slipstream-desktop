@@ -452,7 +452,7 @@ fn awaiting_size(window: &Window) -> bool {
 
 /// Where a window drawn at `rect` goes to stay inside both its `tile` and the tiling `area`:
 /// scaled down evenly (never up) and moved in from any edge it crosses. Rects are x, y, w, h.
-fn fit_within(rect: [f64; 4], tile: [f64; 4], area: [f64; 4]) -> [f64; 4] {
+pub(crate) fn fit_within(rect: [f64; 4], tile: [f64; 4], area: [f64; 4]) -> [f64; 4] {
     let (left, top) = (tile[0].max(area[0]), tile[1].max(area[1]));
     let right = (tile[0] + tile[2]).min(area[0] + area[2]);
     let bottom = (tile[1] + tile[3]).min(area[1] + area[3]);

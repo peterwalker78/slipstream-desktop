@@ -100,8 +100,8 @@ mod zoom;
 
 // The shell's and the effects' modules keep their short paths (`crate::bar`, `crate::rain`).
 use effects::{
-    bullet, deck, fx, ghost, glass, glmatrix, overview, pane, picture, rain, saver, scope, streaks,
-    tilt,
+    bullet, deck, fx, ghost, glass, glmatrix, overview, pane, picture, rain, saver, scope, spread,
+    streaks, tilt,
 };
 use shell::{
     arrange, bar, bar_menu, calendar, card, centre, chips, connect, exit, explorer, flow, history,

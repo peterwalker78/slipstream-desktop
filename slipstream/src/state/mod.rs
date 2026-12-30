@@ -357,6 +357,8 @@ pub struct Slipstream {
     pub swipe: Option<crate::input::swipe::Swipe>,
     /// How far out bullet time's overview is zoomed, 0 to 1, on wall time so it's never slowed.
     pub overview: Tween<1>,
+    /// How far bullet time has spread out the windows of floating workspaces.
+    pub spread: crate::spread::Spread<Window>,
     /// The last labels bullet time used, kept while the same windows are open.
     bullet_labels: Vec<(Target<Window>, String)>,
     /// Whether the pointer was kept from windows when last looked, so a change is noticed.
@@ -667,6 +669,7 @@ impl Slipstream {
             bullet: None,
             swipe: None,
             overview: Tween::at_rest([0.0]),
+            spread: crate::spread::Spread::default(),
             bullet_labels: Vec::new(),
             pointer_was_blocked: false,
             wheel_rest: 0.0,
