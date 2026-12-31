@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A VR headset is no longer used as a monitor.** With a Valve Index plugged in, Slipstream put part of the desktop in the headset. It now leaves alone the headsets Linux knows of, the Index, HTC Vive, Oculus Rift and Windows Mixed Reality ones among them.
+
 ## 1.0.0-rc.8 - 2026-12-31
 
 A release for security and stability before 1.0.0. Several ways an app could bring the desktop down are closed, X11 apps float and resize as they should, bullet time shows every window on a floating workspace, and your own shortcuts can run a command.

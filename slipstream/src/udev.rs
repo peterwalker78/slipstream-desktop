@@ -445,6 +445,10 @@ impl Slipstream {
         let Some(gpu) = self.udev.as_mut().and_then(|udev| udev.gpus.get_mut(&node)) else {
             return;
         };
+        if display_info::is_headset(gpu.manager.device(), connector.handle()) {
+            tracing::info!(output = name, "a VR headset, so it isn't used as a screen");
+            return;
+        }
         let modes = connector.modes();
         let Some(drm_mode) = modes
             .iter()
