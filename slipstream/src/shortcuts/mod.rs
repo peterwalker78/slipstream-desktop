@@ -83,9 +83,19 @@ pub struct Shortcuts {
     /// The card on screen, and the request it answers.
     asking: Option<(Pending, Ask)>,
     waiting: VecDeque<Pending>,
+    /// Requests wait without a card: the screen is locked.
+    hold: bool,
+    /// The apps turned down lately, and when each may ask again.
+    quiet: HashMap<String, f64>,
     /// The person's own shortcuts that work, which no app can be given.
     own: Vec<own::OwnKey>,
 }
+
+/// How long an app that was turned down is turned down without a card, so that one asking over and
+/// over can't keep the keyboard behind a card.
+const QUIET: f64 = 60.0;
+/// The most requests that wait behind a card or the lock.
+const MOST_WAITING: usize = 32;
 
 impl Shortcuts {
     pub fn new(granted: Granted) -> Self {
@@ -237,13 +247,29 @@ impl Shortcuts {
             let _ = pending.reply.try_send(Some(listed));
             return false;
         }
+        if self.quiet.get(&app).is_some_and(|until| now < *until) {
+            tracing::info!(app, "turned down a moment ago: not asking again yet");
+            let _ = pending.reply.try_send(None);
+            return false;
+        }
+        if self.waiting.len() >= MOST_WAITING {
+            let _ = pending.reply.try_send(None);
+            return false;
+        }
         self.waiting.push_back(pending);
+        self.next(now)
+    }
+
+    /// Keeps cards from coming up while the screen is locked, where they couldn't be seen, and
+    /// puts up the first one waiting once it isn't. Returns whether a card has come up.
+    pub fn hold(&mut self, hold: bool, now: f64) -> bool {
+        self.hold = hold;
         self.next(now)
     }
 
     /// Puts up the card for the next request, if none is up.
     fn next(&mut self, now: f64) -> bool {
-        if self.asking.is_some() {
+        if self.asking.is_some() || self.hold {
             return false;
         }
         while let Some(pending) = self.waiting.pop_front() {
@@ -328,6 +354,21 @@ impl Shortcuts {
             Act::Deny => {
                 let gone = self.let_go().map(|(pending, gone)| {
                     tracing::info!("an app's shortcuts were turned down");
+                    let app = self.sessions.get(&pending.session);
+                    let app = app.map(|open| open.app.clone()).unwrap_or_default();
+                    // Everything else it has asked for goes with it.
+                    let sessions = &self.sessions;
+                    self.waiting.retain(|waiting| {
+                        let same = sessions
+                            .get(&waiting.session)
+                            .is_some_and(|open| open.app == app);
+                        if same {
+                            let _ = waiting.reply.try_send(None);
+                        }
+                        !same
+                    });
+                    self.quiet.retain(|_, until| now < *until);
+                    self.quiet.insert(app, now + QUIET);
                     let _ = pending.reply.try_send(None);
                     gone
                 });
@@ -598,6 +639,15 @@ mod tests {
                 .press(Keycode::new(28), CTRL_ALT, Keysym::t, 1)
                 .is_empty()
         );
+        // Asking again straight away gets the same answer without a card, for a while.
+        let (shown, answer) = ask_for(&mut shortcuts, SESSION, vec![wanted("talk", None)]);
+        assert!(!shown && answer.try_recv() == Ok(None));
+        shortcuts.quiet.clear();
+        // Nor does a card come up behind the lock.
+        shortcuts.hold(true, 0.0);
+        let (shown, _) = ask_for(&mut shortcuts, SESSION, vec![wanted("talk", None)]);
+        assert!(!shown && shortcuts.ask().is_none());
+        assert!(shortcuts.hold(false, 9.0));
     }
 
     #[test]

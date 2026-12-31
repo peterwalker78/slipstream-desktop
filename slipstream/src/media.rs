@@ -7,6 +7,7 @@
 //! of seconds, on a thread of its own, for only as long as one of them runs.
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,6 +17,9 @@ use std::{
 };
 
 use smithay::reexports::calloop::channel::Sender;
+use zbus::zvariant::{Type, as_value};
+
+use crate::loose::Loose;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -124,9 +128,7 @@ fn players(connection: &zbus::blocking::Connection) -> zbus::Result<Vec<(String,
         .into_iter()
         .filter(|name| name.starts_with(PREFIX))
         .map(|name| {
-            let status = property(connection, &name, "PlaybackStatus")
-                .and_then(|value| String::try_from(value).ok())
-                .unwrap_or_default();
+            let status = property(connection, &name, "PlaybackStatus").unwrap_or_default();
             (name, status)
         })
         .collect())
@@ -148,8 +150,7 @@ fn run(transport: Transport) -> zbus::Result<Playing> {
     tracing::info!(?transport, "media key sent to a player");
     std::thread::sleep(SETTLE);
     let playing = property(&connection, &player, "PlaybackStatus")
-        .and_then(|value| String::try_from(value).ok())
-        .is_some_and(|status| status == "Playing");
+        .is_some_and(|status: String| status == "Playing");
     let (title, artist) = track(&connection, &player);
     Ok(Playing::Track {
         playing,
@@ -162,22 +163,14 @@ fn track(
     connection: &zbus::blocking::Connection,
     player: &str,
 ) -> (Option<String>, Option<String>) {
-    let metadata = property(connection, player, "Metadata");
-    let (title, artist) = metadata
-        .map(|value| {
-            let map: std::collections::HashMap<String, zbus::zvariant::OwnedValue> =
-                value.try_into().unwrap_or_default();
-            let title = map
-                .get("xesam:title")
-                .and_then(|value| String::try_from(value.clone()).ok());
-            let artist = map
-                .get("xesam:artist")
-                .and_then(|value| Vec::<String>::try_from(value.clone()).ok())
-                .and_then(|artists| artists.into_iter().next());
-            (title, artist)
-        })
-        .unwrap_or_default();
-    (title, artist)
+    let metadata: HashMap<String, Loose> =
+        property(connection, player, "Metadata").unwrap_or_default();
+    let title = metadata.get("xesam:title").and_then(Loose::text);
+    let artist = match metadata.get("xesam:artist") {
+        Some(Loose::Texts(artists)) => artists.first().cloned(),
+        _ => None,
+    };
+    (title.map(String::from), artist)
 }
 
 /// What's playing, as a plugin that needs `media` is told of it.
@@ -281,17 +274,18 @@ impl Drop for Watch {
     }
 }
 
-fn property(
-    connection: &zbus::blocking::Connection,
-    player: &str,
-    name: &str,
-) -> Option<zbus::zvariant::OwnedValue> {
+/// A player's property, if it has one of that name and of the type asked for.
+fn property<T>(connection: &zbus::blocking::Connection, player: &str, name: &str) -> Option<T>
+where
+    T: serde::de::DeserializeOwned + Type,
+{
     connection
         .call_method(Some(player), PATH, Some(PROPERTIES), "Get", &(PLAYER, name))
         .ok()?
         .body()
-        .deserialize()
+        .deserialize::<as_value::Deserialize<T>>()
         .ok()
+        .map(|value| value.0)
 }
 
 #[cfg(test)]

@@ -813,11 +813,22 @@ impl Manifest {
             add(What::Sound, "Plays sounds".into(), Care::Safe);
         }
         if self.needs(Need::Open) {
-            add(
-                What::Links,
-                "Opens links in your browser".into(),
-                Care::Safe,
-            );
+            // The address is the plugin's to write, so it can carry what the plugin has seen.
+            if self.sees_yours() {
+                add(
+                    What::Links,
+                    "Opens links in your browser, so what it sees could leave this computer when \
+                     you press one"
+                        .into(),
+                    Care::Thought,
+                );
+            } else {
+                add(
+                    What::Links,
+                    "Opens links in your browser".into(),
+                    Care::Safe,
+                );
+            }
         }
         if can.is_empty() {
             can.push(Ability {
@@ -1701,6 +1712,8 @@ mod tests {
                 "{sees}: {online:?}"
             );
         }
+        // A link it writes can carry what it sees too.
+        assert_eq!(can("\"open\", \"media\"", "")[1].2, Care::Thought);
         let online = can("\"write\", \"network\"", "write = [\"$HOME/Notes\"]\n");
         assert_eq!(
             online[1].1,

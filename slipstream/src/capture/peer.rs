@@ -114,6 +114,22 @@ pub fn unsandboxed_peer(stream: &UnixStream) -> Option<Peer> {
     })
 }
 
+/// Whether process `pid` is certainly in no sandbox, by the same marks as `unsandboxed_peer`.
+pub fn unsandboxed_pid(pid: u32) -> bool {
+    use rustix::fs::{Mode, OFlags};
+    let (Some(pidfd), Ok(number)) = (pidfd_open(pid), i32::try_from(pid)) else {
+        return false;
+    };
+    let root = rustix::fs::open(
+        format!("/proc/{pid}/root"),
+        OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    );
+    root.is_ok_and(|root| root_is_unsandboxed(&root))
+        && confined_by_lsm(Path::new("/proc"), number) == Some(false)
+        && still_running(&pidfd)
+}
+
 /// Whether a process's root directory definitely has no `.flatpak-info`, nor a plugin sandbox's
 /// marker. A file, a directory or
 /// a link of that name is there, and a root that can't be looked in is unknowable: either way,

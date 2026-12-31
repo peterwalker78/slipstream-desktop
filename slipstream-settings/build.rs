@@ -132,6 +132,7 @@ const PARTS: &[(&str, &[&str])] = &[
             "shell/tray_menu",
             "tray",
             "notify",
+            "loose",
             "shell/notices",
             "alert",
             "shell/osd",

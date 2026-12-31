@@ -705,6 +705,7 @@ pub fn program(plugin: &Plugin, state: &Path, args: &[&str]) -> Result<Command, 
         command.envs(sandbox::environment(manifest, &session));
         command
     };
+    crate::launch::own_limits(&mut command);
     command
         .args(&exec[1..])
         .args(args)

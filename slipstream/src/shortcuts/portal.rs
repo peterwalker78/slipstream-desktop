@@ -107,16 +107,30 @@ pub fn listed(list: &[Listed]) -> Shortcuts {
         .collect()
 }
 
+/// The most shortcuts one request can ask for, and the longest ID and description kept: more than
+/// any app needs, and little enough to draw.
+const MOST_WANTED: usize = 100;
+const ID_BYTES: usize = 255;
+const DESCRIPTION_CHARS: usize = 200;
+
 /// The list as the app sends it. An id given twice is asked about once.
 pub fn wanted(shortcuts: Shortcuts) -> Vec<Wanted> {
     let mut wanted: Vec<Wanted> = Vec::new();
     for (id, options) in shortcuts {
-        if id.is_empty() || wanted.iter().any(|w| w.id == id) {
+        if wanted.len() == MOST_WANTED {
+            break;
+        }
+        if id.is_empty() || id.len() > ID_BYTES || wanted.iter().any(|w| w.id == id) {
             continue;
         }
         wanted.push(Wanted {
-            description: string(&options, "description").unwrap_or_default(),
-            preferred: string(&options, "preferred_trigger").filter(|t| !t.is_empty()),
+            description: string(&options, "description")
+                .unwrap_or_default()
+                .chars()
+                .take(DESCRIPTION_CHARS)
+                .collect(),
+            preferred: string(&options, "preferred_trigger")
+                .filter(|t| !t.is_empty() && t.len() <= ID_BYTES),
             id,
         });
     }

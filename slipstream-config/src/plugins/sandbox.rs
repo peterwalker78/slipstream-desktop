@@ -38,7 +38,7 @@ pub fn bwrap() -> Result<&'static Path, &'static str> {
                 .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
                 .unwrap_or_default();
             match version(&said) {
-                Some(found) if found < (0, 8) => Err(OLD_BWRAP),
+                Some(found) if found < (0, 10) => Err(OLD_BWRAP),
                 _ => Ok(bwrap),
             }
         })
@@ -66,7 +66,7 @@ pub const MARKER: &str = ".slipstream-plugin";
 /// Why a plugin that runs in the sandbox can't run here, when it can't.
 pub const NO_BWRAP: &str = "It runs in a sandbox, which needs bubblewrap (bwrap), and that isn't \
                             installed";
-pub const OLD_BWRAP: &str = "It runs in a sandbox, which needs bubblewrap 0.8 or newer, and this \
+pub const OLD_BWRAP: &str = "It runs in a sandbox, which needs bubblewrap 0.10 or newer, and this \
                              one is older";
 
 /// The person's session, as far as the sandbox takes from it.
@@ -99,6 +99,9 @@ impl Session {
         }
     }
 }
+
+/// The most each folder a plugin has in memory can hold, in bytes.
+const MOST_IN_MEMORY: &str = "134217728";
 
 /// The folders of the system's own a program needs to run, read-only.
 const SYSTEM: &[&str] = &["/usr", "/etc", "/opt"];
@@ -164,12 +167,20 @@ pub fn args(
         "--dev".as_ref(),
         "/dev".as_ref(),
     ]);
-    add(&[
-        "--tmpfs".as_ref(),
-        "/tmp".as_ref(),
-        "--tmpfs".as_ref(),
-        "/run".as_ref(),
-    ]);
+    // Each is kept in memory, which without a size a plugin could fill.
+    let mut memory = |folder: &std::ffi::OsStr| {
+        add(&[
+            "--size".as_ref(),
+            MOST_IN_MEMORY.as_ref(),
+            "--tmpfs".as_ref(),
+            folder,
+        ]);
+    };
+    memory("/tmp".as_ref());
+    memory("/run".as_ref());
+    if session.home.is_absolute() && session.home != Path::new("/") {
+        memory(session.home.as_os_str());
+    }
     // The hardware's own state, read-only: batteries, temperatures, fans and devices.
     if manifest.needs(Need::System) {
         add(&["--ro-bind-try".as_ref(), "/sys".as_ref(), "/sys".as_ref()]);
@@ -179,9 +190,6 @@ pub fn args(
         for folder in ["/run/systemd/resolve", "/run/NetworkManager"] {
             add(&["--ro-bind-try".as_ref(), folder.as_ref(), folder.as_ref()]);
         }
-    }
-    if session.home.is_absolute() && session.home != Path::new("/") {
-        add(&["--tmpfs".as_ref(), session.home.as_os_str()]);
     }
     if manifest.needs(Need::Windows)
         && let (Some(runtime), Some(socket)) = (&session.runtime, session.wayland_socket())
@@ -311,7 +319,7 @@ mod tests {
     fn bubblewrap_s_version_is_read_from_what_it_says() {
         assert_eq!(version("bubblewrap 0.12.0\n"), Some((0, 12)));
         assert_eq!(version("bubblewrap 0.6.1"), Some((0, 6)));
-        assert!(version("bubblewrap 0.6.1").unwrap() < (0, 8));
+        assert!(version("bubblewrap 0.8.0").unwrap() < (0, 10));
         assert_eq!(version(""), None);
     }
 

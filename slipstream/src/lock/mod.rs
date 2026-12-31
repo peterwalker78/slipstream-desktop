@@ -612,6 +612,7 @@ impl Slipstream {
         let now = self.wall();
         self.lock = Some(Lock::new(remembered, now, self.clock.reduced_motion));
         self.unlocking = None;
+        self.shortcuts.hold(true, now);
         // A core dump taken while the password is in memory would hold it.
         // SAFETY: prctl with PR_SET_DUMPABLE and a plain integer.
         unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0) };
@@ -651,6 +652,7 @@ impl Slipstream {
         let now = self.wall();
         let facts = self.lock_facts();
         self.unlocking = Some(lock.leave(&facts, now));
+        self.shortcuts.hold(false, now);
         HELD.store(false, Ordering::Relaxed);
         // SAFETY: prctl with PR_SET_DUMPABLE and a plain integer.
         unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 1) };

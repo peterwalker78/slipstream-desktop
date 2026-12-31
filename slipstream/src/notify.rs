@@ -11,7 +11,7 @@
 //! window is above, names that terminal's process with the `sender-pid` hint instead.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     os::{fd::AsFd, unix::fs::MetadataExt},
     path::Path,
     sync::{
@@ -21,14 +21,12 @@ use std::{
 };
 
 use smithay::reexports::calloop::channel::Sender;
-use zbus::{
-    interface,
-    message::Header,
-    names::BusName,
-    zvariant::{OwnedValue, Value},
-};
+use zbus::{interface, message::Header, names::BusName};
 
-use crate::alert::{self, Sound};
+use crate::{
+    alert::{self, Sound},
+    loose::Loose,
+};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -105,6 +103,47 @@ pub enum Reason {
 
 struct Server {
     events: Mutex<Sender<Event>>,
+    posted: Mutex<Posted>,
+}
+
+/// The notifications sandboxed programs sent lately, by the sender's name on the bus. IDs are
+/// easily guessed, and a program in a sandbox may only replace or close its own: with another
+/// app's, it could put its words in that app's place. Programs outside one may use any, as a
+/// script that sends each update with a new `notify-send` has to.
+#[derive(Default)]
+struct Posted(VecDeque<(String, u32)>);
+
+impl Posted {
+    /// How many are remembered. One older than that is simply no longer its sender's to change.
+    const MOST: usize = 512;
+
+    fn owns(&self, sender: &str, id: u32) -> bool {
+        self.0
+            .iter()
+            .any(|(by, posted)| *posted == id && by == sender)
+    }
+
+    /// The ID a sandboxed `sender`'s notification gets when it asks to replace `asked`.
+    fn id(&mut self, sender: &str, asked: u32) -> u32 {
+        if asked != 0 && self.owns(sender, asked) {
+            return asked;
+        }
+        let id = next_id();
+        self.0.push_back((sender.to_string(), id));
+        if self.0.len() > Self::MOST {
+            self.0.pop_front();
+        }
+        id
+    }
+}
+
+/// The sender's name on the bus when it is in a sandbox, or can't be shown not to be in one;
+/// `lineage` is its process and that one's ancestors.
+fn sandboxed(header: &Header<'_>, lineage: &[u32]) -> Option<String> {
+    let free = lineage
+        .first()
+        .is_some_and(|pid| crate::capture::unsandboxed_pid(*pid));
+    (!free).then(|| header.sender().map(ToString::to_string).unwrap_or_default())
 }
 
 impl Server {
@@ -133,26 +172,17 @@ impl Server {
         summary: String,
         body: String,
         actions: Vec<String>,
-        hints: HashMap<String, OwnedValue>,
+        hints: HashMap<String, Loose>,
         expire_timeout: i32,
     ) -> u32 {
-        let id = if replaces_id != 0 {
-            replaces_id
-        } else {
-            next_id()
+        let sender = origin(connection, &header).await;
+        let id = match sandboxed(&header, &sender) {
+            Some(name) => self.posted.lock().unwrap().id(&name, replaces_id),
+            None if replaces_id != 0 => replaces_id,
+            None => next_id(),
         };
-        let text = |key: &str| {
-            hints
-                .get(key)
-                .and_then(|value| <&str>::try_from(&**value).ok())
-                .map(str::to_string)
-        };
-        let flag = |key: &str| {
-            hints
-                .get(key)
-                .and_then(|value| bool::try_from(&**value).ok())
-                .unwrap_or(false)
-        };
+        let text = |key: &str| hints.get(key).and_then(Loose::text).map(str::to_string);
+        let flag = |key: &str| hints.get(key) == Some(&Loose::Flag(true));
         let incoming = Incoming {
             id,
             app_name: cut(app_name, NAME_CHARS),
@@ -180,10 +210,10 @@ impl Server {
                 .or_else(|| text("sound-name").map(Sound::Name)),
             suppress_sound: flag("suppress-sound"),
             origin: joined(
-                origin(connection, &header).await,
+                sender,
                 hints
                     .get("sender-pid")
-                    .and_then(|value| pid_hint(value))
+                    .and_then(pid_hint)
                     .map(|pid| named(Path::new("/proc"), pid))
                     .unwrap_or_default(),
             ),
@@ -193,7 +223,18 @@ impl Server {
         id
     }
 
-    async fn close_notification(&self, id: u32) {
+    async fn close_notification(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        id: u32,
+    ) {
+        let sender = origin(connection, &header).await;
+        if let Some(name) = sandboxed(&header, &sender)
+            && !self.posted.lock().unwrap().owns(&name, id)
+        {
+            return;
+        }
         self.send(Event::Close(id));
     }
 
@@ -213,6 +254,7 @@ pub fn serve(events: Sender<Event>) {
     std::thread::spawn(move || {
         let server = Server {
             events: Mutex::new(events),
+            posted: Mutex::default(),
         };
         let connection = zbus::blocking::connection::Builder::session()
             .and_then(|builder| builder.name(NAME))
@@ -272,14 +314,8 @@ pub(crate) async fn origin(connection: &zbus::Connection, header: &Header<'_>) -
 
 /// The pid in a `sender-pid` hint. libnotify sends it as a 64-bit integer; other senders pick
 /// their own width, so any integer that could be a process other than init is taken.
-fn pid_hint(value: &Value) -> Option<u32> {
-    let pid = match value {
-        Value::I64(pid) => u32::try_from(*pid).ok(),
-        Value::U64(pid) => u32::try_from(*pid).ok(),
-        Value::I32(pid) => u32::try_from(*pid).ok(),
-        Value::U32(pid) => Some(*pid),
-        _ => None,
-    }?;
+fn pid_hint(value: &Loose) -> Option<u32> {
+    let pid = u32::try_from(value.number()?).ok()?;
     (pid > 1).then_some(pid)
 }
 
@@ -429,37 +465,12 @@ fn has_default(actions: &[String]) -> bool {
     actions.iter().step_by(2).any(|action| action == "default")
 }
 
-/// The `image-data` hint, `(iiibiiay)`: width, height, bytes per row, alpha, bits per sample,
-/// channels, and the pixels.
-fn image(value: &OwnedValue) -> Option<Image> {
-    // Read in place: the pixels arrive as one value per byte, and copying them all before the
-    // size is checked would let a single notification take gigabytes.
-    let Value::Structure(image) = &**value else {
+/// The `image-data` hint's picture.
+fn image(value: &Loose) -> Option<Image> {
+    let Loose::Picture((width, height, rowstride, _alpha, bits, channels, data)) = value else {
         return None;
     };
-    let [
-        width,
-        height,
-        rowstride,
-        _alpha,
-        bits,
-        channels,
-        Value::Array(data),
-    ] = image.fields()
-    else {
-        return None;
-    };
-    let int = |value: &Value| i32::try_from(value).ok();
-    let (width, height, rowstride) = (int(width)?, int(height)?, int(rowstride)?);
-    let (bits, channels) = (int(bits)?, int(channels)?);
-    let needed = needed(width, height, rowstride, bits, channels)?;
-    let data: Vec<u8> = data
-        .inner()
-        .get(..needed)?
-        .iter()
-        .map(|byte| u8::try_from(byte).ok())
-        .collect::<Option<_>>()?;
-    decode(width, height, rowstride, bits, channels, &data)
+    decode(*width, *height, *rowstride, *bits, *channels, data)
 }
 
 /// How many bytes a picture of this shape takes, for one that adds up and is no bigger than an
@@ -516,15 +527,10 @@ fn decode(
 
 /// The `urgency` hint: 0 low, 1 normal, 2 critical. The spec says a byte, but some apps send an
 /// `i` or a `u`, and a critical notification mustn't be missed for that. Anything else is normal.
-fn urgency(value: Option<&OwnedValue>) -> u8 {
-    let Some(value) = value.map(|value| &**value) else {
-        return 1;
-    };
-    let level = u8::try_from(value)
-        .map(i64::from)
-        .or_else(|_| i32::try_from(value).map(i64::from))
-        .or_else(|_| u32::try_from(value).map(i64::from));
-    level.map_or(1, |level| level.clamp(0, 2) as u8)
+fn urgency(value: Option<&Loose>) -> u8 {
+    value
+        .and_then(Loose::number)
+        .map_or(1, |level| level.clamp(0, 2) as u8)
 }
 
 /// Plain text from a summary or body. Slipstream doesn't offer markup, but some apps send it
@@ -676,18 +682,15 @@ mod tests {
 
     #[test]
     fn urgency_as_i32_is_critical() {
-        let value = |v: Value<'static>| OwnedValue::try_from(v).unwrap();
-        assert_eq!(urgency(Some(&value(Value::from(2u8)))), 2);
-        assert_eq!(urgency(Some(&value(Value::from(2i32)))), 2);
-        assert_eq!(urgency(Some(&value(Value::from(2u32)))), 2);
-        assert_eq!(urgency(Some(&value(Value::from(0i32)))), 0);
+        assert_eq!(urgency(Some(&Loose::Number(2))), 2);
+        assert_eq!(urgency(Some(&Loose::Number(0))), 0);
         assert_eq!(
-            urgency(Some(&value(Value::from(7i32)))),
+            urgency(Some(&Loose::Number(7))),
             2,
             "past critical is critical"
         );
-        assert_eq!(urgency(Some(&value(Value::from(-3i32)))), 0);
-        assert_eq!(urgency(Some(&value(Value::from("high")))), 1);
+        assert_eq!(urgency(Some(&Loose::Number(-3))), 0);
+        assert_eq!(urgency(Some(&Loose::Text("high".into()))), 1);
         assert_eq!(urgency(None), 1);
     }
 
@@ -744,27 +747,41 @@ mod tests {
 
     #[test]
     fn a_sender_pid_hint_is_read_at_any_integer_width() {
-        assert_eq!(pid_hint(&Value::I64(4242)), Some(4242));
-        assert_eq!(pid_hint(&Value::U64(4242)), Some(4242));
-        assert_eq!(pid_hint(&Value::I32(4242)), Some(4242));
-        assert_eq!(pid_hint(&Value::U32(4242)), Some(4242));
-        assert_eq!(pid_hint(&Value::I64(-5)), None, "not a process");
-        assert_eq!(pid_hint(&Value::I64(1)), None, "init is never a window's");
-        assert_eq!(pid_hint(&Value::I64(1 << 40)), None, "too large for a pid");
-        assert_eq!(pid_hint(&Value::from("4242")), None, "text isn't a pid");
+        assert_eq!(pid_hint(&Loose::Number(4242)), Some(4242));
+        assert_eq!(pid_hint(&Loose::Number(-5)), None, "not a process");
+        assert_eq!(
+            pid_hint(&Loose::Number(1)),
+            None,
+            "init is never a window's"
+        );
+        assert_eq!(
+            pid_hint(&Loose::Number(1 << 40)),
+            None,
+            "too large for a pid"
+        );
+        assert_eq!(
+            pid_hint(&Loose::Text("4242".into())),
+            None,
+            "text isn't a pid"
+        );
     }
 
-    /// An `image-data` hint as it comes off the bus.
-    fn hint(width: i32, height: i32, stride: i32, channels: i32, data: Vec<u8>) -> OwnedValue {
-        let alpha = channels == 4;
-        OwnedValue::try_from(Value::from((
-            width, height, stride, alpha, 8i32, channels, data,
-        )))
-        .unwrap()
+    /// An `image-data` hint.
+    fn hint(width: i32, height: i32, stride: i32, channels: i32, data: Vec<u8>) -> Loose {
+        Loose::Picture((width, height, stride, channels == 4, 8, channels, data))
     }
 
     #[test]
-    fn image_data_from_a_real_variant() {
+    fn a_sandboxed_program_replaces_only_its_own() {
+        let mut posted = Posted::default();
+        let mine = posted.id(":1.5", 0);
+        assert_eq!(posted.id(":1.5", mine), mine);
+        assert_ne!(posted.id(":1.6", mine), mine);
+        assert!(!posted.owns(":1.6", mine) && !posted.owns(":1.5", mine + 1));
+    }
+
+    #[test]
+    fn image_data_becomes_a_picture() {
         let rgb = vec![
             255, 0, 0, 0, 255, 0, 9, 9, //
             0, 0, 255, 1, 2, 3, 9, 9,

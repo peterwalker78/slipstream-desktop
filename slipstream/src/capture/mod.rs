@@ -30,7 +30,7 @@
 
 mod peer;
 
-pub use peer::{Peer, pidfd_open, still_running, unsandboxed_peer};
+pub use peer::{Peer, pidfd_open, still_running, unsandboxed_peer, unsandboxed_pid};
 #[cfg(test)]
 pub use peer::{this_process_is_unconfined, with_a_client_that_has_gone};
 

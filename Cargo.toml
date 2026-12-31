@@ -11,11 +11,13 @@ rust-version = "1.92"
 
 [workspace.dependencies]
 # Pinned: crates.io's last release (0.7.0) is from June 2025. Upgrade on purpose, between phases.
-smithay = { git = "https://github.com/Smithay/smithay", rev = "24647fc8d00131eb7f388efed26e35ea316b0018", default-features = false }
+# The fork is Smithay's own 24647fc8 with six of its later fixes on top (each commit names the one
+# it was picked from), and goes once the pin moves past them.
+smithay = { git = "https://github.com/peterwalker78/smithay", rev = "eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28", default-features = false }
 # Connector scanning and EDID names, from the same Smithay commit.
 # Its screen scanner only: a screen's EDID is read in `display_info.rs`, against libdisplay-info
 # 0.4, which builds with the library's 0.1 to 0.4 as each distribution has it.
-smithay-drm-extras = { git = "https://github.com/Smithay/smithay", rev = "24647fc8d00131eb7f388efed26e35ea316b0018", default-features = false }
+smithay-drm-extras = { git = "https://github.com/peterwalker78/smithay", rev = "eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28", default-features = false }
 libdisplay-info = "0.4"
 # A reply the bus thread waits on while the main loop asks the person. zbus already uses it.
 async-channel = "2.5"

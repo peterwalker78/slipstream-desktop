@@ -638,7 +638,48 @@ pub fn dies_with_us(command: &mut Command) {
     }
 }
 
-/// A `Command` whose child starts with no signals blocked, pointed at Slipstream's display.
+/// How many files Slipstream may have open: each connected program holds some, and a login's usual
+/// limit is few enough for one program to use up.
+const FILES: libc::rlim_t = 65_536;
+static INHERITED: OnceLock<libc::rlimit> = OnceLock::new();
+
+/// Raises how many files Slipstream may have open, as far as the system lets it. What it starts
+/// gets the limit it was given itself (`own_limits`): some older programs can't cope with a
+/// file numbered past 1024.
+pub fn raise_file_limit() {
+    // SAFETY: `getrlimit` and `setrlimit` read and write one plain struct.
+    unsafe {
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+            return;
+        }
+        let raised = libc::rlimit {
+            rlim_cur: FILES.min(limit.rlim_max).max(limit.rlim_cur),
+            ..limit
+        };
+        if libc::setrlimit(libc::RLIMIT_NOFILE, &raised) == 0 {
+            let _ = INHERITED.set(limit);
+        }
+    }
+}
+
+/// Starts `command`'s process with the limits Slipstream was given, not the ones it raised.
+pub fn own_limits(command: &mut Command) {
+    let Some(limit) = INHERITED.get().copied() else {
+        return;
+    };
+    // SAFETY: `setrlimit` is one system call on a plain struct, moved in.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+/// A `Command` whose child starts with no signals blocked and the limits Slipstream was given, pointed at Slipstream's display.
 /// Every program Slipstream runs goes through here.
 ///
 /// The SIGTERM watch in `main.rs` blocks SIGTERM for the whole compositor, and a blocked signal
@@ -658,6 +699,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
             Ok(())
         });
     }
+    own_limits(&mut command);
     point_at_desktop(&mut command);
     command
 }

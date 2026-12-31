@@ -55,6 +55,7 @@ mod live;
 mod lock;
 mod logind;
 mod look;
+mod loose;
 mod media;
 mod motion;
 mod nightlight;
@@ -211,6 +212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         watch_for_sigterm(&event_loop);
     }
 
+    launch::raise_file_limit();
     let display: Display<Slipstream> = Display::new()?;
 
     let mut state = Slipstream::new(&mut event_loop, display);

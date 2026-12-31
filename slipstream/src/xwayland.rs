@@ -130,7 +130,8 @@ impl XwmHandler for Slipstream {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
         self.xwm
             .as_mut()
-            .expect("X11 events only arrive while the window manager runs")
+            .or(self.gone_xwm.as_mut())
+            .expect("X11 events only arrive once a window manager has run")
     }
 
     fn new_window(&mut self, _xwm: XwmId, _surface: X11Surface) {}
@@ -413,7 +414,7 @@ impl XwmHandler for Slipstream {
 
     fn disconnected(&mut self, _xwm: XwmId) {
         tracing::warn!("XWayland's window manager disconnected");
-        self.xwm = None;
+        self.gone_xwm = self.xwm.take();
     }
 }
 

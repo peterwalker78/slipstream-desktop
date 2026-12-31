@@ -5,7 +5,10 @@ use std::{
     collections::HashMap,
     ffi::OsString,
     os::unix::net::UnixStream,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use smithay::{
@@ -203,6 +206,8 @@ pub struct Slipstream {
     pub udev: Option<UdevData>,
     /// The X11 window manager, once XWayland is up.
     pub xwm: Option<X11Wm>,
+    /// The last one once its connection has gone: XWayland's own surfaces can still ask for it.
+    pub gone_xwm: Option<X11Wm>,
     /// An X11 window waiting for its Wayland surface before it can take keyboard focus.
     pub pending_focus: Option<Window>,
     /// Windows, most recently focused first, for Alt+Tab.
@@ -591,6 +596,7 @@ impl Slipstream {
             session: false,
             udev: None,
             xwm: None,
+            gone_xwm: None,
             pending_focus: None,
             focus_history: Vec::new(),
             switcher: None,
@@ -804,7 +810,19 @@ impl Slipstream {
 
         loop_handle
             .insert_source(listening_socket, move |client_stream, _, state| {
-                let data = ClientState::for_connection(&client_stream);
+                // No desktop has this many programs open: one making connections without end is
+                // refused before it uses up what everything else needs.
+                let Some(place) = ClientPlace::take() else {
+                    static SAID: std::sync::Once = std::sync::Once::new();
+                    SAID.call_once(|| {
+                        tracing::warn!("too many programs are connected: turning more away");
+                    });
+                    return;
+                };
+                let data = ClientState {
+                    _place: Some(place),
+                    ..ClientState::for_connection(&client_stream)
+                };
                 // A client that can't be taken on (out of file descriptors, say) is turned away;
                 // the desktop carries on for everyone else.
                 if let Err(err) = state
@@ -1216,6 +1234,28 @@ pub struct ClientState {
     /// the program Slipstream would start for it: while it holds the keys to change one, even the
     /// keys that work whatever holds the keyboard reach it, so they can be chosen.
     pub own_settings: bool,
+    /// Its place among the clients connected, given up when it goes.
+    pub _place: Option<ClientPlace>,
+}
+
+/// The most clients connected at once.
+const CLIENTS: usize = 1024;
+static CONNECTED: AtomicUsize = AtomicUsize::new(0);
+
+/// One of the `CLIENTS` places, until it is dropped.
+pub struct ClientPlace(());
+
+impl ClientPlace {
+    fn take() -> Option<Self> {
+        let place = Self(());
+        (CONNECTED.fetch_add(1, Ordering::Relaxed) < CLIENTS).then_some(place)
+    }
+}
+
+impl Drop for ClientPlace {
+    fn drop(&mut self) {
+        CONNECTED.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl ClientState {
