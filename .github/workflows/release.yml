@@ -20,17 +20,14 @@ concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  release:
+  # Runs the build scripts of every crate, so it holds nothing worth taking: the signing key and
+  # the right to change the release are the next job's.
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
     # The oldest system the download supports: its libraries are old enough for newer ones too.
     container: docker.io/library/debian:13
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Install toolchain and libraries
         env:
@@ -40,7 +37,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git build-essential clang \
             mold pkg-config meson ninja-build hwdata libxkbcommon-dev libwayland-dev libsystemd-dev \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev libegl-dev libpixman-1-dev \
-            libgtk-4-dev gh tar gzip xz-utils openssh-client
+            libgtk-4-dev tar gzip xz-utils
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
 
@@ -76,6 +73,32 @@ jobs:
           name: source
           path: dist/slipstream-desktop-*.tar.xz
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  # Signs what was built and puts it on the release. Nothing it runs came from a crate.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
       - name: Say where it was built, verifiably
         uses: actions/attest-build-provenance@v4
         with:
@@ -102,7 +125,6 @@ jobs:
 
       - name: Attach to the release
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             version=${TAG#v}
             awk -v v="$version" '
