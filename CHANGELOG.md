@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.8 - 2026-12-31
+
+Security fixes, bullet time that shows every window on a floating workspace, X11 apps that float and resize as they should, and shortcuts of your own that run a command.
+
+**Upgrading:** this one closes ways another app could crash Slipstream or cut it off, so it's worth having soon. A package comes with your next system update. Otherwise run the install command again, and it installs over the old one. Your settings carry over as they are, and the new version starts when you next log in.
 
 - **Security: another program can no longer cut Slipstream off from D-Bus or use up its memory.** One specially made message, from any program allowed to talk to Slipstream, could stop it hearing from apps until you next logged in, so notifications and tray icons, for example, would stop working. These were flaws in zbus, the library Slipstream uses for D-Bus, and its companion zvariant, fixed in 5.19.2 and 5.15.2 (RUSTSEC-2026-0724, -0740 and -0741).
 - **Security: an app can no longer crash the desktop with a malformed request.** Three requests an app could make, each invalid or far more than any real app sends, ended the whole session: resizing shared memory to nothing, stacking part of a window on itself, and opening connections without end. Each now affects only the app that sent it. These come from fixes in Smithay, the library Slipstream is built on, with limits of Slipstream's own.
