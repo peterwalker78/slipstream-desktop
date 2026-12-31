@@ -2,21 +2,37 @@
 
 ## 1.0.0-rc.8 - 2026-12-31
 
-Security fixes, bullet time that shows every window on a floating workspace, X11 apps that float and resize as they should, and shortcuts of your own that run a command.
+A release for security and stability before 1.0.0. Several ways an app could bring the desktop down are closed, X11 apps float and resize as they should, bullet time shows every window on a floating workspace, and your own shortcuts can run a command.
 
 **Upgrading:** this one closes ways another app could crash Slipstream or cut it off, so it's worth having soon. A package comes with your next system update. Otherwise run the install command again, and it installs over the old one. Your settings carry over as they are, and the new version starts when you next log in.
 
-- **Security: another program can no longer cut Slipstream off from D-Bus or use up its memory.** One specially made message, from any program allowed to talk to Slipstream, could stop it hearing from apps until you next logged in, so notifications and tray icons, for example, would stop working. These were flaws in zbus, the library Slipstream uses for D-Bus, and its companion zvariant, fixed in 5.19.2 and 5.15.2 (RUSTSEC-2026-0724, -0740 and -0741).
-- **Security: an app can no longer crash the desktop with a malformed request.** Three requests an app could make, each invalid or far more than any real app sends, ended the whole session: resizing shared memory to nothing, stacking part of a window on itself, and opening connections without end. Each now affects only the app that sent it. These come from fixes in Smithay, the library Slipstream is built on, with limits of Slipstream's own.
-- **Security: a plugin that sees something of yours and can open links is now marked “Worth a thought”,** not “Safe”, in Settings › Plugins. The plugin writes the address, so a link you press could carry what it saw. Plugins are also held to 128 MB in each of their temporary folders, and need bubblewrap 0.10 or newer, which every supported distribution has.
-- **Security: a sandboxed app can only replace or close its own notifications,** not another app's.
+### Security
+
+- **Another program can no longer cut Slipstream off from D-Bus or use up its memory.** One specially made message, from any program allowed to talk to Slipstream, could stop it hearing from apps until you next logged in, so notifications and tray icons, for example, would stop working. These were flaws in zbus, the library Slipstream uses for D-Bus, and its companion zvariant, fixed in 5.19.2 and 5.15.2 (RUSTSEC-2026-0724, -0740 and -0741).
+- **Three ways an app could crash the desktop are closed.** Resizing shared memory to nothing, stacking part of a window on itself, or opening connections without end each ended the whole session, though no real app does any of them. The first two now disconnect only the app that asked, and connections past a limit well beyond everyday use are turned away. The fixes are from Smithay, the library Slipstream is built on, and the limit is Slipstream's own.
+- **An app's pointer can't write outside its memory.** The picture an app sets for the pointer could be copied past the end of the space kept for it on the graphics card. This is Smithay's fix too.
+- **A plugin that sees something of yours and can open links is now marked “Worth a thought”,** not “Safe”, in Settings › Plugins. The plugin writes the address, so a link you press could carry what it saw. Plugins are also held to 128 MB in each of their temporary folders, and need bubblewrap 0.10 or newer, which every supported distribution has.
+- **A sandboxed app can only replace or close its own notifications,** not another app's.
+
+### Stability
+
+- **A graphics driver that won't take the pointer no longer ends the session.** Slipstream draws the pointer itself instead.
+- **X11 support stopping doesn't take the desktop with it.** If Xwayland, which X11 apps run on, closed at the wrong moment, Slipstream could have closed too.
+- **A window that changes the kind of picture it draws is shown as it should be,** where the new picture could be read as the old kind.
+- **Many apps at once have room.** Slipstream asks the system for more open files than a login usually gets, which each app takes some of. The apps it starts still get the usual limit.
 - **A notification with a picture takes a small fraction of the memory it did** while it arrives.
 - **An app that you turn down for shortcuts can't ask again straight away.** Its next request in the following minute is turned down without a card, a request made while the screen is locked waits until you're back, and an app can ask for at most 100 shortcuts at once.
-- **Bullet time (Super+Tab) shows every window on a floating workspace.** A window hidden behind another stayed hidden, and their letters piled up in the same spot. Overlapping windows now spread out as the view zooms out, each with its letter in the middle, and go back where they were as you leave. The arrow keys reach them too, and the ring goes round a window's title bar instead of through it.
+
+### Fixed
+
 - **Plugging in a monitor with the lid already shut uses the monitor on its own.** A laptop closed while unplugged, then connected to a monitor or hub without opening it, treated the monitor as a second screen and kept half the desktop on the panel under the lid. Your workspace now moves to the monitor straight away, as it does when you shut the lid with the monitor connected.
+- **Bullet time (Super+Tab) shows every window on a floating workspace.** A window hidden behind another stayed hidden, and their letters piled up in the same spot. Overlapping windows now spread out as the view zooms out, each with its letter in the middle, and go back where they were as you leave. The arrow keys reach them too, and the ring goes round a window's title bar instead of through it.
 - **ONLYOFFICE no longer shrinks to nothing when it floats.** X11 apps that draw their own shadow lost its width again every time their window was placed, until there was no window left to see. They keep their size now, and fill their tile when tiled.
 - **Resizing a floating X11 app with the mouse is steady.** A slow app such as ONLYOFFICE was sent sizes faster than it could draw them and squashed to fit until it caught up. It's now sent the next size once it has drawn the last, and is never squashed under the pointer.
 - **The pointer changes shape over X11 apps.** It kept the shape it had when it entered the window, so there were no resize arrows at the edges of ONLYOFFICE, for example, and nothing to show where to take hold.
+
+### New
+
 - **Your own shortcuts can run a command.** In Settings › Shortcuts, choose **Run a command…** instead of an app, type the command, then press the keys, as GNOME's and KDE's custom shortcuts do. It runs as your terminal's shell would, so `$EDITOR ~/notes.md` works. Thanks to realroot2185 for asking.
 - **The music in Slipstream's hidden easter egg is now under CC BY 4.0,** so it can be shared, changed and used commercially with credit to REKLAW, and Slipstream can go into distributions that take only freely reusable files.
 
