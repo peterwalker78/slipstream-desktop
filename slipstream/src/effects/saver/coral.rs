@@ -466,45 +466,22 @@ impl Variation for Coral {
 mod tests {
     use super::*;
     use crate::saver::{
-        Readings, layout,
-        tests::{at_home, drawn},
+        layout,
+        tests::{Playing, at_home, drawn},
     };
 
-    /// Steps a coral through a turn as the saver would and counts, in the frame last drawn
-    /// before each of `at`, the letters at home and the cells drawn.
-    fn grown(at: &[f64]) -> (Vec<(usize, usize)>, Layout) {
-        let layout = layout(1280, 800).unwrap();
-        let mut coral = Coral::default();
-        coral.reset(&layout, 7);
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let readings = Readings::default();
-        let mut elapsed = 0.0;
-        let mut counts = Vec::new();
-        while counts.len() < at.len() {
-            grid.blank(layout.cols, layout.rows);
-            coral.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed,
-                    dt: 1.0 / HZ as f32,
-                    still: false,
-                    readings: &readings,
-                    local: None,
-                },
-                &mut grid,
-            );
-            elapsed += 1.0 / HZ;
-            while counts.len() < at.len() && elapsed >= at[counts.len()] {
-                counts.push((at_home(&grid, &layout), drawn(&grid)));
-            }
-        }
-        (counts, layout)
+    fn playing() -> Playing<Coral> {
+        Playing::new(Coral::default(), layout(1280, 800).unwrap(), 7)
     }
 
     #[test]
     fn the_pattern_grows_out_of_the_letters_and_dies_back_before_the_next_turn() {
-        let (counts, layout) = grown(&[2.0, 12.0, TURN - 0.2]);
-        let letters = layout.letters.len();
+        let mut coral = playing();
+        let letters = coral.layout.letters.len();
+        let counts = [2.0, 12.0, TURN - 0.2].map(|at| {
+            let grid = coral.until(at);
+            (at_home(&grid, &coral.layout), drawn(&grid))
+        });
         let beyond = |(home, drawn): (usize, usize)| drawn - home;
         let (early, later) = (beyond(counts[0]), beyond(counts[1]));
         assert_eq!(counts[1].0, letters);
@@ -513,16 +490,5 @@ mod tests {
             "it spreads: {early} then {later}"
         );
         assert_eq!(counts[2].1, 0, "an empty screen in the gap between turns");
-    }
-
-    #[test]
-    fn reduced_motion_holds_one_grown_picture() {
-        let layout = layout(1280, 800).unwrap();
-        let mut coral = Coral::default();
-        coral.reset(&layout, 7);
-        let first = crate::saver::tests::composed(&mut coral, &layout, 0.0, true);
-        let second = crate::saver::tests::composed(&mut coral, &layout, 9.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > layout.letters.len() * 2);
     }
 }

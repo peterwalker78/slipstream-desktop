@@ -414,12 +414,4 @@ mod tests {
             "and then it's over"
         );
     }
-
-    #[test]
-    fn reduced_motion_stops_the_pulses() {
-        let (first, layout) = circuit(0.0, true);
-        let (second, _) = circuit(6.0, true);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
-    }
 }

@@ -419,32 +419,26 @@ mod tests {
     use super::*;
     use crate::saver::{
         layout,
-        tests::{at_home, composed, drawn},
+        tests::{Playing, at_home, drawn},
     };
 
-    fn run(frost: &mut Frost, layout: &Layout, until: f64) -> Grid {
-        let mut elapsed = 0.0;
-        let mut grid = composed(frost, layout, 0.0, false);
-        while elapsed <= until {
-            grid = composed(frost, layout, elapsed, false);
-            elapsed += 1.0 / HZ;
-        }
-        grid
+    fn playing() -> Playing<Frost> {
+        Playing::new(Frost::default(), layout(1280, 800).unwrap(), 3)
     }
 
     #[test]
     fn frost_branches_out_of_the_letters_and_melts_back() {
-        let layout = layout(1280, 800).unwrap();
-        let mut frost = Frost::default();
-        frost.reset(&layout, 3);
-        let grown = run(&mut frost, &layout, APPEAR + GROW);
+        let mut playing = playing();
+        let letters = playing.layout.letters.len();
+        let grown = drawn(&playing.until(APPEAR + GROW));
+        let frost = &playing.variation;
         assert!(
             frost.order.len() > frost.most() * 3 / 4,
             "only {} of {} froze",
             frost.order.len(),
             frost.most()
         );
-        assert!(drawn(&grown) > layout.letters.len() * 3);
+        assert!(grown > letters * 3);
         // Every dot of ice froze next to ice that was there before it.
         for (k, &i) in frost.order.iter().enumerate() {
             let (x, y) = ((i as usize % frost.w) as i32, (i as usize / frost.w) as i32);
@@ -468,18 +462,7 @@ mod tests {
             });
             assert!(older, "dot {k} froze on to nothing");
         }
-        let home = run(&mut frost, &layout, TURN - GONE - REST / 2.0);
-        assert_eq!(at_home(&home, &layout), layout.letters.len());
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_same_frost_each_time() {
-        let layout = layout(1280, 800).unwrap();
-        let mut frost = Frost::default();
-        frost.reset(&layout, 5);
-        let first = composed(&mut frost, &layout, 0.0, true);
-        let second = composed(&mut frost, &layout, 9.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > layout.letters.len() * 3);
+        let home = playing.until(TURN - GONE - REST / 2.0);
+        assert_eq!(at_home(&home, &playing.layout), letters);
     }
 }

@@ -490,11 +490,4 @@ mod tests {
         assert!(dusk[0] > dusk[2] && day[2] >= day[0], "{dusk:?} {day:?}");
         assert!(night_glow < day_glow);
     }
-
-    #[test]
-    fn reduced_motion_stops_the_sky() {
-        let (first, _) = sky(0.0, true);
-        let (second, _) = sky(45.0, true);
-        assert_eq!(first.cells, second.cells);
-    }
 }

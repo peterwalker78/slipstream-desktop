@@ -423,51 +423,48 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::saver::{layout, tests::drawn};
+    use crate::saver::{
+        layout,
+        tests::{Playing, drawn},
+    };
 
-    /// Runs a variation from the start of its turn to `elapsed`, one step at a time, the way the
-    /// saver does, and gives back the last grid: `life` carries its board between steps.
-    fn run_to(elapsed: f64) -> (Grid, Layout) {
-        let layout = layout(1920, 1200).unwrap();
-        let mut life = Life::default();
-        life.reset(&layout, 7);
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let step = 1.0 / (GENERATIONS * 2.0);
-        let mut at = 0.0;
-        while at <= elapsed {
-            grid = Grid::new(layout.cols, layout.rows);
-            life.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed: at,
-                    dt: step as f32,
-                    still: false,
-                    readings: &Default::default(),
-                    local: None,
-                },
-                &mut grid,
-            );
-            at += step;
-        }
-        (grid, layout)
+    fn playing() -> Playing<Life> {
+        Playing::new(Life::default(), layout(1920, 1200).unwrap(), 7)
     }
 
     #[test]
-    fn the_logo_seeds_the_board_and_the_rules_take_it_apart() {
-        let (seeded, layout) = run_to(SEED * 0.5);
-        let logo_cells = layout
-            .letters
-            .iter()
-            .filter(|letter| seeded.at(letter.col as f32, letter.row as f32).ch != ' ')
-            .count();
+    fn the_logo_seeds_a_board_that_runs_fades_and_is_seeded_again() {
+        let mut playing = playing();
+        // A letter whose cell is alive is drawn, whatever its glow makes of it.
+        let alive = |grid: &Grid, layout: &Layout| {
+            let letters = layout.letters.iter();
+            letters
+                .filter(|letter| grid.at(letter.col as f32, letter.row as f32).ch != ' ')
+                .count()
+        };
+        let letters = playing.layout.letters.len();
+        let seeded = playing.until(SEED * 0.5);
         assert_eq!(
-            logo_cells,
-            layout.letters.len(),
-            "the logo is alive to begin with"
+            alive(&seeded, &playing.layout),
+            letters,
+            "the logo to begin with"
         );
-        let (running, _) = run_to(SEED + 4.0);
+        let running = playing.until(SEED + 4.0);
         assert_ne!(running.cells, seeded.cells, "the board has moved on");
-        assert!(drawn(&running) > 0, "something is still alive");
+        let trail = |cell: &&crate::saver::Cell| LOOKS.contains(&cell.ch);
+        let smoke = running.cells.iter().filter(trail).count();
+        assert!(smoke > 50, "glow left behind the colony: {smoke} cells");
+        assert_eq!(
+            drawn(&playing.until(TURN - 0.1)),
+            0,
+            "an empty screen in the gap"
+        );
+        let again = playing.until(TURN + SEED * 0.5);
+        assert_eq!(
+            alive(&again, &playing.layout),
+            letters,
+            "and again each turn"
+        );
     }
 
     #[test]
@@ -508,59 +505,5 @@ mod tests {
                 assert!(far > 0, "the kaleidoscope mirrors it into the far quarter");
             }
         }
-    }
-
-    #[test]
-    fn a_colony_leaves_glow_where_nothing_is_alive() {
-        let (running, _) = run_to(SEED + 4.0);
-        let smoke = running
-            .cells
-            .iter()
-            .filter(|cell| LOOKS.contains(&cell.ch))
-            .count();
-        assert!(smoke > 50, "trails behind the colony: {smoke} cells");
-    }
-
-    #[test]
-    fn the_board_fades_and_the_turn_ends_empty() {
-        let (gap, _) = run_to(TURN - 0.1);
-        assert_eq!(drawn(&gap), 0, "the gap is an empty screen");
-    }
-
-    #[test]
-    fn a_new_turn_seeds_the_logo_again() {
-        let (again, layout) = run_to(TURN + SEED * 0.5);
-        let logo_cells = layout
-            .letters
-            .iter()
-            .filter(|letter| again.at(letter.col as f32, letter.row as f32).ch != ' ')
-            .count();
-        assert_eq!(logo_cells, layout.letters.len());
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_seed_and_nothing_else() {
-        let layout = layout(1920, 1200).unwrap();
-        let mut life = Life::default();
-        life.reset(&layout, 1);
-        let still = |life: &mut Life, elapsed: f64| {
-            let mut grid = Grid::new(layout.cols, layout.rows);
-            life.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed,
-                    dt: 0.0,
-                    still: true,
-                    readings: &Default::default(),
-                    local: None,
-                },
-                &mut grid,
-            );
-            grid
-        };
-        let first = still(&mut life, 0.0);
-        let second = still(&mut life, 30.0);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(drawn(&first), layout.letters.len());
     }
 }

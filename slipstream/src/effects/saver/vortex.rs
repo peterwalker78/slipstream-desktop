@@ -235,42 +235,21 @@ fn smooth(t: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::saver::{
-        Readings, layout,
-        tests::{at_home, drawn},
+        layout,
+        tests::{Playing, at_home, drawn},
     };
 
-    /// Runs the tunnel from the start of its turn to `until`, a step at a time, with the local
-    /// clock at `local` plus the time run.
-    fn run(until: f64, local: Option<f64>) -> (Vortex, Grid, Layout) {
-        let layout = layout(1920, 1200).unwrap();
-        let mut vortex = Vortex::default();
-        vortex.reset(&layout, 1);
-        let readings = Readings::default();
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let mut at = 0.0;
-        while at <= until {
-            grid = Grid::new(layout.cols, layout.rows);
-            vortex.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed: at,
-                    dt: (1.0 / HZ) as f32,
-                    still: false,
-                    readings: &readings,
-                    local: local.map(|local| local + at),
-                },
-                &mut grid,
-            );
-            at += 1.0 / HZ;
-        }
-        (vortex, grid, layout)
+    fn playing() -> Playing<Vortex> {
+        Playing::new(Vortex::default(), layout(1920, 1200).unwrap(), 1)
     }
 
     #[test]
-    fn the_glow_is_carried_out_from_the_logo_and_keeps_moving() {
-        let (_, early, layout) = run(0.3, None);
-        let (_, later, _) = run(6.0, None);
-        let (_, next, _) = run(6.05, None);
+    fn the_glow_is_carried_out_from_the_logo_and_keeps_moving_until_the_turn_ends() {
+        let mut playing = playing();
+        let layout = playing.layout.clone();
+        let early = playing.until(0.3);
+        let later = playing.until(6.0);
+        let next = playing.until(6.05);
         assert_eq!(
             at_home(&later, &layout),
             layout.letters.len(),
@@ -300,64 +279,23 @@ mod tests {
             "the light has been carried outwards: {far} cells"
         );
         assert_ne!(later.cells, next.cells, "and it keeps moving");
-    }
-
-    #[test]
-    fn the_turn_ends_on_a_nearly_empty_screen() {
-        let (_, end, layout) = run(TURN - 0.05, None);
-        assert!(
-            drawn(&end) < layout.letters.len() / 4,
-            "{} cells still drawn",
-            drawn(&end)
-        );
+        let end = drawn(&playing.until(TURN - 0.05));
+        assert!(end < layout.letters.len() / 4, "{end} cells still drawn");
     }
 
     #[test]
     fn the_minute_rings_when_the_local_clock_turns_over_and_not_before() {
         // The clock three seconds short of a minute.
         let minute = 60.0 * 29_000_000.0 - 3.0;
-        let (_, before, _) = run(2.5, Some(minute));
-        let (_, without, _) = run(2.5, None);
-        assert_eq!(
-            before.cells, without.cells,
+        let (mut ringing, mut without) = (playing(), playing());
+        ringing.local = Some(minute);
+        assert!(
+            ringing.until(2.5).cells == without.until(2.5).cells,
             "nothing rings within the minute"
         );
-        let (_, after, _) = run(3.5, Some(minute));
-        let (_, without, _) = run(3.5, None);
-        assert_ne!(
-            after.cells, without.cells,
-            "the ring goes out on the minute"
-        );
-    }
-
-    #[test]
-    fn reduced_motion_shows_one_still_tunnel() {
-        let layout = layout(1920, 1200).unwrap();
-        let mut vortex = Vortex::default();
-        vortex.reset(&layout, 1);
-        let readings = Readings::default();
-        let mut still = |elapsed: f64| {
-            let mut grid = Grid::new(layout.cols, layout.rows);
-            vortex.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed,
-                    dt: 0.0,
-                    still: true,
-                    readings: &readings,
-                    local: None,
-                },
-                &mut grid,
-            );
-            grid
-        };
-        let first = still(0.0);
-        let second = still(17.0);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
         assert!(
-            drawn(&first) > layout.letters.len() * 2,
-            "the tunnel is there"
+            ringing.until(3.5).cells != without.until(3.5).cells,
+            "the ring goes out on the minute"
         );
     }
 }

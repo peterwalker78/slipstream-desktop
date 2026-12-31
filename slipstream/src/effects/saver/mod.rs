@@ -892,6 +892,55 @@ mod tests {
         grid
     }
 
+    /// A variation being shown from the start of its turn, a step at a time as the saver would. One
+    /// that carries state between steps can only be reached by stepping there, so a test looks at
+    /// each moment of a turn on the way through it rather than starting again for each.
+    pub(super) struct Playing<V> {
+        pub variation: V,
+        pub layout: Layout,
+        /// The local clock when it started, for one that shows it.
+        pub local: Option<f64>,
+        steps: u32,
+        grid: Grid,
+    }
+
+    impl<V: Variation> Playing<V> {
+        pub fn new(mut variation: V, layout: Layout, seed: u64) -> Self {
+            variation.reset(&layout, seed);
+            Self {
+                variation,
+                grid: Grid::new(layout.cols, layout.rows),
+                layout,
+                local: None,
+                steps: 0,
+            }
+        }
+
+        /// Steps on to `elapsed` seconds, and gives the last picture at or before then.
+        pub fn until(&mut self, elapsed: f64) -> Grid {
+            let hz = self.variation.step_hz();
+            while self.steps as f64 / hz <= elapsed + 1e-9 {
+                let at = self.steps as f64 / hz;
+                self.grid.blank(self.layout.cols, self.layout.rows);
+                self.variation.compose(
+                    Frame {
+                        layout: &self.layout,
+                        elapsed: at,
+                        dt: (1.0 / hz) as f32,
+                        still: false,
+                        readings: &Readings::default(),
+                        local: self.local.map(|local| local + at),
+                    },
+                    &mut self.grid,
+                );
+                self.steps += 1;
+            }
+            let mut shown = Grid::new(self.layout.cols, self.layout.rows);
+            shown.cells.clone_from(&self.grid.cells);
+            shown
+        }
+    }
+
     /// How many of the logo's letters are drawn where they belong.
     pub(super) fn at_home(grid: &Grid, layout: &Layout) -> usize {
         layout
@@ -935,6 +984,46 @@ mod tests {
             assert_eq!(built.id(), variation.id, "a variation knows its own id");
         }
         assert!(make("no-such-variation").is_none());
+    }
+
+    /// Reduced motion shows one picture that stays as it is, whichever variation it is: with the
+    /// logo whole where the picture keeps it, and never an empty screen.
+    #[test]
+    fn reduced_motion_holds_every_variation_still() {
+        let layout = layout(1280, 800).unwrap();
+        for id in slipstream_config::VARIATIONS
+            .iter()
+            .map(|variation| variation.id)
+        {
+            let mut variation = make(id).unwrap();
+            variation.reset(&layout, 5);
+            let first = composed(&mut *variation, &layout, 0.0, true);
+            let second = composed(&mut *variation, &layout, 17.0, true);
+            assert!(first.cells == second.cells, "{id} moves");
+            let letters = layout.letters.len();
+            let least = match id {
+                "life" | "glitch" => {
+                    assert_eq!(
+                        drawn(&first),
+                        letters,
+                        "{id} shows the logo and nothing else"
+                    );
+                    letters
+                }
+                "vortex" | "coral" => letters * 2,
+                "frost" => letters * 3,
+                "murmuration" | "physarum" | "maze" | "sonar" => 100,
+                _ => letters,
+            };
+            assert!(drawn(&first) >= least, "{id}: {} drawn", drawn(&first));
+            if [
+                "vortex", "life", "warp", "circuit", "glitch", "prompt", "tide",
+            ]
+            .contains(&id)
+            {
+                assert_eq!(at_home(&first, &layout), letters, "{id}: the logo is whole");
+            }
+        }
     }
 
     #[test]

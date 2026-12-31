@@ -753,15 +753,4 @@ mod tests {
         );
         assert!((after - FRAC_PI_2).abs() < 1e-3);
     }
-
-    #[test]
-    fn reduced_motion_stands_still_in_the_maze() {
-        let layout = layout(1920, 1200).unwrap();
-        let mut maze = Maze::default();
-        maze.reset(&layout, 5);
-        let first = composed(&mut maze, &layout, 0.0, true);
-        let second = composed(&mut maze, &layout, 30.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > 100);
-    }
 }

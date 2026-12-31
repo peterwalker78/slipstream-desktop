@@ -309,12 +309,4 @@ mod tests {
         let (gap, _) = prompt(TURN - 0.1, false);
         assert_eq!(drawn(&gap), 0, "the gap is an empty screen");
     }
-
-    #[test]
-    fn reduced_motion_shows_it_all_printed_with_the_cursor_still() {
-        let (first, layout) = prompt(0.0, true);
-        let (second, _) = prompt(13.0, true);
-        assert_eq!(first.cells, second.cells, "nothing blinks");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
-    }
 }

@@ -341,30 +341,18 @@ mod tests {
     use super::*;
     use crate::saver::{
         layout,
-        tests::{at_home, composed, drawn},
+        tests::{Playing, at_home, drawn},
     };
 
-    /// Runs the tunnel a step at a time from the start of its turn to `elapsed`, as the saver
-    /// does; with `still`, one reduced-motion compose instead.
-    fn warp(elapsed: f64, still: bool) -> (Grid, Layout) {
-        let layout = layout(1920, 1200).unwrap();
-        let mut warp = Warp::default();
-        warp.reset(&layout, 0);
-        if still {
-            return (composed(&mut warp, &layout, elapsed, true), layout);
-        }
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let mut at = 0.0;
-        while at <= elapsed + 1e-9 {
-            grid = composed(&mut warp, &layout, at, false);
-            at += 1.0 / HZ;
-        }
-        (grid, layout)
+    fn playing() -> Playing<Warp> {
+        Playing::new(Warp::default(), layout(1920, 1200).unwrap(), 0)
     }
 
     #[test]
-    fn the_logo_comes_out_of_the_middle_and_holds_in_its_place() {
-        let (arriving, layout) = warp(ARRIVE * 0.2, false);
+    fn the_logo_comes_out_of_the_middle_holds_in_its_place_and_leaves() {
+        let mut playing = playing();
+        let layout = playing.layout.clone();
+        let arriving = playing.until(ARRIVE * 0.2);
         assert!(
             at_home(&arriving, &layout) < layout.letters.len() / 8,
             "on its way in it is nowhere near its place"
@@ -383,28 +371,22 @@ mod tests {
             .count();
         assert!(near > 0, "it is drawn near the middle instead");
 
-        let (holding, layout) = warp(ARRIVE + HOLD / 2.0, false);
+        let holding = playing.until(ARRIVE + HOLD / 2.0);
         assert_eq!(
             at_home(&holding, &layout),
             layout.letters.len(),
             "it holds in its place with every letter home"
         );
-    }
-
-    #[test]
-    fn the_specks_fly_and_the_turn_ends_on_an_empty_screen() {
-        let (early, _) = warp(1.0, false);
-        let (later, _) = warp(1.2, false);
-        assert_ne!(early.cells, later.cells, "the specks are moving");
         // The buffer draws streaks behind the specks: far more is lit than the specks alone.
-        let (holding, _) = warp(ARRIVE + HOLD / 2.0, false);
-        assert!(
-            drawn(&holding) > SPECKS as usize * 3,
-            "{} cells lit",
-            drawn(&holding)
+        let lit = drawn(&holding);
+        assert!(lit > SPECKS as usize * 3, "{lit} cells lit");
+        let next = playing.until(ARRIVE + HOLD / 2.0 + 0.2);
+        assert_ne!(holding.cells, next.cells, "the specks are moving");
+        assert_eq!(
+            drawn(&playing.until(TURN - 0.2)),
+            0,
+            "an empty screen in the gap"
         );
-        let (gap, _) = warp(TURN - 0.2, false);
-        assert_eq!(drawn(&gap), 0, "the gap is an empty screen");
     }
 
     #[test]
@@ -414,13 +396,5 @@ mod tests {
         assert_eq!(x0, 0.0, "straight ahead to begin with");
         assert!((x1 - STEER.0).abs() < 0.01, "then off to one side");
         assert!(bank0 > bank1.abs() * 10.0, "banking hardest mid-swing");
-    }
-
-    #[test]
-    fn reduced_motion_holds_the_logo_still_among_stopped_specks() {
-        let (first, layout) = warp(0.0, true);
-        let (second, _) = warp(11.0, true);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
     }
 }

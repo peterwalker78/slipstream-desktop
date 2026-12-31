@@ -285,12 +285,4 @@ mod tests {
         }
         assert!(glinting > 0, "the crests glitter");
     }
-
-    #[test]
-    fn reduced_motion_stops_the_swell() {
-        let (first, layout) = tide(0.0, true);
-        let (second, _) = tide(7.0, true);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
-    }
 }

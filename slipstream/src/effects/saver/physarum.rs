@@ -418,55 +418,30 @@ mod tests {
     use super::*;
     use crate::saver::{
         layout,
-        tests::{at_home, composed, drawn},
+        tests::{Playing, at_home, drawn},
     };
 
-    /// Steps one mould through a turn and counts, in the frame last drawn at or before each of
-    /// `at`, the letters at home and the cells drawn: one run serves every check along a turn.
-    fn run(at: &[f64]) -> (Vec<(usize, usize)>, Layout) {
-        let layout = layout(1280, 800).unwrap();
-        let mut mould = Physarum::default();
-        mould.reset(&layout, 3);
-        let mut elapsed = 0.0;
-        let mut counts = Vec::new();
-        while counts.len() < at.len() {
-            let grid = composed(&mut mould, &layout, elapsed, false);
-            elapsed += 1.0 / HZ;
-            while counts.len() < at.len() && elapsed > at[counts.len()] {
-                counts.push((at_home(&grid, &layout), drawn(&grid)));
-            }
-        }
-        (counts, layout)
+    fn playing() -> Playing<Physarum> {
+        Playing::new(Physarum::default(), layout(1280, 800).unwrap(), 3)
     }
 
     #[test]
     fn the_mould_spreads_out_of_the_logo_and_the_letters_return() {
-        let (counts, layout) = run(&[
-            APPEAR - 0.1,
-            APPEAR + SPILL + 10.0,
-            APPEAR + SPILL + GROW + GATHER + REST,
-        ]);
-        let letters = layout.letters.len();
-        let [(standing, _), (grown, grown_drawn), (home, _)] = counts[..] else {
-            unreachable!()
+        let mut mould = playing();
+        let letters = mould.layout.letters.len();
+        let mut count = |at: f64| {
+            let grid = mould.until(at);
+            (at_home(&grid, &mould.layout), drawn(&grid))
         };
+        let (standing, _) = count(APPEAR - 0.1);
+        let (grown, grown_drawn) = count(APPEAR + SPILL + 10.0);
+        let (home, _) = count(APPEAR + SPILL + GROW + GATHER + REST);
         assert_eq!(standing, letters);
         assert!(grown < letters / 4);
         assert!(
-            grown_drawn > (layout.cols * layout.rows) as usize / 20,
+            grown_drawn > (mould.layout.cols * mould.layout.rows) as usize / 20,
             "a network over the screen: {grown_drawn}"
         );
         assert_eq!(home, letters);
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_same_network_each_time() {
-        let layout = layout(1280, 800).unwrap();
-        let mut mould = Physarum::default();
-        mould.reset(&layout, 5);
-        let first = composed(&mut mould, &layout, 12.0, true);
-        let second = composed(&mut mould, &layout, 12.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > 100);
     }
 }

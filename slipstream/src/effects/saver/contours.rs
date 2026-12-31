@@ -323,11 +323,4 @@ mod tests {
             drawn(&a)
         );
     }
-
-    #[test]
-    fn reduced_motion_holds_the_map_still() {
-        let (first, _) = map(0.0, true);
-        let (second, _) = map(25.0, true);
-        assert_eq!(first.cells, second.cells);
-    }
 }

@@ -378,57 +378,30 @@ impl Attractor {
 mod tests {
     use super::*;
     use crate::saver::{
-        Readings, layout,
-        tests::{at_home, drawn},
+        layout,
+        tests::{Playing, at_home, drawn},
     };
 
-    fn run(until: f64) -> (Grid, Layout) {
-        let layout = layout(1280, 800).unwrap();
-        let mut attractor = Attractor::default();
-        attractor.reset(&layout, 3);
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let readings = Readings::default();
-        let mut elapsed = 0.0;
-        while elapsed <= until {
-            grid.blank(layout.cols, layout.rows);
-            attractor.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed,
-                    dt: 1.0 / HZ as f32,
-                    still: false,
-                    readings: &readings,
-                    local: None,
-                },
-                &mut grid,
-            );
-            elapsed += 1.0 / HZ;
-        }
-        (grid, layout)
+    fn playing() -> Playing<Attractor> {
+        Playing::new(Attractor::default(), layout(1280, 800).unwrap(), 3)
     }
 
     #[test]
-    fn the_logo_stands_then_unravels_and_comes_home_again() {
-        let (standing, layout) = run(APPEAR - 0.1);
-        assert_eq!(at_home(&standing, &layout), layout.letters.len());
-        let (unravelled, _) = run(APPEAR + UNWIND + 3.0);
-        assert!(at_home(&unravelled, &layout) < layout.letters.len() / 10);
-        assert!(drawn(&unravelled) > layout.letters.len());
-        let (home, _) = run(APPEAR + UNWIND + HOLD + WIND + REST / 2.0);
-        assert_eq!(at_home(&home, &layout), layout.letters.len());
-    }
-
-    #[test]
-    fn the_attractor_changes_shape_as_it_holds() {
-        let (early, _) = run(APPEAR + UNWIND + 1.0);
-        let (later, _) = run(APPEAR + UNWIND + 9.0);
-        let differ = early
-            .cells
-            .iter()
-            .zip(&later.cells)
-            .filter(|(a, b)| a.ch != b.ch)
-            .count();
+    fn the_logo_unravels_into_an_attractor_that_changes_shape_and_comes_home() {
+        let mut playing = playing();
+        let letters = playing.layout.letters.len();
+        let standing = playing.until(APPEAR - 0.1);
+        assert_eq!(at_home(&standing, &playing.layout), letters);
+        let early = playing.until(APPEAR + UNWIND + 1.0);
+        let unravelled = playing.until(APPEAR + UNWIND + 3.0);
+        assert!(at_home(&unravelled, &playing.layout) < letters / 10);
+        assert!(drawn(&unravelled) > letters);
+        let later = playing.until(APPEAR + UNWIND + 9.0);
+        let pairs = early.cells.iter().zip(&later.cells);
+        let differ = pairs.filter(|(a, b)| a.ch != b.ch).count();
         assert!(differ > drawn(&later) / 3, "{differ} cells changed");
+        let home = playing.until(APPEAR + UNWIND + HOLD + WIND + REST / 2.0);
+        assert_eq!(at_home(&home, &playing.layout), letters);
     }
 
     #[test]
@@ -438,16 +411,5 @@ mod tests {
         assert_eq!(braille(0b10), '⠈');
         assert_eq!(braille(0b1100_0000), '⣀');
         assert_eq!(braille(0xff), '⣿');
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_attractor_still() {
-        let layout = layout(1280, 800).unwrap();
-        let mut attractor = Attractor::default();
-        attractor.reset(&layout, 3);
-        let first = crate::saver::tests::composed(&mut attractor, &layout, 0.0, true);
-        let second = crate::saver::tests::composed(&mut attractor, &layout, 5.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > layout.letters.len());
     }
 }

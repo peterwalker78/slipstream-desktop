@@ -308,12 +308,4 @@ mod tests {
             "the latest return and the track behind it: {track}"
         );
     }
-
-    #[test]
-    fn reduced_motion_stops_the_beam() {
-        let (first, _) = sonar(0.0, true);
-        let (second, _) = sonar(9.0, true);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert!(drawn(&first) > 0, "the beam is still drawn");
-    }
 }

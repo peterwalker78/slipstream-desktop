@@ -315,27 +315,21 @@ mod tests {
     use super::*;
     use crate::saver::{
         layout,
-        tests::{at_home, composed, drawn},
+        tests::{Playing, at_home, drawn},
     };
 
-    fn run(until: f64) -> (Grid, Layout, Chladni) {
-        let layout = layout(1280, 800).unwrap();
-        let mut plate = Chladni::default();
-        plate.reset(&layout, 3);
-        let mut elapsed = 0.0;
-        let mut grid = composed(&mut plate, &layout, 0.0, false);
-        while elapsed <= until {
-            grid = composed(&mut plate, &layout, elapsed, false);
-            elapsed += 1.0 / HZ;
-        }
-        (grid, layout, plate)
+    fn playing() -> Playing<Chladni> {
+        Playing::new(Chladni::default(), layout(1280, 800).unwrap(), 3)
     }
 
     #[test]
-    fn the_sand_finds_the_quiet_lines() {
-        let (grid, layout, plate) = run(APPEAR + THROW + NOTE * 0.7);
-        assert!(at_home(&grid, &layout) < layout.letters.len() / 4);
-        assert!(drawn(&grid) > layout.letters.len());
+    fn the_sand_finds_the_quiet_lines_and_walks_home_into_the_letters() {
+        let mut playing = playing();
+        let letters = playing.layout.letters.len();
+        let grid = playing.until(APPEAR + THROW + NOTE * 0.7);
+        assert!(at_home(&grid, &playing.layout) < letters / 4);
+        assert!(drawn(&grid) > letters);
+        let plate = &playing.variation;
         let at = (NOTE * 0.7) as f32;
         let quiet = plate
             .grains
@@ -347,22 +341,7 @@ mod tests {
             "{quiet} of {} grains on quiet lines",
             plate.grains.len()
         );
-    }
-
-    #[test]
-    fn the_sand_walks_home_into_the_letters() {
-        let (grid, layout, _) = run(TURN - GONE - REST / 2.0);
-        assert_eq!(at_home(&grid, &layout), layout.letters.len());
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_same_figure_each_time() {
-        let layout = layout(1280, 800).unwrap();
-        let mut plate = Chladni::default();
-        plate.reset(&layout, 5);
-        let first = composed(&mut plate, &layout, 0.0, true);
-        let second = composed(&mut plate, &layout, 9.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > layout.letters.len());
+        let home = playing.until(TURN - GONE - REST / 2.0);
+        assert_eq!(at_home(&home, &playing.layout), letters);
     }
 }

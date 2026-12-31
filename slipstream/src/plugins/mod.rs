@@ -915,13 +915,13 @@ mod tests {
         assert!(!said.exists(), "nothing of it ran");
     }
 
-    /// Looking at a hostile folder of a hundred thousand files never holds up the event loop,
+    /// Looking at a hostile folder of many more files than the limit never holds up the event loop,
     /// and the look itself stops at the limit.
     #[test]
     fn a_hostile_folder_is_looked_at_without_holding_up_the_loop() {
         let root = scratch("hostile");
         let plugin = install(&root, "flood", SAYS_WHERE, Some(60));
-        for n in 0..100_000 {
+        for n in 0..5 * slipstream_config::plugins::contents::MOST_ENTRIES {
             std::fs::File::create(plugin.dir.join(n.to_string())).unwrap();
         }
         let mut settings = Settings::default();

@@ -342,13 +342,4 @@ mod tests {
         });
         assert!(!reads, "but only in the one tear");
     }
-
-    #[test]
-    fn reduced_motion_shows_a_picture_with_nothing_wrong_with_it() {
-        let (first, layout) = glitch(0.0, true);
-        let (second, _) = glitch(12.0, true);
-        assert_eq!(first.cells, second.cells, "nothing moves");
-        assert_eq!(at_home(&first, &layout), layout.letters.len());
-        assert_eq!(drawn(&first), layout.letters.len(), "and nothing else");
-    }
 }

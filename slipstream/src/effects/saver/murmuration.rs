@@ -511,103 +511,33 @@ impl Variation for Murmuration {
 mod tests {
     use super::*;
     use crate::saver::{
-        Readings, layout,
-        tests::{at_home, drawn},
+        layout,
+        tests::{Playing, at_home, drawn},
     };
 
-    /// Steps one flock through a turn and counts, in the frame last drawn at or before each of
-    /// `at`, the letters at home and the cells drawn: one run serves every check along a turn.
-    fn run(at: &[f64]) -> (Vec<(usize, usize)>, Layout) {
-        let layout = layout(1280, 800).unwrap();
-        let mut flock = Murmuration::default();
-        flock.reset(&layout, 3);
-        let mut grid = Grid::new(layout.cols, layout.rows);
-        let readings = Readings::default();
-        let mut elapsed = 0.0;
-        let mut counts = Vec::new();
-        while counts.len() < at.len() {
-            grid.blank(layout.cols, layout.rows);
-            flock.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed,
-                    dt: 1.0 / HZ as f32,
-                    still: false,
-                    readings: &readings,
-                    local: None,
-                },
-                &mut grid,
-            );
-            elapsed += 1.0 / HZ;
-            while counts.len() < at.len() && elapsed > at[counts.len()] {
-                counts.push((at_home(&grid, &layout), drawn(&grid)));
-            }
+    fn playing() -> Playing<Murmuration> {
+        Playing::new(Murmuration::default(), layout(1280, 800).unwrap(), 3)
+    }
+
+    #[test]
+    fn the_logo_takes_off_as_a_flock_that_stays_on_screen_and_lands_again() {
+        let mut flock = playing();
+        let letters = flock.layout.letters.len();
+        let standing = flock.until(APPEAR - 0.1);
+        assert_eq!(at_home(&standing, &flock.layout), letters);
+        for flown in [6.0, 13.0, 20.0] {
+            let flying = flock.until(APPEAR + LIFT + flown);
+            assert!(at_home(&flying, &flock.layout) < letters / 10);
+            assert!(drawn(&flying) > letters / 4);
+            let Murmuration { birds, w, h, .. } = &flock.variation;
+            let (w, h) = (*w as f32, *h as f32);
+            let inside = birds
+                .iter()
+                .filter(|b| (0.0..w).contains(&b.at[0]) && (0.0..h).contains(&b.at[1]))
+                .count();
+            assert!(inside > birds.len() * 9 / 10, "{inside} of {}", birds.len());
         }
-        (counts, layout)
-    }
-
-    #[test]
-    fn the_logo_takes_off_as_a_flock_and_lands_again() {
-        let (counts, layout) = run(&[
-            APPEAR - 0.1,
-            APPEAR + LIFT + 6.0,
-            APPEAR + LIFT + FLY + LAND + REST / 2.0,
-        ]);
-        let letters = layout.letters.len();
-        let [(standing, _), (flying, flying_drawn), (home, _)] = counts[..] else {
-            unreachable!()
-        };
-        assert_eq!(standing, letters);
-        assert!(flying < letters / 10);
-        assert!(flying_drawn > letters / 4);
-        assert_eq!(home, letters);
-    }
-
-    #[test]
-    fn the_flock_stays_on_screen() {
-        let layout = layout(1280, 800).unwrap();
-        let mut flock = Murmuration::default();
-        flock.reset(&layout, 9);
-        flock.start(&layout, 0);
-        for s in 0..(HZ * 20.0) as usize {
-            flock.step(APPEAR + LIFT + s as f64 / HZ, 1.0 / HZ as f32);
-        }
-        let (w, h) = (flock.w as f32, flock.h as f32);
-        let inside = flock
-            .birds
-            .iter()
-            .filter(|b| (0.0..w).contains(&b.at[0]) && (0.0..h).contains(&b.at[1]))
-            .count();
-        assert!(
-            inside > flock.birds.len() * 9 / 10,
-            "{inside} of {}",
-            flock.birds.len()
-        );
-    }
-
-    #[test]
-    fn reduced_motion_shows_the_same_flock_each_time() {
-        let layout = layout(1280, 800).unwrap();
-        let mut flock = Murmuration::default();
-        flock.reset(&layout, 5);
-        let draw = |flock: &mut Murmuration| {
-            let mut grid = Grid::new(layout.cols, layout.rows);
-            let readings = Readings::default();
-            flock.compose(
-                Frame {
-                    layout: &layout,
-                    elapsed: 12.0,
-                    dt: 0.0,
-                    still: true,
-                    readings: &readings,
-                    local: None,
-                },
-                &mut grid,
-            );
-            grid
-        };
-        let (first, second) = (draw(&mut flock), draw(&mut flock));
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > 100);
+        let home = flock.until(APPEAR + LIFT + FLY + LAND + REST / 2.0);
+        assert_eq!(at_home(&home, &flock.layout), letters);
     }
 }

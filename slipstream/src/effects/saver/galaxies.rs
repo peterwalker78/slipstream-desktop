@@ -362,15 +362,4 @@ mod tests {
         let last = *galaxies.cores.last().unwrap();
         assert!(gap(&last) < 10.0, "still {} apart", gap(&last));
     }
-
-    #[test]
-    fn reduced_motion_shows_the_same_collision_each_time() {
-        let layout = layout(1280, 800).unwrap();
-        let mut galaxies = Galaxies::default();
-        galaxies.reset(&layout, 5);
-        let first = composed(&mut galaxies, &layout, 0.0, true);
-        let second = composed(&mut galaxies, &layout, 7.0, true);
-        assert_eq!(first.cells, second.cells);
-        assert!(drawn(&first) > layout.letters.len());
-    }
 }
