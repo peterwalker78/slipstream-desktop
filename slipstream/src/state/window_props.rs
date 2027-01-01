@@ -236,6 +236,7 @@ pub(super) fn configure(window: &Window, r: Rect, full: bool) {
                     state.states.set(edge);
                 }
             }
+            state.states.unset(xdg_toplevel::State::Maximized);
             if full {
                 state.states.set(xdg_toplevel::State::Fullscreen);
             } else {

@@ -312,6 +312,8 @@ pub struct Slipstream {
     /// Windows that asked for fullscreen before they had anything to show — players and games
     /// usually do — and get it the moment they map.
     pub fullscreen_on_map: Vec<Window>,
+    /// As `fullscreen_on_map`, for windows that asked to be maximised, until their size is known.
+    pub maximise_on_map: Vec<Window>,
     /// The recorded layout going back up, while the apps are still starting.
     pub restoring: Option<restore::Plan<Window>>,
     /// The card at login asking whether to put the last layout back.
@@ -651,6 +653,7 @@ impl Slipstream {
             unmapped: Vec::new(),
             background: background::Background::default(),
             fullscreen_on_map: Vec::new(),
+            maximise_on_map: Vec::new(),
             restoring: None,
             offer: None,
             connect: None,
@@ -858,6 +861,7 @@ impl Slipstream {
             return;
         }
         self.centre_now_sized(window);
+        self.maximise_if_waiting(window);
         let size = crate::floating::own_size(window);
         let placed = self
             .floating_sizes

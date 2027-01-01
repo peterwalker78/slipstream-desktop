@@ -161,8 +161,12 @@ impl XwmHandler for Slipstream {
         }
         // Games often ask for fullscreen before their window appears.
         let fullscreen = surface.is_fullscreen();
+        let maximised = surface.is_maximized();
         let window = Window::new_x11_window(surface);
         self.add_window(window.clone());
+        if maximised {
+            self.set_floating_maximised(&window, true);
+        }
         if fullscreen {
             self.set_fullscreen(&window, true);
         }
@@ -306,6 +310,18 @@ impl XwmHandler for Slipstream {
         };
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
         self.start_floating_move(window, location, button, serial);
+    }
+
+    fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(window) = self.x11_window(&surface) {
+            self.set_floating_maximised(&window, true);
+        }
+    }
+
+    fn unmaximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(window) = self.x11_window(&surface) {
+            self.set_floating_maximised(&window, false);
+        }
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {

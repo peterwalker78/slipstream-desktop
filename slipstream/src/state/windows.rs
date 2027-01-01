@@ -132,7 +132,8 @@ impl Slipstream {
             .map(|(window, ..)| (window.clone(), crate::floating::own_size(window)))
             .collect();
         for (window, r, asked) in floats {
-            crate::floating::configure_floating(&window, asked, r);
+            let maximised = self.is_floating_maximised(&window);
+            crate::floating::configure_floating(&window, asked, r, maximised);
             // An X11 app can't say which size it's drawing, so while the pointer resizes one, and
             // until it has caught up after, it's where the size it last drew puts it.
             let held = window
@@ -269,6 +270,7 @@ impl Slipstream {
         let window = self.unmapped.remove(at);
         self.note_mapped(&window);
         self.add_window(window.clone());
+        self.maximise_if_waiting(&window);
         // It asked to be fullscreen while it had nothing to show; now it has.
         if let Some(at) = self
             .fullscreen_on_map
@@ -325,6 +327,10 @@ impl Slipstream {
         }
         if let Some((r, full)) = self.expected_place(&window) {
             configure(&window, r, full);
+        } else if let Some(area) = self.output_area() {
+            // It chooses its own size, knowing how much room there is.
+            let room = self.floating_room(&window, self.active_workspace(), area);
+            toplevel.with_pending_state(|state| state.bounds = Some((room.w, room.h).into()));
         }
         toplevel.send_configure();
     }

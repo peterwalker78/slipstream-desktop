@@ -277,7 +277,8 @@ impl Slipstream {
         let floating = self.workspaces.get(index).floating.clone();
         for (window, r) in floating.rects(area, &crate::floating::own_size) {
             let asked = floating.get(&window).and_then(|float| float.asked);
-            crate::floating::configure_floating(&window, asked, r);
+            let maximised = floating.is_maximised(&window);
+            crate::floating::configure_floating(&window, asked, r, maximised);
             self.motion.place(&window, r, now);
         }
     }

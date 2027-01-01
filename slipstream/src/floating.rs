@@ -112,6 +112,23 @@ pub fn centred(area: Rect, (w, h): (i32, i32)) -> (i32, i32) {
     )
 }
 
+/// The part of `area` a window may take as it opens or is maximised: inside `gap`, with room for a
+/// title bar `head` high above it.
+pub fn room(area: Rect, gap: i32, head: i32) -> Rect {
+    Rect {
+        x: area.x + gap,
+        y: area.y + gap + head,
+        w: (area.w - 2 * gap).max(1),
+        h: (area.h - 2 * gap - head).max(1),
+    }
+}
+
+/// The size a new window that wants `size` opens at: its own where it fits in `room`, and no
+/// bigger than that where it doesn't, unless its minimum size `min` is.
+pub fn fitted(room: Rect, (w, h): (i32, i32), min: (i32, i32)) -> (i32, i32) {
+    (w.min(room.w.max(min.0)), h.min(room.h.max(min.1)))
+}
+
 /// `rect` moved inside `area`, preferring its top left corner where it doesn't fit.
 pub fn clamped(area: Rect, rect: Rect) -> Rect {
     let x = rect.x.min(area.x + area.w - rect.w).max(area.x);
@@ -142,8 +159,9 @@ pub fn reachable(area: Rect, rect: Rect) -> Rect {
 
 /// `float` fills `area` inside `gap`, with room for a title bar `head` high above it.
 fn fill<T>(float: &mut Float<T>, area: Rect, gap: i32, head: i32) {
-    float.at = fraction(area, (area.x + gap, area.y + gap + head));
-    float.asked = Some(((area.w - 2 * gap).max(1), (area.h - 2 * gap - head).max(1)));
+    let room = room(area, gap, head);
+    float.at = fraction(area, (room.x, room.y));
+    float.asked = Some((room.w, room.h));
     float.held = None;
 }
 
@@ -203,6 +221,26 @@ impl<T: Clone + PartialEq> Floating<T> {
             None => self.cascaded(centred(area, size), area, &window),
         };
         self.add_at(window, (x, y), size, area);
+    }
+
+    /// A new floating window as `add` places it, or one too big for `room` (`fitted`) asked to be
+    /// smaller and centred there.
+    pub fn add_fitted(
+        &mut self,
+        window: T,
+        size: (i32, i32),
+        min: (i32, i32),
+        over: Option<Rect>,
+        area: Rect,
+        room: Rect,
+    ) {
+        let fit = fitted(room, size, min);
+        if fit == size {
+            self.add(window, size, over, area);
+        } else {
+            self.add_at(window.clone(), centred(room, fit), fit, area);
+            self.ask(&window, fit);
+        }
     }
 
     /// `at`, or down and right of it by `CASCADE` as many times as there's a window other than
@@ -558,7 +596,8 @@ pub fn own_size(window: &Window) -> (i32, i32) {
 
 /// Tells a floating window where it is: no tiled edges and not fullscreen, at `asked` if the keys
 /// set a size, otherwise at whatever size it chooses. X11 windows are told their place as well.
-pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect) {
+/// It's told whether it's `maximised` too, so its own button offers the way back.
+pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect, maximised: bool) {
     if let Some(toplevel) = window.toplevel() {
         toplevel.with_pending_state(|state| {
             if let Some((w, h)) = asked {
@@ -573,11 +612,19 @@ pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect
             ] {
                 state.states.unset(edge);
             }
+            if maximised {
+                state.states.set(xdg_toplevel::State::Maximized);
+            } else {
+                state.states.unset(xdg_toplevel::State::Maximized);
+            }
         });
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
+        if surface.is_maximized() != maximised {
+            let _ = surface.set_maximized(maximised);
+        }
         // One size at a time: an app that can say when it has drawn the last one isn't sent
         // another until then, so a slow one keeps up with the pointer rather than falling behind.
         let _ = surface.configure_with_sync(with_shadow(rect, surface.frame_extents()), None);
@@ -615,10 +662,15 @@ impl Slipstream {
         let (w, h) = own_size(&window);
         let sized = w > 0 && h > 0;
         let size = if sized { (w, h) } else { (640, 480) };
-        self.workspaces
-            .get_mut(workspace)
-            .floating
-            .add(window.clone(), size, over, area);
+        let room = self.floating_room(&window, workspace, area);
+        self.workspaces.get_mut(workspace).floating.add_fitted(
+            window.clone(),
+            size,
+            min_size(&window),
+            over,
+            area,
+            room,
+        );
         // Many toolkits map before they know their size: it's centred again when it does.
         if !sized {
             self.centre_when_sized
@@ -636,6 +688,12 @@ impl Slipstream {
             dialog = parent.is_some(),
             "new window floating"
         );
+    }
+
+    /// The room there is for `window` to open floating on workspace `index`, in its `area`.
+    pub fn floating_room(&self, window: &Window, index: usize, area: Rect) -> Rect {
+        let gap = self.workspaces.get(index).layout.outer_gap;
+        room(area, gap, self.head_if_floating(window))
     }
 
     /// A floating window that opened before it knew its size has one now: it's centred with it,
@@ -660,17 +718,22 @@ impl Slipstream {
             return;
         };
         let over = parent.and_then(|parent| self.drawn_rect(&parent));
+        let room = self.floating_room(window, index, area);
+        let min = min_size(window);
         let floating = &mut self.workspaces.get_mut(index).floating;
         let Some(mut float) = floating.get(window).cloned() else {
             return;
         };
         let mut placed = Floating::default();
-        placed.add(window.clone(), size, over, area);
-        if let Some(fresh) = placed.get(window) {
+        placed.add_fitted(window.clone(), size, min, over, area, room);
+        let fresh = placed.get(window);
+        let shrunk = fresh.is_some_and(|fresh| fresh.asked.is_some());
+        if let Some(fresh) = fresh {
             float.at = fresh.at;
+            float.asked = fresh.asked.or(float.asked);
         }
         // One opened after another, not over a parent, is stepped clear of those already there.
-        if over.is_none() {
+        if over.is_none() && !shrunk {
             let (x, y) = floating.cascaded(centred(area, size), area, window);
             float.at = (
                 (x - area.x) as f64 / area.w.max(1) as f64,
@@ -678,6 +741,14 @@ impl Slipstream {
             );
         }
         floating.update(float);
+    }
+
+    /// A window that asked to be maximised before it could be is now.
+    pub fn maximise_if_waiting(&mut self, window: &Window) {
+        if let Some(at) = self.maximise_on_map.iter().position(|w| w == window) {
+            self.maximise_on_map.remove(at);
+            self.set_floating_maximised(window, true);
+        }
     }
 
     /// The front-most window of a workspace is its floating stack, back to front, over the tiles.
@@ -784,20 +855,44 @@ impl Slipstream {
     /// A floating window fills the area, or goes back to where it was: a double click on its
     /// title bar, or the maximise key.
     pub fn toggle_floating_maximised(&mut self, window: &Window) {
+        let maximised = self.is_floating_maximised(window);
+        self.set_floating_maximised(window, !maximised);
+        self.focus_window(window);
+    }
+
+    pub fn is_floating_maximised(&self, window: &Window) -> bool {
+        self.workspaces
+            .find(window)
+            .is_some_and(|index| self.workspaces.get(index).floating.is_maximised(window))
+    }
+
+    /// A floating window is maximised or put back, without the keyboard going to it: an app may
+    /// ask for this while you're in another. A tiled window keeps its tile, as an app that
+    /// remembers being maximised would otherwise open over everything beside it. Returns whether
+    /// anything changed.
+    pub fn set_floating_maximised(&mut self, window: &Window, maximised: bool) -> bool {
+        if !self.workspaces.is_floating(window) || self.is_floating_maximised(window) == maximised {
+            return false;
+        }
+        let size = own_size(window);
+        // The size it goes back to has to be known first: it's maximised as soon as it is.
+        if maximised && (size.0 <= 0 || size.1 <= 0) {
+            self.maximise_on_map.push(window.clone());
+            return false;
+        }
         let Some(index) = self.workspaces.find(window) else {
-            return;
+            return false;
         };
         let Some(area) = self.area_for_workspace(index) else {
-            return;
+            return false;
         };
         let head = self.title_head(window);
         let ws = self.workspaces.get_mut(index);
         let gap = ws.layout.outer_gap;
-        let size = own_size(window);
-        let maximised = ws.floating.toggle_maximised(window, size, area, gap, head);
+        ws.floating.toggle_maximised(window, size, area, gap, head);
         self.retile();
-        self.focus_window(window);
         tracing::info!(window = logged_app(window), maximised, "maximise floating");
+        true
     }
 
     /// Super+Shift+V: the focused window floats, or goes back into the tiling.
@@ -997,6 +1092,27 @@ mod tests {
                 }
             )]
         );
+    }
+
+    #[test]
+    fn a_window_too_big_to_open_is_asked_to_fit_under_its_title_bar() {
+        let room = room(AREA, 10, TITLE_H);
+        assert_eq!(
+            fitted(room, (200, 100), (0, 0)),
+            (200, 100),
+            "one that fits"
+        );
+        assert_eq!(fitted(room, (1920, 100), (0, 0)), (room.w, 100));
+        assert_eq!(
+            fitted(room, (1920, 900), (1200, 0)),
+            (1200, room.h),
+            "its minimum"
+        );
+        let mut floating = Floating::default();
+        floating.add_fitted("game", (1920, 1080), (0, 0), None, AREA, room);
+        let rects = floating.rects_headed(AREA, &|_| (1920, 1080), &|_| TITLE_H);
+        assert_eq!(rects[0].1, room);
+        assert!(!floating.is_maximised(&"game"));
     }
 
     #[test]

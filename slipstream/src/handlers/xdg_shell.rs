@@ -42,6 +42,8 @@ impl XdgShellHandler for Slipstream {
             .retain(|window| window.toplevel() != Some(&surface));
         self.fullscreen_on_map
             .retain(|window| window.toplevel() != Some(&surface));
+        self.maximise_on_map
+            .retain(|window| window.toplevel() != Some(&surface));
         if let Some(window) = self.toplevel_window(&surface) {
             self.remove_window(&window);
             self.track_closed_app(&window);
@@ -74,6 +76,15 @@ impl XdgShellHandler for Slipstream {
         } else if let Some(window) = self.unmapped_window(&surface) {
             self.fullscreen_on_map.retain(|waiting| waiting != &window);
         }
+    }
+
+    // A floating window's own maximise button, and apps that open maximised as they were left.
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.maximise_asked(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.maximise_asked(&surface, false);
     }
 
     /// A menu that had the keyboard without a grab of its own to give it back (one opened while
@@ -292,5 +303,25 @@ impl Slipstream {
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
+    }
+}
+
+impl Slipstream {
+    /// An app asks for its window to be maximised, or put back. It's owed an answer even when
+    /// nothing changes.
+    fn maximise_asked(&mut self, surface: &ToplevelSurface, maximised: bool) {
+        self.maximise_on_map
+            .retain(|waiting| waiting.toplevel() != Some(surface));
+        if let Some(window) = self.toplevel_window(surface) {
+            if self.set_floating_maximised(&window, maximised) {
+                return;
+            }
+        } else if maximised && let Some(window) = self.unmapped_window(surface) {
+            self.maximise_on_map.push(window);
+        }
+        // Before its first commit, its initial configure is the answer.
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
     }
 }
