@@ -1415,22 +1415,23 @@ fn draw_window(
             .elements
             .extend(surfaces.into_iter().map(OutputElement::Surface));
     }
-    // Its title bar, the close button lit while the pointer is on it.
+    // Its title bar, with the button the pointer is on lit.
     if head > 0 {
         let pointer = state.pointer_location();
         let global = framed.loc + v.geo.loc.to_f64();
-        let button = TITLE_BUTTON as f64 * k;
-        let close = Rectangle::<f64, Logical>::new(
-            (global.x + framed.size.w - button, global.y).into(),
-            (button, up).into(),
-        );
-        let look = TitleLook::new(
+        let mut look = TitleLook::new(
+            state,
             &window,
             w.round() as i32,
             v.focused.as_ref() == Some(&window),
-            v.zoomed_out <= 0.0 && close.contains(pointer),
             world_scale.x,
         );
+        if v.zoomed_out <= 0.0
+            && Rectangle::new(global, (framed.size.w, up).into()).contains(pointer)
+        {
+            let from_right = (global.x + framed.size.w - pointer.x) / k;
+            look.lit = crate::floating::title_button_at(look.buttons, from_right);
+        }
         let size =
             Size::<i32, Logical>::from((framed.size.w.round() as i32, up.round().max(1.0) as i32));
         let at = Point::<f64, Logical>::from((

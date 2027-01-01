@@ -169,7 +169,7 @@ pub(super) fn deck_elements_for(
         let own = window.geometry().size;
         let bar = (head > 0)
             .then(|| {
-                let look = TitleLook::new(window, own.w, chosen, false, scale);
+                let look = TitleLook::new(state, window, own.w, chosen, scale);
                 chrome.title_bar(
                     renderer,
                     window,

@@ -53,6 +53,10 @@ pub const PAUSE: &str = r#"<path d="M8.5 5.5v13M15.5 5.5v13"/>"#;
 
 /// Dismisses a notification.
 pub const CLOSE: &str = r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#;
+/// A title bar's other buttons: minimise, maximise, and put back once maximised.
+pub const MINIMISE: &str = r#"<path d="M6.5 12h11"/>"#;
+pub const MAXIMISE: &str = r#"<rect x="6.8" y="6.8" width="10.4" height="10.4" rx="1.2"/>"#;
+pub const RESTORE: &str = r#"<rect x="5.8" y="9.2" width="9" height="9" rx="1.2"/><path d="M9.2 6.8a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1"/>"#;
 /// A chevron pointing right (›): more behind this, such as a tile's settings page.
 pub const CHEVRON: &str = r#"<path d="M9.5 6l6 6-6 6"/>"#;
 pub const BACK: &str = r#"<path d="M14.5 6l-6 6 6 6"/>"#;

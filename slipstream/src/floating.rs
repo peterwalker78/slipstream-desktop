@@ -528,35 +528,79 @@ fn max_size(window: &Window) -> (i32, i32) {
 pub fn opens_floating(window: &Window) -> bool {
     let picture_in_picture = window_app_id(window).is_some_and(|id| id.ends_with("firefox"))
         && window_title(window) == "Picture-in-Picture";
-    if picture_in_picture {
-        return true;
-    }
-    let has_parent = match (window.toplevel(), window.x11_surface()) {
-        (Some(toplevel), _) => toplevel.parent().is_some(),
-        (None, Some(surface)) => surface.is_transient_for().is_some(),
-        _ => false,
-    };
-    if has_parent {
-        return true;
-    }
-    if window.x11_surface().is_some_and(|surface| {
-        use smithay::xwayland::xwm::WmWindowType::*;
-        surface.is_modal()
-            || matches!(
-                surface.window_type(),
-                // A dock reaches here only when it sits along no screen's edge.
-                Some(Dialog | Utility | Toolbar | Splash | Dock)
-            )
-    }) {
+    if picture_in_picture || is_dialog(window) {
         return true;
     }
     let (min, max) = (min_size(window).1, max_size(window).1);
     min > 0 && min == max
 }
 
+/// Whether `window` is a dialog or the like: it has a parent, or is an X11 window that says so.
+fn is_dialog(window: &Window) -> bool {
+    let has_parent = match (window.toplevel(), window.x11_surface()) {
+        (Some(toplevel), _) => toplevel.parent().is_some(),
+        (None, Some(surface)) => surface.is_transient_for().is_some(),
+        _ => false,
+    };
+    has_parent
+        || window.x11_surface().is_some_and(|surface| {
+            use smithay::xwayland::xwm::WmWindowType::*;
+            surface.is_modal()
+                || matches!(
+                    surface.window_type(),
+                    // A dock reaches here only when it sits along no screen's edge.
+                    Some(Dialog | Utility | Toolbar | Splash | Dock)
+                )
+        })
+}
+
 /// The title bar Slipstream draws on a floating window that leaves its decorations to it, in
 /// logical pixels high.
 pub const TITLE_H: i32 = 30;
+
+/// A button on that title bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleButton {
+    Minimise,
+    /// Or puts it back, once it's maximised.
+    Maximise,
+    Close,
+}
+
+/// The title a bar keeps clear of its buttons, to be read and dragged by, in logical pixels.
+const TITLE_CLEAR: i32 = 60;
+
+/// The buttons on `window`'s title bar, `width` logical pixels wide, left to right up to its right
+/// end. A dialog goes with the window it belongs to, so it only closes; a window that can't
+/// change size isn't maximised; and one too narrow for them all keeps the one it can't do without.
+pub fn title_buttons(window: &Window, width: i32) -> &'static [TitleButton] {
+    let (min, max) = (min_size(window), max_size(window));
+    let fixed = (min.0 > 0 && min.0 == max.0) || (min.1 > 0 && min.1 == max.1);
+    buttons_for(is_dialog(window), fixed, width)
+}
+
+fn buttons_for(dialog: bool, fixed: bool, width: i32) -> &'static [TitleButton] {
+    use TitleButton::*;
+    let all: &[TitleButton] = match (dialog, fixed) {
+        (true, _) => &[Close],
+        (_, true) => &[Minimise, Close],
+        _ => &[Minimise, Maximise, Close],
+    };
+    if width < all.len() as i32 * TITLE_H + TITLE_CLEAR {
+        &[Close]
+    } else {
+        all
+    }
+}
+
+/// Which of `buttons` is `from_right` in from a title bar's right end, in logical pixels.
+pub fn title_button_at(buttons: &[TitleButton], from_right: f64) -> Option<TitleButton> {
+    if from_right < 0.0 {
+        return None;
+    }
+    let along = (from_right / TITLE_H as f64) as usize;
+    buttons.iter().rev().nth(along).copied()
+}
 
 /// Whether a floating window wears Slipstream's title bar: one whose app left its decorations to
 /// Slipstream (a Wayland app that took up the offer, an X11 one that didn't turn them off), and
@@ -1272,6 +1316,25 @@ mod tests {
             floating.rects(AREA, &sizes)[0].1.x,
             AREA.x - 100 + MOVE_STEP
         );
+    }
+
+    #[test]
+    fn a_title_bar_has_the_buttons_its_window_can_use() {
+        use TitleButton::*;
+        assert_eq!(buttons_for(false, false, 800), [Minimise, Maximise, Close]);
+        assert_eq!(buttons_for(false, true, 800), [Minimise, Close]);
+        assert_eq!(buttons_for(true, false, 800), [Close]);
+        assert_eq!(
+            buttons_for(false, false, 120),
+            [Close],
+            "room to drag it by"
+        );
+        let all = buttons_for(false, false, 800);
+        let at = |from_right| title_button_at(all, from_right);
+        assert_eq!(at(1.0), Some(Close));
+        assert_eq!(at(TITLE_H as f64 + 1.0), Some(Maximise));
+        assert_eq!(at(TITLE_H as f64 * 2.0 + 1.0), Some(Minimise));
+        assert_eq!(at(TITLE_H as f64 * 3.0 + 1.0), None, "the title");
     }
 
     #[test]

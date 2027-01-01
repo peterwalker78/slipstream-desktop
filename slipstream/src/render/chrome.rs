@@ -2,7 +2,7 @@
 //! it paints: the arrangement tag, bullet time's key legend and the keyboard-tips prompt.
 
 use super::*;
-use crate::bar::place::Material;
+use crate::{bar::place::Material, floating::TitleButton};
 
 /// A painted surface: the scale it was painted at, its buffer, and its size in logical pixels.
 pub(super) type Painted = (f64, MemoryRenderBuffer, Size<i32, Logical>);
@@ -72,8 +72,12 @@ pub(super) struct TitleLook {
     /// Its width in logical pixels.
     pub width: i32,
     pub focused: bool,
-    /// The pointer is over its close button.
-    pub close_lit: bool,
+    pub buttons: &'static [TitleButton],
+    /// The button the pointer is over.
+    pub lit: Option<TitleButton>,
+    pub maximised: bool,
+    /// The colour of whatever has the keyboard.
+    pub ring: u32,
     pub scale: f64,
 }
 
@@ -81,24 +85,42 @@ impl TitleLook {
     /// `window`'s title bar, `width` logical pixels wide. Painted no wider than `TITLE_WIDEST`,
     /// and stretched past it: an app sets its own width, and shouldn't set how big a picture
     /// is painted for it every time its title changes.
-    pub fn new(window: &Window, width: i32, focused: bool, close_lit: bool, scale: f64) -> Self {
+    pub fn new(state: &Slipstream, window: &Window, width: i32, focused: bool, scale: f64) -> Self {
         Self {
             title: crate::state::window_title(window),
             width: width.clamp(1, TITLE_WIDEST),
             focused,
-            close_lit,
+            buttons: crate::floating::title_buttons(window, width),
+            lit: None,
+            maximised: state.is_floating_maximised(window),
+            ring: state.panel_ring(),
             scale,
         }
     }
 }
 
-/// The close button's side, and the title's inset from the bar's left end, in logical pixels.
-pub(crate) const TITLE_BUTTON: i32 = crate::floating::TITLE_H;
+/// The title's inset from the bar's left end, in logical pixels.
 const TITLE_INSET: f32 = 12.0;
 /// The widest a title bar is painted, in logical pixels: wider than any screen.
 const TITLE_WIDEST: i32 = 8192;
 
-/// A title bar: the window's title on the bar's glass, and its close button at the right end.
+/// The title bar of a window that isn't the one in use, and its edge.
+const TITLE_IDLE: u32 = 0x20252fff;
+const TITLE_IDLE_EDGE: u32 = 0xffffff38;
+
+/// The title bar of the window in use: the panels' glass with a quarter of the focus colour in
+/// it, dark enough for light ink whatever that colour is.
+fn tinted(ring: u32) -> u32 {
+    const SHARE: f32 = 0.26;
+    let channel = |shift: u32| {
+        let part = |rgba: u32| ((rgba >> shift) & 0xff) as f32;
+        let mixed = part(panel::GLASS) + (part(ring) - part(panel::GLASS)) * SHARE;
+        (mixed.round() as u32) << shift
+    };
+    channel(24) | channel(16) | channel(8) | 0xff
+}
+
+/// A title bar: the window's title, and its buttons at the right end.
 fn paint_title(look: &TitleLook) -> Option<paint::Painted> {
     let (w, h) = (look.width as f32, crate::floating::TITLE_H as f32);
     let f = look.scale as f32;
@@ -111,27 +133,50 @@ fn paint_title(look: &TitleLook) -> Option<paint::Painted> {
     // half-painted last row read as a dark line between it and the window, there or not as the
     // window moved over it.
     let bottom = (h * f).round().max(1.0) / f;
-    p.fill(0.0, 0.0, w, bottom, 0.0, panel::GLASS);
+    // The window in use is told by its bar, tinted with the focus colour: on a floating workspace
+    // no ring goes round it. The rest are grey, and a fine edge keeps one bar apart from another
+    // right behind it.
+    let (fill, edge) = if look.focused {
+        (tinted(look.ring), (look.ring & 0xffffff00) | 0x8c)
+    } else {
+        (TITLE_IDLE, TITLE_IDLE_EDGE)
+    };
+    let px = 1.0 / f;
+    p.fill(0.0, 0.0, w, bottom, 0.0, fill);
+    p.fill(0.0, 0.0, w, px, 0.0, edge);
+    p.fill(0.0, px, px, bottom - px, 0.0, edge);
+    p.fill(w - px, px, px, bottom - px, 0.0, edge);
     p.fill(0.0, bottom - 1.0 / f, w, 1.0 / f, 0.0, panel::DIVIDER);
     let ink = if look.focused {
         panel::INK
     } else {
         panel::HINT
     };
-    let b = TITLE_BUTTON as f32;
-    if look.close_lit {
-        p.fill(w - b + 3.0, 3.0, b - 6.0, h - 6.0, 6.0, panel::QUIET_LIT);
-    }
+    // A button is as wide as the bar is high.
+    let b = h;
     let icon = 16.0;
-    p.icon(
-        crate::icons::CLOSE,
-        w - b + (b - icon) / 2.0,
-        (h - icon) / 2.0,
-        icon,
-        Some(ink),
-    );
+    let first = w - b * look.buttons.len() as f32;
+    for (i, button) in look.buttons.iter().enumerate() {
+        let x = first + b * i as f32;
+        if look.lit == Some(*button) {
+            p.fill(x + 3.0, 3.0, b - 6.0, h - 6.0, 6.0, panel::QUIET_LIT);
+        }
+        let shape = match button {
+            TitleButton::Minimise => crate::icons::MINIMISE,
+            TitleButton::Maximise if look.maximised => crate::icons::RESTORE,
+            TitleButton::Maximise => crate::icons::MAXIMISE,
+            TitleButton::Close => crate::icons::CLOSE,
+        };
+        p.icon(
+            shape,
+            x + (b - icon) / 2.0,
+            (h - icon) / 2.0,
+            icon,
+            Some(ink),
+        );
+    }
     let style = Style::new(Face::Body, 13.5, ink);
-    let room = w - TITLE_INSET - b - 8.0;
+    let room = first - TITLE_INSET - 8.0;
     if room > 0.0 {
         let title = text::ellipsize(&look.title, &style, room);
         p.text(&title, TITLE_INSET, h / 2.0, &style);

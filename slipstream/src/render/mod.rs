@@ -56,7 +56,6 @@ mod lock;
 mod png_file;
 
 pub use chrome::Chrome;
-pub(crate) use chrome::TITLE_BUTTON;
 use chrome::*;
 use deck::*;
 use frame::View;

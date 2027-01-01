@@ -25,6 +25,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
 use crate::{
     Slipstream,
+    floating::{TitleButton, title_button_at, title_buttons},
     focus::KeyboardFocus,
     input::BTN_LEFT,
     layout::{Divider, Rect},
@@ -80,8 +81,8 @@ fn resize_cursor(divider: &Divider) -> CursorIcon {
 pub enum FramePart {
     /// The title bar: a press there moves the window.
     Title,
-    /// The close button at the title bar's right end.
-    Close,
+    /// A button at the title bar's right end.
+    Button(TitleButton),
     /// Just outside an edge or a corner: a press there resizes the window by it.
     Edge(xdg_toplevel::ResizeEdge),
 }
@@ -105,7 +106,7 @@ fn edge_cursor(edge: xdg_toplevel::ResizeEdge) -> CursorIcon {
 }
 
 impl Slipstream {
-    /// The framed window whose title bar, close button or edge is under `pos`, topmost first: a
+    /// The framed window whose title bar, button or edge is under `pos`, topmost first: a
     /// window in front covers the frames behind it, and a menu or an app's panel or launcher in
     /// front of them all covers every frame.
     pub fn frame_at(&self, pos: Point<f64, Logical>) -> Option<(Window, FramePart)> {
@@ -135,12 +136,9 @@ impl Slipstream {
             }
             let top = y - head;
             if pos.x >= x && pos.x < x + w && pos.y >= top && pos.y < y {
-                let button = crate::render::TITLE_BUTTON as f64;
-                let part = if pos.x >= x + w - button {
-                    FramePart::Close
-                } else {
-                    FramePart::Title
-                };
+                let buttons = title_buttons(window, rect.w);
+                let part = title_button_at(buttons, x + w - pos.x)
+                    .map_or(FramePart::Title, FramePart::Button);
                 return Some((window.clone(), part));
             }
             let e = FRAME_EDGE;
@@ -210,7 +208,7 @@ impl Slipstream {
         {
             let icon = match part {
                 FramePart::Edge(edge) => edge_cursor(edge),
-                FramePart::Title | FramePart::Close => CursorIcon::Default,
+                FramePart::Title | FramePart::Button(_) => CursorIcon::Default,
             };
             self.set_cursor_override(Some(icon));
             return true;
@@ -268,7 +266,7 @@ impl Slipstream {
             pointer.set_grab(self, GapGrab { start, divider }, serial, Focus::Clear);
             return true;
         }
-        // A floating window's title bar moves it, its close button closes it, and its edges
+        // A floating window's title bar moves it, its buttons do what they show, and its edges
         // resize it.
         if let Some((window, part)) = self.frame_at(pos) {
             return match part {
@@ -286,8 +284,12 @@ impl Slipstream {
                     self.title_pressed = Some((window.clone(), now));
                     self.start_floating_move(window, pos, button, serial)
                 }
-                FramePart::Close => {
-                    self.close_window(&window);
+                FramePart::Button(button) => {
+                    match button {
+                        TitleButton::Minimise => self.minimise(&window),
+                        TitleButton::Maximise => self.toggle_floating_maximised(&window),
+                        TitleButton::Close => self.close_window(&window),
+                    }
                     true
                 }
                 FramePart::Edge(edge) => {
