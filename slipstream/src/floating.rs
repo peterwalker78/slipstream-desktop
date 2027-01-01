@@ -561,12 +561,13 @@ pub const TITLE_H: i32 = 30;
 /// Whether a floating window wears Slipstream's title bar: one whose app left its decorations to
 /// Slipstream (a Wayland app that took up the offer, an X11 one that didn't turn them off), and
 /// that isn't a splash screen, a dock or a picture-in-picture player. GTK apps draw their own
-/// header bars and never ask, so they never get a second one.
+/// header bars and never ask, and Chrome and Electron apps ask to draw theirs, so none of them
+/// gets a second one.
 pub fn wears_title_bar(window: &Window) -> bool {
     if let Some(toplevel) = window.toplevel() {
         let left_to_us = toplevel.with_committed_state(|state| {
             state.and_then(|state| state.decoration_mode) == Some(DecorationMode::ServerSide)
-        })
+        }) && !crate::handlers::draws_its_own(toplevel.wl_surface())
             // Or over KDE's protocol, as Ghostty asks.
             || crate::handlers::kde_server_side(toplevel.wl_surface());
         // Only then is its name looked at, which this asks on every frame it floats.
@@ -596,10 +597,15 @@ pub fn own_size(window: &Window) -> (i32, i32) {
 
 /// Tells a floating window where it is: no tiled edges and not fullscreen, at `asked` if the keys
 /// set a size, otherwise at whatever size it chooses. X11 windows are told their place as well.
-/// It's told whether it's `maximised` too, so its own button offers the way back.
+/// It's told whether it's `maximised` too, so its own button offers the way back, and an app that
+/// draws its own title bar is told to go ahead.
 pub fn configure_floating(window: &Window, asked: Option<(i32, i32)>, rect: Rect, maximised: bool) {
     if let Some(toplevel) = window.toplevel() {
+        let own = crate::handlers::draws_its_own(toplevel.wl_surface());
         toplevel.with_pending_state(|state| {
+            if own && state.decoration_mode.is_some() {
+                state.decoration_mode = Some(DecorationMode::ClientSide);
+            }
             if let Some((w, h)) = asked {
                 state.size = Some((w, h).into());
             }

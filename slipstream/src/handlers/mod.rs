@@ -232,9 +232,25 @@ impl WaylandDndGrabHandler for Slipstream {
 // Decorations
 //
 
+/// An app that asked over xdg-decoration to draw its own title bar, as Chrome and Electron apps
+/// do, kept on its surface for `floating::wears_title_bar`.
+#[derive(Default)]
+struct DrawsItsOwn(std::cell::Cell<bool>);
+
+/// Whether `surface` asked to draw its own title bar.
+pub fn draws_its_own(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<DrawsItsOwn>()
+            .is_some_and(|asked| asked.0.get())
+    })
+}
+
 /// Tiled windows get no title bars: clients are asked to leave decorations to Slipstream, which
 /// draws the focus ring. (Without this, Qt apps draw their own fallback title bars.) GTK apps
-/// ignore the request and keep their header bars.
+/// ignore the request and keep their header bars. A floating window gets what it asked for
+/// (`floating::configure_floating`).
 impl XdgDecorationHandler for Slipstream {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         toplevel.with_pending_state(|state| {
@@ -242,10 +258,28 @@ impl XdgDecorationHandler for Slipstream {
         });
     }
 
-    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        XdgDecorationHandler::new_decoration(self, toplevel.clone());
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
+        let own = mode == DecorationMode::ClientSide;
+        let was = with_states(toplevel.wl_surface(), |states| {
+            states.data_map.insert_if_missing(DrawsItsOwn::default);
+            states
+                .data_map
+                .get::<DrawsItsOwn>()
+                .is_some_and(|asked| asked.0.replace(own))
+        });
+        let floating = self.floats_on_screen(toplevel.wl_surface());
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(if own && floating {
+                DecorationMode::ClientSide
+            } else {
+                DecorationMode::ServerSide
+            });
+        });
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
+        }
+        if was != own && floating {
+            self.retile();
         }
     }
 
@@ -307,14 +341,17 @@ impl Slipstream {
                 .get::<KdeServerSide>()
                 .is_some_and(|asked| asked.0.replace(on))
         });
-        let floating = self
-            .space
-            .elements()
-            .find(|window| window.wl_surface().as_deref() == Some(surface))
-            .is_some_and(|window| self.workspaces.is_floating(window));
-        if was != on && floating {
+        if was != on && self.floats_on_screen(surface) {
             self.retile();
         }
+    }
+
+    /// Whether `surface` is a floating window's, on screen.
+    fn floats_on_screen(&self, surface: &WlSurface) -> bool {
+        self.space
+            .elements()
+            .find(|window| window.wl_surface().as_deref() == Some(surface))
+            .is_some_and(|window| self.workspaces.is_floating(window))
     }
 }
 

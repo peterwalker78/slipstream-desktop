@@ -329,6 +329,12 @@ impl XwmHandler for Slipstream {
         }
     }
 
+    fn minimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(window) = self.x11_window(&surface) {
+            self.minimise_asked(&window);
+        }
+    }
+
     fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         // Only a window in the layout can fill a screen.
         if let Some(window) = self.x11_window(&surface).filter(|w| !places_itself(w)) {

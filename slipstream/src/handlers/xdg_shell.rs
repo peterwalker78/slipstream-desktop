@@ -87,6 +87,12 @@ impl XdgShellHandler for Slipstream {
         self.maximise_asked(&surface, false);
     }
 
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.toplevel_window(&surface) {
+            self.minimise_asked(&window);
+        }
+    }
+
     /// A menu that had the keyboard without a grab of its own to give it back (one opened while
     /// an input method held the keyboard, see `grab`) has gone: the keyboard goes back to the
     /// window it was in.

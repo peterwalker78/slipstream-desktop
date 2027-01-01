@@ -2,6 +2,7 @@
 //! and the size and state it is told in return.
 
 use smithay::{
+    reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
     utils::{FrameExtents, Logical},
     wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes,
 };
@@ -223,6 +224,10 @@ pub(super) fn configure(window: &Window, r: Rect, full: bool) {
     if let Some(toplevel) = window.toplevel() {
         toplevel.with_pending_state(|state| {
             state.size = Some((r.w, r.h).into());
+            // No title bar in a tile, whatever the app was told while it floated.
+            if state.decoration_mode.is_some() {
+                state.decoration_mode = Some(DecorationMode::ServerSide);
+            }
             // Tiled edges tell clients to drop rounded corners and shadows there.
             for edge in [
                 xdg_toplevel::State::TiledLeft,

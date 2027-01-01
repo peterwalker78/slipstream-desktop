@@ -153,6 +153,15 @@ impl Slipstream {
         }
     }
 
+    /// An app's own minimise button does what Super+M does. Only for the window you're using:
+    /// some full-screen games ask for this whenever the keyboard leaves them, and would be gone
+    /// each time you looked at something else.
+    pub fn minimise_asked(&mut self, window: &Window) {
+        if self.focused_window().as_ref() == Some(window) && !self.is_fullscreen(window) {
+            self.minimise_focused();
+        }
+    }
+
     /// Takes `window` out of its layout into the code rain. The app keeps running.
     pub fn minimise(&mut self, window: &Window) {
         if !self.take_into_rain(window) {
