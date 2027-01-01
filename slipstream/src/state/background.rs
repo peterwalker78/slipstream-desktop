@@ -1,5 +1,5 @@
-//! Apps running with no window up, for the notification centre's Background Apps: Wayland
-//! clients whose windows have all closed, and apps' tray items, put together so that an app
+//! The notification centre's Background Apps: Wayland clients still running with their windows
+//! all closed, and apps' tray items, put together so that an app
 //! that hid its window and kept an icon in the tray shows once. What a press on one does is here
 //! too: a tray item is asked to come forward itself, so a hidden app isn't started a second time.
 
@@ -260,9 +260,10 @@ impl Slipstream {
     }
 
     /// A chip for each windowless client, with the tray item that is the same app's, then one
-    /// for each tray item with no client of its own. An item whose app has a window up isn't
-    /// running in the background, and a passive one, which says it has nothing to say, is left
-    /// out unless its app is already listed. An app on the bar is listed only there.
+    /// for each other tray item, as the bar has one for each. That includes an app with a window
+    /// up: the window may be a small one, such as a friends list, and the icon the only way to the
+    /// rest of the app. A passive item, which says it has nothing to say, is left out unless its
+    /// app is already listed. An app on the bar is listed only there.
     fn build_chips(&mut self, windows: &[Window], on_bar: &[String], px: u32) -> Vec<Chip> {
         let mut clients: Vec<ClientFacts> = self
             .background
@@ -528,9 +529,8 @@ fn place(
                 placed.merged[at] = Some(item.clone())
             }
             Some(at) if at < windowless => placed.alone.push(item.clone()),
-            Some(_) => {}
-            None if item.props.status == Status::Passive => {}
-            None => placed.alone.push(item.clone()),
+            _ if item.props.status == Status::Passive => {}
+            _ => placed.alone.push(item.clone()),
         }
     }
     placed
@@ -557,6 +557,15 @@ mod tests {
             },
             process: None,
         }
+    }
+
+    /// An app's icon may be the only way to its main window while a smaller one is open.
+    #[test]
+    fn an_app_with_a_window_up_keeps_its_icon_in_background_apps() {
+        let items = [item("games", Status::Active), item("disk", Status::Passive)];
+        let listed = place(&items, &[Some(0), Some(1)], 0, &[]);
+        let keys: Vec<&str> = listed.alone.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(keys, ["games"]);
     }
 
     /// The promise in the help guide: with background apps on the bar, an app is on the bar or

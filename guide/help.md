@@ -55,7 +55,7 @@ Downloads are over https only. With `bundle_signer=`, a bundle is installed only
 
 ## Apps running in the background
 
-The notification centre (Super+N) lists the apps running without a window up, under **Background apps**: an app whose windows you closed while it carried on, and an app that keeps an icon in the system tray, such as a chat or sync client, even one that started straight to its icon and never opened a window. An app that does both shows once.
+The notification centre (Super+N) lists apps under **Background apps**: an app whose windows you closed while it carried on, and an app that keeps an icon in the system tray, such as a chat or sync client, whether or not it has a window open. An app that does both shows once.
 
 - **Click** one, or choose it and press Enter, to bring it back. An app with a tray icon is asked to show itself, so one that was only hidden isn't started a second time. An app whose icon only has a menu shows its menu instead.
 - **Right-click** one, or press the Menu key or Shift+F10 on it, for its tray menu, drawn by Slipstream. The arrows move, Enter or Space chooses, → and ← open and close a submenu, and an entry's underlined letter chooses it straight away. Esc puts the menu away.
