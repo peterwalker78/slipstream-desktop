@@ -344,6 +344,11 @@ impl Slipstream {
             }
             return;
         }
+        // The apps are started with XWayland's display, which Steam can't open without and a
+        // terminal hands on to what's run in it. One that never comes up holds nothing back.
+        if self.x11_starting && self.wall() < X11_WAIT {
+            return;
+        }
         self.restore_looked = true;
         let path = session::path();
         let record = match session::read(&path) {

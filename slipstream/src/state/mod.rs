@@ -138,6 +138,10 @@ use window_props::{configure, pretty_name, toplevel_data};
 /// this login. The scan takes a fraction of a second; this is only a backstop.
 const CATALOGUE_WAIT: f64 = 10.0;
 
+/// How long the recorded layout waits for XWayland before its apps are started without it. It
+/// takes about a second; this is only a backstop too.
+const X11_WAIT: f64 = 10.0;
+
 /// How still the desktop has to be before the layout is written down again. Opening a window
 /// retiles several times over as the client catches up, and none of those are worth a file.
 const RECORD_SETTLE: f64 = 2.0;
@@ -328,6 +332,8 @@ pub struct Slipstream {
     /// The screens this machine has shown a desktop on, and what each one comes back to
     /// (`known.rs`). Read at startup, written as screens come and go.
     pub known: known::Remembered,
+    /// Whether XWayland is still on its way up: apps started before it is have no X11 display.
+    pub x11_starting: bool,
     /// Whether the recorded layout has been looked at yet. It waits for the desktop entries to be
     /// read, since without them nothing in the record can be matched to an app to run.
     restore_looked: bool,
@@ -662,6 +668,7 @@ impl Slipstream {
                 &slipstream_config::shortcuts::path(),
             )),
             known: known::read(&known::path()),
+            x11_starting: false,
             restore_looked: false,
             tags: Vec::new(),
             rain: Rain::new(false, settings.motion.effects, ring_rgb),

@@ -49,6 +49,7 @@ use crate::{
 impl Slipstream {
     /// Starts XWayland. X11 apps can connect once it reports ready, a moment later.
     pub fn start_xwayland(&mut self) {
+        self.x11_starting = true;
         let spawned = XWayland::spawn(
             &self.display_handle,
             None,
@@ -67,14 +68,17 @@ impl Slipstream {
             Ok(spawned) => spawned,
             Err(err) => {
                 tracing::warn!("couldn't start XWayland, so X11 apps won't open: {err}");
+                self.x11_starting = false;
                 crate::start_autostart(None);
                 return;
             }
         };
         let display_handle = self.display_handle.clone();
-        let inserted =
-            self.loop_handle
-                .insert_source(xwayland, move |event, _, state| match event {
+        let inserted = self
+            .loop_handle
+            .insert_source(xwayland, move |event, _, state| {
+                state.x11_starting = false;
+                match event {
                     XWaylandEvent::Ready {
                         x11_socket,
                         display_number,
@@ -113,7 +117,8 @@ impl Slipstream {
                         tracing::warn!("XWayland exited while starting, so X11 apps won't open");
                         crate::start_autostart(None);
                     }
-                });
+                }
+            });
         if let Err(err) = inserted {
             tracing::warn!("couldn't watch XWayland: {}", err.error);
         }
