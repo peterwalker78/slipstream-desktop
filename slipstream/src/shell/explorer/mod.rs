@@ -92,6 +92,8 @@ pub enum Outcome {
     Close,
     /// Open this, and whether to start a new instance of an app even if it's already open.
     Activate(Item, bool),
+    /// What's on the clipboard goes in the query (`Explorer::paste`).
+    Paste,
 }
 
 /// How long an answer takes to arrive when it changes.
@@ -340,6 +342,9 @@ impl Explorer {
                 self.query.clear();
                 self.reset_selection();
             }
+            // As in any text field.
+            Keysym::v | Keysym::V if mods.ctrl => return Outcome::Paste,
+            Keysym::Insert if mods.shift => return Outcome::Paste,
             Keysym::BackSpace => {
                 self.query.pop();
                 self.reset_selection();
@@ -431,6 +436,13 @@ impl Explorer {
         }
         self.scroll = self.scroll.min(apps.div_ceil(COLUMNS).saturating_sub(ROWS));
         Outcome::Nothing
+    }
+
+    /// Copied `text` goes on the end of what's typed.
+    pub fn paste(&mut self, text: &str) {
+        self.query.push_str(&apps::pasted(text));
+        self.reset_selection();
+        self.scroll = 0;
     }
 
     /// A click, in logical pixels from the output's corner. A middle click starts a new instance
@@ -568,6 +580,17 @@ mod tests {
         explorer.key(Keysym::Escape, None, NONE);
         typed(&mut explorer, "firefox");
         assert!(explorer.results().run.is_none(), "an app matched");
+        explorer.key(Keysym::Escape, None, NONE);
+        let ctrl = Mods { ctrl: true, ..NONE };
+        assert!(matches!(
+            explorer.key(Keysym::v, None, ctrl),
+            Outcome::Paste
+        ));
+        explorer.paste("file:///srv/My%20Files/a.odt\n");
+        assert_eq!(
+            selected(&explorer),
+            Some(Item::Run("/srv/My Files/a.odt".into()))
+        );
     }
 
     #[test]
@@ -917,15 +940,15 @@ mod tests {
     #[test]
     fn a_run_path_that_starts_with_a_program_says_run() {
         assert_eq!(
-            run_label("~/bin/tool --flag", true),
+            run_label("~/bin/tool --flag", "~/bin/tool --flag", true),
             (false, "Run “~/bin/tool --flag”".into())
         );
         assert_eq!(
-            run_label("~/Documents", false),
+            run_label("~/Documents", "~/Documents", false),
             (true, "Open “~/Documents”".into())
         );
-        assert!(!run_label("htop -d 5", false).0);
-        assert!(run_label("https://example.org", false).0);
+        assert!(!run_label("htop -d 5", "htop -d 5", false).0);
+        assert!(run_label("https://example.org", "https://example.org", false).0);
         // The look-up itself: a program file in a made-up folder.
         let dir = slipstream_config::scratch::Scratch::new("run-label");
         let tool = dir.join("tool");

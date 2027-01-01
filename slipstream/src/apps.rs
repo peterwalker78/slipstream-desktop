@@ -151,22 +151,33 @@ pub enum Run {
     Command(Vec<String>),
 }
 
-/// How a Run query is taken. A path (`/…`, `~` or `~/…`) or anything with `://` is opened rather
-/// than run, unless its first word is a program file, which is run with the rest as arguments.
-/// `is_program` says whether a path is an executable file.
+/// How a Run query is taken. A path (`/…`, `~`, `~/…`, or `folder/file` from the home folder) or
+/// anything with `://` is opened rather than run, unless it's a program file, which is run, or its
+/// first word is, which is run with the rest as arguments. `is_program` says whether a path is an
+/// executable file.
 pub fn run_query(query: &str, home: &Path, is_program: impl Fn(&Path) -> bool) -> Run {
     let query = query.trim();
     let expand = |text: &str| -> PathBuf {
         match text.strip_prefix('~') {
             Some("") => home.to_path_buf(),
             Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-            _ => PathBuf::from(text),
+            _ => home.join(text),
         }
     };
     if query.contains("://") {
         return Run::Url(query.to_string());
     }
-    if query.starts_with('/') || query == "~" || query.starts_with("~/") {
+    let from_home = !query.starts_with('~')
+        && query
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word.contains('/'));
+    if from_home || query == "~" || query.starts_with("~/") {
+        // All of it first: a program's own path can have spaces in it.
+        let whole = expand(query);
+        if is_program(&whole) {
+            return Run::Command(vec![whole.to_string_lossy().into_owned()]);
+        }
         let mut words = split_args(query);
         if let Some(first) = words.first_mut() {
             let program = expand(first);
@@ -175,9 +186,50 @@ pub fn run_query(query: &str, home: &Path, is_program: impl Fn(&Path) -> bool) -
                 return Run::Command(words);
             }
         }
-        return Run::Path(expand(query));
+        return Run::Path(whole);
     }
     Run::Command(split_args(query))
+}
+
+/// The most characters pasted into the explorer: longer than any path can be.
+const PASTED: usize = 4096;
+
+/// Copied `text` as the explorer takes it: its first line with anything on it, and a path as it's
+/// typed there, out of the quotes, the `file://` address or the shell's backslashes it was
+/// copied with.
+pub fn pasted(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let line: String = line
+        .chars()
+        .map(|ch| if ch == '\t' { ' ' } else { ch })
+        .filter(|ch| !ch.is_control())
+        .take(PASTED)
+        .collect();
+    let bare = ['"', '\'', '`']
+        .into_iter()
+        .find_map(|quote| {
+            let inner = line.strip_prefix(quote)?.strip_suffix(quote)?;
+            (!inner.contains(quote)).then_some(inner)
+        })
+        .unwrap_or(&line);
+    if bare.starts_with("file://") {
+        return crate::alert::file_hint(bare)
+            .map_or_else(|| bare.to_string(), |path| path.to_string_lossy().into());
+    }
+    if bare.starts_with('/') || bare.starts_with("~/") {
+        let mut path = String::with_capacity(bare.len());
+        let mut chars = bare.chars().peekable();
+        while let Some(ch) = chars.next() {
+            let escape = ch == '\\' && chars.peek().is_some_and(|next| !next.is_alphanumeric());
+            path.extend(if escape { chars.next() } else { Some(ch) });
+        }
+        return path;
+    }
+    bare.to_string()
 }
 
 /// Splits an `Exec` line into words, honouring quotes, and drops the field codes that would
@@ -885,6 +937,11 @@ Exec=firefox --new-window
             run_query("/srv/My Files", home, no_programs),
             Run::Path("/srv/My Files".into())
         );
+        // One with no start to it is looked for from the home folder.
+        assert_eq!(
+            run_query("Music/a b.ogg", home, no_programs),
+            Run::Path("/home/alex/Music/a b.ogg".into())
+        );
         // A tilde that isn't the home folder's is left alone, and so run.
         assert_eq!(
             run_query("~sam/x", home, no_programs),
@@ -900,6 +957,35 @@ Exec=firefox --new-window
                 "two words".into()
             ])
         );
+    }
+
+    #[test]
+    fn a_program_with_a_space_in_its_path_runs() {
+        let path = "/srv/My Game/play";
+        assert_eq!(
+            run_query(path, Path::new("/home/alex"), |file| file
+                == Path::new(path)),
+            Run::Command(vec![path.into()])
+        );
+    }
+
+    #[test]
+    fn a_path_is_pasted_however_it_was_copied() {
+        for copied in [
+            "/srv/My Files/a (1).odt\n",
+            "\n  \"/srv/My Files/a (1).odt\"  \n/srv/other",
+            "'/srv/My Files/a (1).odt'",
+            "file:///srv/My%20Files/a%20(1).odt",
+            r"/srv/My\ Files/a\ \(1\).odt",
+        ] {
+            assert_eq!(pasted(copied), "/srv/My Files/a (1).odt", "{copied}");
+        }
+        assert_eq!(pasted(r#"echo "a" "b""#), r#"echo "a" "b""#);
+        assert_eq!(
+            pasted("https://example.org/a%20b"),
+            "https://example.org/a%20b"
+        );
+        assert_eq!(pasted(" \n\n"), "");
     }
 
     #[test]

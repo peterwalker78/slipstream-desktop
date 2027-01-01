@@ -221,12 +221,16 @@ impl Explorer {
             Some(panel::HINT),
         );
         let mut x = card.x + panel::HEAD_INSET + 28.0 + 16.0;
-        x += p.text(
-            &look.query,
-            x,
+        let key_x = panel::key_hint(
+            p,
+            card.x + card.width - panel::HEAD_INSET,
             centre,
-            &Style::new(Face::Body, 27.0, panel::BRIGHT),
+            &[&look.keys.explorer],
+            "",
         );
+        let style = Style::new(Face::Body, 27.0, panel::BRIGHT);
+        let typed = text::keep_end(&look.query, &style, key_x - 20.0 - x);
+        x += p.text(&typed, x, centre, &style);
         // In logical pixels from the painted area's corner.
         self.caret_at = Point::from((
             ((x + 2.0) * DESIGN_PX) as f64,
@@ -240,13 +244,6 @@ impl Explorer {
                 &Style::new(Face::Body, 27.0, panel::PLACEHOLDER),
             );
         }
-        panel::key_hint(
-            p,
-            card.x + card.width - panel::HEAD_INSET,
-            centre,
-            &[&look.keys.explorer],
-            "",
-        );
         p.fill(
             card.x,
             card.y + SEARCH_H,
@@ -271,17 +268,15 @@ impl Explorer {
         let body_y = card.y + SEARCH_H + 1.0;
         let tile_w = (apps_w - 40.0 - TILE_GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
         if results.apps.is_empty() && !answering(look, results) {
+            let style = Style::new(Face::Body, 16.0, panel::HINT);
             let message = if look.query.trim().is_empty() {
                 "Looking for apps…".to_string()
             } else {
-                format!("No apps match “{}”.", look.query.trim())
+                let room = apps_w - 60.0 - text::width("No apps match “”.", &style);
+                let typed = text::keep_end(look.query.trim(), &style, room);
+                format!("No apps match “{typed}”.")
             };
-            p.text(
-                &message,
-                card.x + 30.0,
-                body_y + 62.0,
-                &Style::new(Face::Body, 16.0, panel::HINT),
-            );
+            p.text(&message, card.x + 30.0, body_y + 62.0, &style);
         }
         let icon_px = (ICON * p.f).round() as u32;
         let first = look.scroll * COLUMNS;
@@ -434,7 +429,10 @@ impl Explorer {
         let mut run_opens = false;
         if let Some(command) = &results.run {
             side.header("Run");
-            let (opens, label) = run_label(command, self.run_is_program(command));
+            // Room left by the icon, Enter's key, and the word and quotes round it.
+            let style = Style::new(Face::Body, 15.0, panel::INK);
+            let shown = text::keep_end(command, &style, side.w - 160.0);
+            let (opens, label) = run_label(command, &shown, self.run_is_program(command));
             run_opens = opens;
             let row = Row {
                 // Enter's key, as on an emoji, only while Enter would run it.
@@ -497,10 +495,12 @@ fn paint_answers(side: &mut Side, answers: &crate::plugins::Answers) {
     }
 }
 
-/// Whether what's typed is a sum, an emoji search or a plugin's, which the apps grid and files
-/// list give way to.
+/// Whether what's typed is a sum, an emoji search, a plugin's, or a path or an address to open,
+/// which the apps grid and files list give way to.
 fn answering(look: &Look, results: &Results) -> bool {
+    let place = |typed: &String| run_label(typed, "", false).0;
     results.answer.is_some()
+        || results.run.as_ref().is_some_and(place)
         || look.query.trim_start().starts_with(':')
         || !results.plugin.is_empty()
 }
@@ -590,18 +590,19 @@ impl Side<'_> {
     }
 }
 
-/// The Run row for `command`: whether it opens rather than runs, and its label. URLs and paths
+/// The Run row for `command`: whether it opens rather than runs, and its label, with as much of
+/// it as is `shown`. URLs and paths
 /// open; a path whose first word is a program (`program`) runs, with the rest as arguments.
-pub(super) fn run_label(command: &str, program: bool) -> (bool, String) {
+pub(super) fn run_label(command: &str, shown: &str, program: bool) -> (bool, String) {
     let opens = !program
         && !matches!(
             apps::run_query(command, std::path::Path::new("/home"), |_| false),
             apps::Run::Command(_)
         );
     let label = if opens {
-        format!("Open “{command}”")
+        format!("Open “{shown}”")
     } else {
-        format!("Run “{command}”")
+        format!("Run “{shown}”")
     };
     (opens, label)
 }

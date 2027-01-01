@@ -171,6 +171,18 @@ pub fn ellipsize(text: &str, style: &Style, room: f32) -> String {
     String::new()
 }
 
+/// `text`, cut short at its start instead if it's wider than `room`: the end of a path is the part
+/// that says what it is, and the end of a field is where you're typing.
+pub fn keep_end(text: &str, style: &Style, room: f32) -> String {
+    if width(text, style) <= room {
+        return text.to_string();
+    }
+    let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let cut = |at: usize| format!("…{}", text[at..].trim_start());
+    let at = starts.partition_point(|&at| width(&cut(at), style) > room);
+    starts.get(at).map_or_else(String::new, |&at| cut(at))
+}
+
 /// `text` broken at spaces into lines no wider than `room`. A single word wider than that, such
 /// as a long address, is broken too, where it has a natural place to (`break_point`).
 pub fn wrap(text: &str, style: &Style, room: f32) -> Vec<String> {
@@ -307,6 +319,10 @@ mod tests {
         assert!(short.ends_with('…'));
         assert!(width(&short, &style) <= 120.0);
         assert_eq!(ellipsize("Files", &style, 120.0), "Files");
+        let end = keep_end(title, &style, 120.0);
+        assert!(end.starts_with('…') && end.ends_with("available"), "{end}");
+        assert!(width(&end, &style) <= 120.0);
+        assert_eq!(keep_end("Files", &style, 120.0), "Files");
     }
 
     #[test]

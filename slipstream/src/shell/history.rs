@@ -26,11 +26,14 @@ use slipstream_config::Effects;
 use smithay::{
     backend::renderer::gles::GlesRenderer,
     input::keyboard::Keysym,
-    reexports::calloop::channel::Sender,
+    reexports::calloop::channel::{self, Sender},
     utils::{Logical, Point, Rectangle, Size},
     wayland::selection::{
         SelectionTarget,
-        data_device::{request_data_device_client_selection, set_data_device_selection},
+        data_device::{
+            SelectionRequestError, current_data_device_selection_userdata,
+            request_data_device_client_selection, set_data_device_selection,
+        },
     },
 };
 
@@ -906,6 +909,51 @@ impl Slipstream {
         std::thread::spawn(move || {
             if let Some(clip) = read_clip(read, kind) {
                 let _ = answers.send(clip);
+            }
+        });
+    }
+
+    /// Reads the text on the clipboard, for a text field of Slipstream's own, and hands it to
+    /// `then` when the app that copied it has sent it. Nothing happens if it isn't text.
+    pub fn clipboard_text(&mut self, then: impl Fn(&mut Slipstream, &str) + 'static) {
+        let ours = current_data_device_selection_userdata(&self.seat).map(|held| (*held).clone());
+        if let Some(Selection::Text(text)) = ours {
+            return then(self, &text);
+        }
+        let asked = TEXT_TYPES.into_iter().find_map(|kind| {
+            let (read, write) = pipe()?;
+            match request_data_device_client_selection(&self.seat, kind.to_string(), write) {
+                Ok(()) => Some((read, kind)),
+                // An X11 app's, offered as this kind: it's asked through XWayland.
+                Err(SelectionRequestError::ServerSideSelection) => {
+                    let (read, write) = pipe()?;
+                    self.xwm
+                        .as_mut()?
+                        .send_selection(SelectionTarget::Clipboard, kind.to_string(), write)
+                        .ok()?;
+                    Some((read, kind))
+                }
+                Err(_) => None,
+            }
+        });
+        let Some((read, kind)) = asked else {
+            return;
+        };
+        let (answer, answers) = channel::channel();
+        let heard = self
+            .loop_handle
+            .insert_source(answers, move |event, _, state| {
+                if let channel::Event::Msg(text) = event {
+                    let text: Arc<str> = text;
+                    then(state, &text);
+                }
+            });
+        if heard.is_err() {
+            return;
+        }
+        std::thread::spawn(move || {
+            if let Some(Clip::Text(text)) = read_clip(read, kind) {
+                let _ = answer.send(text);
             }
         });
     }

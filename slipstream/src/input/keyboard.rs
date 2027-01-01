@@ -708,8 +708,16 @@ impl Slipstream {
         if self.bar_menu.is_open() {
             return bound().or(Some(KeyUse::BarMenu(key, mods.shift)));
         }
-        // The explorer's own chord closes it, and any other closes it and then runs.
+        // The explorer's own chord closes it, and any other closes it and then runs, but for the
+        // one that pastes in any app, which pastes here too.
         if self.explorer.is_open() {
+            if let Some(KeyUse::Action(Action::Edit(keys::Edit::Paste))) = bound() {
+                let ctrl = Mods {
+                    ctrl: true,
+                    ..Mods::default()
+                };
+                return Some(KeyUse::Explorer(Keysym::v, None, ctrl));
+            }
             return bound().or(Some(KeyUse::Explorer(sym, typed_char(sym, mods), mods)));
         }
         if self.history.is_open() {

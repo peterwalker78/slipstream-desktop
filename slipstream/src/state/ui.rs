@@ -500,6 +500,12 @@ impl Slipstream {
             Outcome::Nothing => self.ask_plugins(),
             Outcome::Close => self.explorer.close(),
             Outcome::Activate(item, fresh) => self.explorer_activate(item, fresh),
+            Outcome::Paste => self.clipboard_text(|state, text| {
+                if state.explorer.is_open() {
+                    state.explorer.paste(text);
+                    state.ask_plugins();
+                }
+            }),
         }
     }
 
@@ -527,7 +533,7 @@ impl Slipstream {
                     self.bar_clicked(target);
                 }
             }
-            Outcome::Nothing => {}
+            Outcome::Nothing | Outcome::Paste => {}
         }
     }
 

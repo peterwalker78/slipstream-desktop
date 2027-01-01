@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Paste into the explorer.** Tap Super, press **Ctrl+V**, and Enter opens the file or folder whose path you copied, or runs it if it's a program. Quotes, `file://` and the backslashes a shell adds are taken off as it's pasted. A program with a space in its path runs now too, and a path such as `Music/song.ogg` is looked for from your home folder.
 - **A window too big for the screen opens at a size that fits.** On a floating workspace, an app that asked for more room than there is, such as a 1920×1080 game on a smaller screen, opened with its edges off the screen. It's now asked to fit, title bar included.
 - **Clicking in a full-screen app no longer ends full screen.** With a floating window behind it, the first click brought that window to the front and the second landed on it, which put the full-screen app back in a window. A new window opening on a floating workspace waits behind it too, as it already did on a tiled one.
 - **An app's own maximise button works on floating windows,** and so does an app that opens maximised because you left it that way. Slipstream ignored both. Tiled windows still keep to their tiles.
