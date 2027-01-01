@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A window too big for the screen opens at a size that fits.** On a floating workspace, an app that asked for more room than there is, such as a 1920×1080 game on a smaller screen, opened with its edges off the screen. It's now asked to fit, title bar included.
+- **Clicking in a full-screen app no longer ends full screen.** With a floating window behind it, the first click brought that window to the front and the second landed on it, which put the full-screen app back in a window. A new window opening on a floating workspace waits behind it too, as it already did on a tiled one.
 - **An app's own maximise button works on floating windows,** and so does an app that opens maximised because you left it that way. Slipstream ignored both. Tiled windows still keep to their tiles.
 - **A VR headset is no longer used as a monitor.** With a Valve Index plugged in, Slipstream put part of the desktop in the headset. It now leaves alone the headsets Linux knows of, the Index, HTC Vive, Oculus Rift and Windows Mixed Reality ones among them.
 

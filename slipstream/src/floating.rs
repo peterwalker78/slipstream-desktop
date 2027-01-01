@@ -677,7 +677,10 @@ impl Slipstream {
                 .push((window.clone(), parent.clone()));
         }
         self.retile();
-        if self.may_take_keyboard(&window, None) {
+        // An ordinary window waits behind one filling the screen, as it does on a tiled
+        // workspace (`add_window`): a game or a video isn't interrupted.
+        let behind = !opens_floating(&window) && self.fullscreen_on(workspace);
+        if !behind && self.may_take_keyboard(&window, None) {
             self.focus_window(&window);
         } else {
             self.next_in_line(&window);
@@ -751,9 +754,12 @@ impl Slipstream {
         }
     }
 
-    /// The front-most window of a workspace is its floating stack, back to front, over the tiles.
+    /// A workspace's floating windows go over its tiles, back to front, and the window filling the
+    /// screen over them: left behind them, a click on it would bring one up in front of it, and
+    /// the next would land on that one and end the fullscreen.
     pub fn restack_floating(&mut self, workspace: usize) {
-        for window in self.workspaces.get(workspace).floating.windows() {
+        let floating = self.workspaces.get(workspace).floating.windows();
+        for window in floating.into_iter().chain(self.fullscreen_at(workspace)) {
             if self.space.element_location(&window).is_some() {
                 self.space.raise_element(&window, false);
             }
