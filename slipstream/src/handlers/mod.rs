@@ -331,8 +331,10 @@ impl XdgActivationHandler for Slipstream {
 
     fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
         // A token for a click or key press in the app you're in means a window may be on its
-        // way because you asked.
+        // way because you asked. That key press, Enter on a file say, was no typing, so the
+        // window may take the keyboard as it opens, unless you've typed again by then.
         if self.asked_in_focus(&data) {
+            self.concentration.end();
             self.concentration.asked(std::time::Instant::now());
         }
         // Tokens nobody used are dropped once they're too old to be honoured anyway.
