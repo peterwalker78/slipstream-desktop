@@ -2344,7 +2344,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/peterwalker78/smithay?rev=eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28#eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28"
+source = "git+https://github.com/peterwalker78/smithay?rev=5e672946c761989706b58844383f7a76630be81a#5e672946c761989706b58844383f7a76630be81a"
 dependencies = [
  "appendlist",
  "bitflags",
@@ -2419,7 +2419,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/peterwalker78/smithay?rev=eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28#eaca62cd1820e9533b5fcabf2d4d6b780aa8fc28"
+source = "git+https://github.com/peterwalker78/smithay?rev=5e672946c761989706b58844383f7a76630be81a#5e672946c761989706b58844383f7a76630be81a"
 dependencies = [
  "drm",
 ]

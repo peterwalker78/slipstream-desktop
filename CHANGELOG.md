@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Settings and other GTK 4 apps open on Debian 13 and openSUSE Leap 16.** Each one crashed as it started, so nothing appeared and nothing said why. Slipstream offered graphics memory in a newer way than those systems' GTK, 4.18, can follow, and now offers it the way before. Thanks to JM-Impulso for saying so.
 - **Paste into the explorer.** Tap Super, press **Ctrl+V**, and Enter opens the file or folder whose path you copied, or runs it if it's a program. Quotes, `file://` and the backslashes a shell adds are taken off as it's pasted. A program with a space in its path runs now too, and a path such as `Music/song.ogg` is looked for from your home folder.
 - **A window too big for the screen opens at a size that fits.** On a floating workspace, an app that asked for more room than there is, such as a 1920×1080 game on a smaller screen, opened with its edges off the screen. It's now asked to fit, title bar included.
 - **A file opened with Enter takes the keyboard.** Enter in a file manager counted as typing there, so the picture or document opened in front while the keys still went to the file manager, and Alt+F4 closed that instead.

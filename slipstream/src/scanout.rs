@@ -105,11 +105,25 @@ impl Slipstream {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{
+        collections::HashMap,
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+        sync::Arc,
+    };
 
-    use smithay::backend::{
-        allocator::{Format, Fourcc, Modifier},
-        renderer::element::{RenderElementPresentationState, RenderElementState, RenderingReason},
+    use smithay::{
+        backend::{
+            allocator::{Format, Fourcc, Modifier, dmabuf::Dmabuf},
+            renderer::element::{
+                RenderElementPresentationState, RenderElementState, RenderingReason,
+            },
+        },
+        reexports::wayland_server::{Display, protocol::wl_buffer::WlBuffer},
+        wayland::{
+            buffer::BufferHandler,
+            dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
+        },
     };
 
     use super::*;
@@ -183,5 +197,61 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    /// Only what Smithay asks of anything that offers GPU buffers.
+    struct Server(DmabufState);
+
+    smithay::delegate_dispatch2!(Server);
+
+    impl BufferHandler for Server {
+        fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
+    }
+
+    impl DmabufHandler for Server {
+        fn dmabuf_state(&mut self) -> &mut DmabufState {
+            &mut self.0
+        }
+
+        fn dmabuf_imported(&mut self, _: &DmabufGlobal, _: Dmabuf, notifier: ImportNotifier) {
+            notifier.failed();
+        }
+    }
+
+    /// GTK before 4.20 (Debian 13, openSUSE Leap 16) takes whatever version is offered, and every
+    /// GTK 4 app crashes as it starts on 6, which leaves out the main device.
+    #[test]
+    fn gpu_buffers_are_offered_at_a_version_older_gtk_can_take() {
+        let mut display = Display::<Server>::new().expect("a display");
+        let mut server = Server(DmabufState::new());
+        let feedback = DmabufFeedbackBuilder::new(1, formats())
+            .build()
+            .expect("a format table");
+        server
+            .0
+            .create_global_with_default_feedback::<Server>(&display.handle(), &feedback);
+        let (ours, mut theirs) = UnixStream::pair().expect("a socket pair");
+        display
+            .handle()
+            .insert_client(ours, Arc::new(()))
+            .expect("the client inserts");
+
+        // `wl_display.get_registry`, for the registry as object 2.
+        let ask: Vec<u8> = [1u32, 12 << 16 | 1, 2]
+            .iter()
+            .flat_map(|word| word.to_ne_bytes())
+            .collect();
+        theirs.write_all(&ask).expect("asked");
+        display.dispatch_clients(&mut server).expect("dispatched");
+        display.flush_clients().expect("flushed");
+
+        // The one global there is: object, size and opcode, name, interface, version.
+        let mut answer = [0; 256];
+        let read = theirs.read(&mut answer).expect("an answer");
+        let answer = &answer[..read];
+        let interface = b"zwp_linux_dmabuf_v1\0";
+        assert_eq!(&answer[16..16 + interface.len()], interface);
+        let version = u32::from_ne_bytes(answer[read - 4..].try_into().expect("a word"));
+        assert!((4..=5).contains(&version), "offered version {version}");
     }
 }
