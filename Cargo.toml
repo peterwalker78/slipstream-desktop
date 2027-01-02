@@ -12,7 +12,8 @@ rust-version = "1.92"
 [workspace.dependencies]
 # Pinned: crates.io's last release (0.7.0) is from June 2025. Upgrade on purpose, between phases.
 # The fork is Smithay's own 24647fc8 with six of its later fixes on top (each commit names the one
-# it was picked from), and goes once the pin moves past them.
+# it was picked from), and one of ours: linux-dmabuf offered at version 5, since GTK before 4.20
+# crashes on 6. It goes once the pin moves past the six and Smithay lets the version be chosen.
 smithay = { git = "https://github.com/peterwalker78/smithay", rev = "5e672946c761989706b58844383f7a76630be81a", default-features = false }
 # Connector scanning and EDID names, from the same Smithay commit.
 # Its screen scanner only: a screen's EDID is read in `display_info.rs`, against libdisplay-info
